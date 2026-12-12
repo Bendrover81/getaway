@@ -8,3 +8,15 @@ export const touchState = {
   any: false,       // any finger down (acts as the gas pedal)
   used: false,      // true once the player has ever touched the screen
 };
+
+/** Drop driving fingers. Leaves `used` alone so the touch buttons stay on screen. */
+export function clearDrivingTouch() {
+  touchState.left = false;
+  touchState.right = false;
+  touchState.handbrake = false;
+  touchState.turbo = false;
+  touchState.useOil = false;
+  touchState.useSpikes = false;
+  touchState.shoot = false;
+  touchState.any = false;
+}

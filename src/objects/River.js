@@ -16,6 +16,7 @@ export default class River {
   constructor(scene, d) {
     this.scene = scene;
     this.d = d;
+    this.animT = 0;          // seconds, advanced only while the world is simulating
     this.crocs = [];
     for (const side of [-1, 1]) {
       for (let i = 0; i < RIVER.crocCount; i++) {
@@ -40,6 +41,7 @@ export default class River {
   }
 
   update(dt, player) {
+    this.animT += dt;
     for (const c of this.crocs) {
       c.timer -= dt;
       if (c.timer <= 0) {
@@ -58,8 +60,9 @@ export default class River {
         }
       }
       const x = centerX(c.dd) + c.off;
-      c.img.setPosition(x, -c.dd + Math.sin(this.scene.time.now / 500 + c.off) * 3);
-      c.img.setAngle(c.angle + (c.snapping ? Math.sin(this.scene.time.now / 60) * 6 : 0));
+      // Wall-clock time would jump the bob forward by the whole pause on resume.
+      c.img.setPosition(x, -c.dd + Math.sin(this.animT * 2 + c.off) * 3);
+      c.img.setAngle(c.angle + (c.snapping ? Math.sin(this.animT * (1000 / 60)) * 6 : 0));
       // don't draw crocs that are far off-screen sideways
       c.img.setVisible(Math.abs(x - player.x) < 1600);
     }
