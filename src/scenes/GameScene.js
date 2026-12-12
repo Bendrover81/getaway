@@ -465,10 +465,18 @@ export default class GameScene extends Phaser.Scene {
       bus.emit('turboStart');
     });
 
-    ev.on('hit', ({ damage, x, y, pothole, cop }) => {
+    ev.on('hit', ({ damage, x, y, pothole, cop, roo }) => {
       if (pothole) {
         // potholes barely touch the chase gap (speed should keep flowing)
         this.pursuit.penalize(POTHOLE.gapPenalty);
+        return;
+      }
+      if (roo) {
+        // light bump: a small shake and a small gap nick, then keep rolling
+        this.camRig.kick(3);
+        this.pursuit.penalize(1.2);
+        for (let i = 0; i < 4; i++) this.spark(x, y);
+        bus.emit('hit', { damage });
         return;
       }
       this.camRig.kick(7 + Math.min(14, damage * 0.55));

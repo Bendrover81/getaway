@@ -242,7 +242,7 @@ export const OBSTACLES = {
   billabong:{ tex: 'billabong', kind: 'zone', zone: 'billabong', hitW: 110, hitH: 66, damage: 0, speedLoss: 0, depth: 2 },
   rtcab:   { tex: 'rt-cab',     kind: 'heavy', hitW: 46, hitH: 96,  damage: 18, speedLoss: 0.22, depth: 11 },
   rttrailer:{ tex: 'rt-trailer', kind: 'heavy', hitW: 48, hitH: 122, damage: 18, speedLoss: 0.22, depth: 11, wobble: 9, wobbleFreq: 0.55 },
-  roo:     { tex: 'kangaroo', kind: 'knock', hitW: 44, hitH: 22, damage: 16, speedLoss: 0.35, depth: 14 },
+  roo:     { tex: 'kangaroo', kind: 'knock', hitW: 44, hitH: 22, damage: 6, speedLoss: 0.08, depth: 14 },
   roosign: { tex: 'roo-sign', kind: 'static', hitW: 12, hitH: 12, damage: 3, speedLoss: 0.05, depth: 12 },
   railing: { tex: 'railing', kind: 'static', hitW: 14, hitH: 40, damage: 16, speedLoss: 0.45, depth: 12 },
   civ:     { tex: 'civ-car', kind: 'traffic', hitW: 36, hitH: 70, damage: 10, speedLoss: 0.18,  depth: 10, speedMin: 150, speedMax: 250 },
@@ -377,8 +377,17 @@ export const ROO = {
   // so on screen it is about 32px along the road and 62px nose-to-tail — smaller than the van (46x96).
   drawScale: 0.5,
   hitW: 44, hitH: 22,     // across the road x along the road; inside the scaled sprite, not the old oversized box
-  damage: 16,
-  speedLoss: 0.35,
+  damage: 6,
+  speedLoss: 0.08,        // light bump: a few percent off the top, the run keeps flowing
+
+  // Hit reaction: the roo arcs up over the van (growing as it passes overhead),
+  // tumbles, and comes down behind you.
+  flingTime: 0.95,
+  flingOver: 40,          // px ahead of the van at the top of the arc
+  flingBehind: 300,       // px behind the van where the tumble ends
+  flingHeight: 120,       // visual lift at the top (px)
+  flingScale: 2.6,        // added scale at the top (drawScale * (1 + this))
+  flingSpin: 700,         // degrees of tumble over the arc
   scareRadius: 260,       // a roo that hasn't started will run AWAY if the car is this close
   scareChance: 0.5,
 };

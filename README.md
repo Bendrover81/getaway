@@ -93,7 +93,8 @@ The game is **1280x720** (16:9) and scales to fit your window. The car is locked
   spinifex is a slowdown patch.
 - **Kangaroos** are an occasional hazard, smaller than the van. Usually one bounds in from the shoulder and hops
   across the road (sometimes a mob of 2-3), with unpredictable timing, and sometimes stops mid-road. Hitting one
-  damages the van and costs speed and gap; a close call pays points and turbo. A yellow kangaroo warning sign on
+  is a light bump (a little speed, a little damage) and the roo tumbles up over the van and down behind it.
+  A close call pays points and turbo. A yellow kangaroo warning sign on
   the shoulder means another crossing is coming a little sooner.
 - **Road trains**: long, slow, slightly wobbly multi-trailer trucks. Heavy - you bounce off them.
 - **Potholes** on the bitumen: just a few here and there (sparse singles, occasionally a pair), gently more frequent the

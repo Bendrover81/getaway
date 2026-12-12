@@ -54,6 +54,10 @@ export default class Kangaroo extends Entity {
   }
 
   update(dt, game) {
+    if (this.state === 'fling') {
+      if (this.alive) this.fling(dt, game);
+      return;
+    }
     const p = game.player;
     if (this.state !== 'done') this.think(dt, p);
     this.place();
@@ -137,16 +141,68 @@ export default class Kangaroo extends Entity {
 
   onPlayerHit(player, game) {
     if (!this.hittable || this.hit) return;
-    const hit = player.takeHit({ damage: ROO.damage, speedLoss: ROO.speedLoss, x: this.x, y: this.y });
-    if (hit) {
-      this.hit = true;
-      game.onRooHit(this);
-      this.solid = false;
-      // knocked flying
-      this.state = 'done';
-      this.scene.tweens.add({ targets: this.sprite, angle: this.sprite.angle + 540, alpha: 0, duration: 700 });
-      this.scene.tweens.add({ targets: this.shadow, alpha: 0, duration: 700, onComplete: () => { this.alive = false; this.destroy(); } });
+    // soft: don't cancel a drift. A roo is a light bump, not a crash.
+    const hit = player.takeHit({
+      damage: ROO.damage, speedLoss: ROO.speedLoss, x: this.x, y: this.y, roo: true, soft: true,
+    });
+    if (!hit) return;
+    this.hit = true;
+    this.solid = false;
+    game.onRooHit(this);
+    this.beginFling(player);
+  }
+
+  /** Arc up over the van, grow as it passes overhead, tumble, and drop behind. */
+  beginFling(player) {
+    this.state = 'fling';
+    this.flingT = 0;
+    this.flingFromD = this.d - player.d;
+    this.flingFromX = this.x - player.x;
+    this.flingAngle = this.sprite.angle;
+    this.flingSide = Math.sign(this.x - player.x) || (Math.random() < 0.5 ? -1 : 1);
+    this.spinDir = Math.random() < 0.5 ? -1 : 1;
+    this.sprite.setDepth(36);
+  }
+
+  fling(dt, game) {
+    this.flingT += dt;
+    const u = clamp(this.flingT / ROO.flingTime, 0, 1);
+    const p = game.player;
+    const smooth = (t) => { const x = clamp(t, 0, 1); return x * x * (3 - 2 * x); };
+
+    // Onto the roof first, then back behind the van (which stays locked on screen).
+    let along;
+    let relX;
+    if (u < 0.4) {
+      const k = smooth(u / 0.4);
+      along = this.flingFromD + (ROO.flingOver - this.flingFromD) * k;
+      relX = this.flingFromX * (1 - k);
+    } else {
+      const k = smooth((u - 0.4) / 0.6);
+      along = ROO.flingOver + (-ROO.flingBehind - ROO.flingOver) * k;
+      relX = this.flingSide * 90 * k;
     }
+    this.d = p.d + along;
+    this.x = p.x + relX;
+
+    // Peak just as it clears the roof, then come down behind.
+    const arc = Math.sin(Math.PI * Math.min(1, u / 0.82));
+    const lift = ROO.flingHeight * arc;
+    const scale = ROO.drawScale * (1 + ROO.flingScale * arc);
+    const fade = u < 0.78 ? 1 : clamp(1 - (u - 0.78) / 0.22, 0, 1);
+    this.sprite
+      .setPosition(this.x, this.y - lift)
+      .setScale(scale)
+      .setAngle(this.flingAngle + this.spinDir * ROO.flingSpin * u)
+      .setAlpha(fade);
+    const sh = 1 - arc * 0.55;
+    this.shadow
+      .setPosition(this.x + lift * 0.25, this.y + lift * 0.15)
+      .setAngle(this.sprite.angle)
+      .setScale(1.1 * ROO.drawScale * sh, 1.6 * ROO.drawScale * sh)
+      .setAlpha(0.28 * fade * (1 - arc * 0.8));
+
+    if (u >= 1) this.destroy();
   }
 
   destroy() {
