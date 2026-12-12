@@ -34,6 +34,11 @@ export default class TitleScene extends Phaser.Scene {
 
     fixed(createPlate(this, W / 2, 285, 1.1)).setDepth(41);
 
+    fixed(this.add.text(W / 2, H - 118, 'ARROWS drive     SPACE drift     A oil    S spikes    D turbo    F gun', {
+      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '22px', fontStyle: 'bold', color: '#ffe08a',
+      stroke: '#000000', strokeThickness: 5,
+    })).setOrigin(0.5).setDepth(41);
+
     this.prompt = fixed(this.add.text(W / 2, H - 70, 'PRESS ANY KEY  /  TAP TO START', {
       fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '34px', fontStyle: 'bold', color: '#ffffff',
       stroke: '#000000', strokeThickness: 6,
@@ -64,7 +69,7 @@ export default class TitleScene extends Phaser.Scene {
 
     // the van cruises along, gently weaving
     const t = time / 1000;
-    this.van.setPosition(Math.sin(t * 0.9) * 40, cy + 150);
+    this.van.setPosition(Math.sin(t * 0.9) * 40, cy + 90);
     this.van.setAngle(Math.cos(t * 0.9) * 5);
   }
 }

@@ -48,7 +48,9 @@ export default class Kangaroo extends Entity {
     this.hasHopped = false;
     this.hit = false;
 
-    this.shadow = scene.add.image(this.x, this.y, 'puff').setTint(0x000000).setAlpha(0.3).setDepth(4).setScale(1.1, 1.6);
+    this.sprite.setScale(ROO.drawScale);
+    this.shadow = scene.add.image(this.x, this.y, 'puff').setTint(0x000000).setAlpha(0.3).setDepth(4)
+      .setScale(1.1 * ROO.drawScale, 1.6 * ROO.drawScale);
   }
 
   update(dt, game) {
@@ -120,9 +122,11 @@ export default class Kangaroo extends Entity {
     this.x = centerX(this.d) + this.off;
     const face = (this.dir > 0 ? 90 : -90) + roadAngle(this.d) * DEG; // facing across the road
     const lift = this.height;
-    const scale = 1 + lift * 0.012;
+    const base = ROO.drawScale;
+    const scale = base * (1 + lift * 0.012);
+    const sh = 1 - lift * 0.01;
     this.sprite.setPosition(this.x, this.y - lift * 0.6).setAngle(face).setScale(scale);
-    this.shadow.setPosition(this.x + lift * 0.35, this.y + lift * 0.5).setAngle(face).setScale(1.1 * (1 - lift * 0.01), 1.6 * (1 - lift * 0.01));
+    this.shadow.setPosition(this.x + lift * 0.35, this.y + lift * 0.5).setAngle(face).setScale(1.1 * base * sh, 1.6 * base * sh);
     this.shadow.setAlpha(0.3 * this.sprite.alpha);
   }
 

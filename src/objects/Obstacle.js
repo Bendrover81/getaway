@@ -102,6 +102,8 @@ export default class Obstacle extends Entity {
     const hit = player.takeHit({ damage: def.damage * scale, speedLoss: def.speedLoss, x: this.x, y: this.y });
     if (hit) game.onCollision(this, scale);
 
+    // Traffic gets knocked aside. Anything solid only shoves you sideways —
+    // it must not rewind the van or park it.
     if (def.kind === 'static' || def.kind === 'heavy') this.pushPlayerOut(player);
     else this.knockAway(player);
   }
@@ -117,21 +119,13 @@ export default class Obstacle extends Entity {
     this.spin = side * rand(300, 700) * heavy;
   }
 
-  /** Solid things (police cars, rocks, broken cars) stop you: separate the boxes. */
+  /** Glance off sideways. Never rewind distance or kill forward speed. */
   pushPlayerOut(player) {
     const pr = player.hitRect(), er = this.rect();
     const ox = Math.min(pr.r, er.r) - Math.max(pr.l, er.l);
-    const oy = Math.min(pr.b, er.b) - Math.max(pr.t, er.t);
-    if (ox <= 0 || oy <= 0) return;
-    if (ox < oy) {
-      const dir = player.x < this.x ? -1 : 1;
-      player.x += dir * ox;
-      if (player.vel.x * dir < 0) player.vel.x = -player.vel.x * 0.3;
-    } else if (player.y > this.y) {
-      player.d -= oy;                         // hit from behind: bounce back
-      player.vel.f = Math.min(player.vel.f, 70);
-    } else {
-      player.d += oy;
-    }
+    if (ox <= 0) return;
+    const dir = player.x <= this.x ? -1 : 1;
+    player.x += dir * (ox + 2);
+    if (player.vel.x * dir < 0) player.vel.x *= -0.3;
   }
 }

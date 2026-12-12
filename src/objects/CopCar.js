@@ -10,7 +10,7 @@
 //
 // States:  chase | spin (hit your oil) | wreck | croc (taken by crocs) | gone
 // Cops can botch ramps and river jumps, hit obstacles and roos, eat your
-// spikes, lose you in smoke, and get shot.
+// spikes, and get shot.
 // ---------------------------------------------------------------------------
 import Phaser from 'phaser';
 import { COPS, ROAD_HALF, RIVER, RAMP, AIR } from '../config.js';
@@ -37,8 +37,6 @@ export default class CopCar {
     this.timer = 0;
     this.spinRate = 0;
     this.angleOff = 0;                   // extra rotation (spins, wrecks)
-    this.lost = 0;                       // > 0 = lost you in the smoke
-    this.lostX = 0;
     this.ramTimer = rand(...COPS.ramEvery);
     this.ramSwing = 0;                   // > 0 while swinging in for a ram
     this.ramCooldown = 0;
@@ -47,7 +45,6 @@ export default class CopCar {
     this.decided = new WeakSet();        // obstacles already rolled for
     this.jumpFail = false;
     this.flashT = 0;                     // white flash when shot
-    this.inDrop = new WeakSet();         // drops already applied
 
     this.shadow = scene.add.image(this.x, this.y, 'police_a').setTint(0x000000).setAlpha(0.35).setDepth(12);
     this.sprite = scene.add.image(this.x, this.y, 'police_a').setDepth(14);
@@ -120,7 +117,6 @@ export default class CopCar {
 
     // --- forward speed: chase the target spot (but never faster than cap)
     let want = Math.max(0, p.vel.f) + (t.d - this.d) * COPS.gain;
-    if (this.lost > 0) { this.lost -= dt; want = Math.min(want, Math.max(0, p.vel.f) * COPS.smokeSlow); }
     want = clamp(want, 0, cap);
     if (!this.airborne) {
       const a = want > this.vel.f ? COPS.accel : COPS.brake;
@@ -130,7 +126,6 @@ export default class CopCar {
 
     // --- sideways: steer to the target, dodge obstacles, aim for river ramps
     let wantX = t.x;
-    if (this.lost > 0) wantX = this.lostX;
     // ram swings
     this.ramTimer -= dt;
     if (this.ramSwing > 0) this.ramSwing -= dt;
@@ -168,7 +163,7 @@ export default class CopCar {
     // --- shooting when alongside
     this.shootTimer -= dt;
     const dd = this.d - p.d, dx = p.x - this.x;
-    if (this.shootTimer <= 0 && !p.dead && !game.gameOver && Math.abs(dd) < COPS.shootRangeD && Math.abs(dx) < COPS.shootRangeX && Math.abs(dx) > 30 && this.lost <= 0 && !this.airborne) {
+    if (this.shootTimer <= 0 && !p.dead && !game.gameOver && Math.abs(dd) < COPS.shootRangeD && Math.abs(dx) < COPS.shootRangeX && Math.abs(dx) > 30 && !this.airborne) {
       this.shootTimer = rand(...COPS.shootEvery);
       mgr.copShoots(this, game);
     }

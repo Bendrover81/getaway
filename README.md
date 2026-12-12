@@ -2,14 +2,14 @@
 
 A widescreen, top-down **endless getaway driver** built with **Phaser 3** + **Vite** (plain JavaScript, ES modules).
 You drive the **Getaway Vehicle** (a 1970s-style panel van with twin stripes and a `GETAWAY` number plate) up a
-wide, curving highway, drifting through sweeping bends, jumping ramps over police roadblocks and keeping your speed
+wide, curving highway, drifting through sweeping bends, jumping ramps and keeping your speed
 above the chasers' **pace** - because the moment you slow down, they box you in.
 
 It's set in the **Australian outback**: sun-bleached lilac-grey bitumen through red pindan dirt, gum trees, spinifex,
 termite mounds, red rocks, windmills, kangaroos bounding across the road, road trains, and potholes. Every so often
 the landscape turns into the tropical **Top End**, where **croc rivers** cut across the dirt on both sides of the road.
 
-All art is **placeholder**, drawn in code (no image files needed). Cops and the oil / spikes / smoke drops come next;
+All art is **placeholder**, drawn in code (no image files needed).
 XPR Network wallet / token features come later.
 
 ## Requirements
@@ -39,16 +39,17 @@ The game is **1280x720** (16:9) and scales to fit your window. The car is locked
 | Action              | Keyboard                 | Touch                                       |
 |---------------------|--------------------------|---------------------------------------------|
 | Start               | any key                  | tap                                         |
-| Gas                 | Up arrow / W             | touch anywhere (auto-gas)                   |
-| Brake               | Down arrow / S           | -                                           |
-| Steer               | Left/Right arrows / A, D | hold the left / right half of the screen    |
+| Gas                 | Up arrow                 | touch anywhere (auto-gas)                   |
+| Brake               | Down arrow               | -                                           |
+| Steer               | Left / Right arrows      | hold the left / right half of the screen    |
 | **Drift (handbrake)** | **Space**              | **DRIFT button** (bottom right)             |
-| **Turbo**           | **Shift**                | **TURBO button** (bottom left)              |
-| **Oil slick**       | **1**                    | tap the **OIL** box (bottom centre)         |
-| **Spike strip**     | **2**                    | tap the **SPIKES** box                      |
-| **Smoke screen**    | **3**                    | tap the **SMOKE** box                       |
-| **Side gun**        | **4** (hold to keep firing) | hold the **GUN** box                     |
+| **Turbo**           | **D** (Shift also works) | hold the **TURBO** box, or the **TURBO button** (bottom left) |
+| **Oil slick**       | **A**                    | tap the **OIL** box (bottom centre)         |
+| **Spike strip**     | **S**                    | tap the **SPIKES** box                      |
+| **Side gun**        | **F** (hold to keep firing) | hold the **GUN** box                     |
 | Restart             | R                        | tap the game-over screen                    |
+
+`1`, `2` and `4` still fire oil, spikes and the gun if you reach for the old number keys. `W` / `A` / `S` / `D` do not drive: `A`, `S` and `D` are the gear row, so they never fight the arrows.
 
 ## How to play
 
@@ -65,33 +66,35 @@ The game is **1280x720** (16:9) and scales to fit your window. The car is locked
   Their top speed (~295 km/h) is **below yours** (~325 km/h), so at or near top speed they can never catch you -
   they only gain when you get slowed (crashes, potholes, dirt, roos...). Break free by speeding up, dropping gear or
   shooting them. Cops can also botch ramps, fall short into croc rivers, and hit obstacles and roos.
-- **Your gear** (from pickups), keys 1-4 or tap the boxes in the inventory strip:
-  - **1 Oil**: a slick behind you. Cops that hit it **spin out** and drop out of the chase.
-  - **2 Spikes**: a strip across the road behind you. Cops that hit it **crash**.
-  - **3 Smoke**: lays a smoke screen for ~2.4 s. Cops driving into it **lose you** (slow down and wander), and
-    sometimes crash.
-  - **4 Gun**: side drive-by gun, shoots the nearest cop **alongside** (3 hits to take one out). Ammo comes from
+- **Your gear.** Every run (and every restart) starts with **1 oil, 1 spike strip and 6 rounds**. Pickups top them up.
+  The bottom strip is **[A] OIL**, **[S] SPIKES**, **[D] TURBO**, **[F] GUN**. The turbo slot shows the meter
+  (0-100) and lights up when a burst is ready; hold the box on a touch screen to boost. There is no smoke screen.
+  - **A Oil**: a slick behind you. Cops that hit it **spin out** and drop out of the chase.
+  - **S Spikes**: a strip across the road behind you. Cops that hit it **crash**.
+  - **D Turbo**: the speed burst (Shift does the same). The meter also sits under the damage bar, labelled `[D]`.
+  - **F Gun**: side drive-by gun, shoots the nearest cop **alongside** (3 hits to take one out). Ammo comes from
     ammo pickups (+6 each), short cooldown, hold to keep firing.
-  - Kill scores: **GUN KILL +800**, spikes +400, oil +350, smoke +300; cops that wreck themselves: crocs +600,
+  - Kill scores: **GUN KILL +800**, spikes +400, oil +350; cops that wreck themselves: crocs +600,
     botched jump +400, crash/roo +250. Every kill also wins back a bit of chase gap. "COPS DOWN" shows in the HUD.
 - **Drift** (Space while steering, above ~85 km/h): the rear slides out, you leave skid marks and tyre smoke, and you
   score drift points with a multiplier that climbs the longer you slide (x1 -> x6). Let go cleanly after about a second
   for a **drift boost**. Crash mid-drift and the drift points are lost.
 - **Turbo** is your catch-up tool: a big speed burst from the turbo meter. The meter fills from **drifting**,
   **airtime** and **close calls** (passing near an obstacle without touching it).
-- **Ramps** (more often on the dirt shoulders, sometimes just before a roadblock): hit one fast and in the middle to
-  fly. Faster = longer airtime. You can't steer much in the air and you fly over obstacles and roadblocks (bonus!).
-  Clip the ramp's edge, or land on something, and it hurts.
-- **Roadblocks** span the whole road except one gap. A warning shows the distance and where the gap is.
+- **Ramps** (more often on the dirt shoulders, sometimes on the bitumen): hit one fast and in the middle to
+  fly. Faster = longer airtime. You can't steer much in the air. Clip the ramp's edge, or land on something, and it hurts.
+  Nothing on the road is a wall: there are no police roadblocks, barricades, or parked dead cars. A scrape
+  (roo, pothole, moving car, road train) slows and damages you. It does not stop the van.
 - **The whole screen is drivable.** Red dirt runs from the road edges out past the screen edges. It's slower, looser
   (longer slides), dusty and bumpy, with rough patches. There is no wall: the further you go from the bitumen, the
   rougher and slower the dirt gets and the faster the chase gap drains, and at the extreme a gentle push steers you
   back toward the road.
 - **Outback scenery** sits on the dirt as things to dodge: gum trees, termite mounds and red rocks are solid,
   spinifex is a slowdown patch.
-- **Kangaroos** (one, or a mob of 2-3) bound in from the shoulder and hop across the road, with unpredictable timing,
-  and sometimes stop mid-road. Hitting one damages the van and costs speed and gap; a close call pays points and
-  turbo. A yellow kangaroo warning sign on the shoulder means more roos are coming.
+- **Kangaroos** are an occasional hazard, smaller than the van. Usually one bounds in from the shoulder and hops
+  across the road (sometimes a mob of 2-3), with unpredictable timing, and sometimes stops mid-road. Hitting one
+  damages the van and costs speed and gap; a close call pays points and turbo. A yellow kangaroo warning sign on
+  the shoulder means another crossing is coming a little sooner.
 - **Road trains**: long, slow, slightly wobbly multi-trailer trucks. Heavy - you bounce off them.
 - **Potholes** on the bitumen: just a few here and there (sparse singles, occasionally a pair), gently more frequent the
   further you go. Hitting one is flavour, not punishment: a small speed loss, a brief light wobble and tiny damage.
@@ -108,11 +111,11 @@ The game is **1280x720** (16:9) and scales to fit your window. The car is locked
   **CROC JUMP +1000** and turbo.
 - **Pickups** float and spin on the road and dirt; drive through them to collect (also while airborne if you're low).
   Collecting never slows you. They are placed to reward skill: on drift lines on the outside of bends, just after
-  ramps, on risky off-road spots, and in roadblock gaps.
+  ramps, and on risky off-road spots.
   - **Health** (rarer): repairs the van.
   - **Turbo canister**: fills the turbo meter.
-  - **Oil, Spikes, Smoke, Ammo**: inventory items (see *Your gear* above). Counts are shown in the HUD strip at the
-    bottom centre.
+  - **Oil, Spikes, Ammo**: inventory items (see *Your gear* above). Counts are shown in the HUD strip at the
+    bottom centre, next to the turbo meter.
 - Health (damage bar, top left) hits 0 -> **WRECKED**. Best score is saved in `localStorage`.
 
 ## File overview
@@ -137,7 +140,7 @@ src/
     RoughPatch.js           Off-road rubble zone (slows + shakes)
     Kangaroo.js             Kangaroos hopping across the road
     Pothole.js              Potholes (small speed loss, brief light wobble, tiny damage - flavour, not punishment)
-    Pickup.js               Pickups: health, turbo canister, oil, spikes, smoke, ammo
+    Pickup.js               Pickups: health, turbo canister, oil, spikes, ammo
     CopCar.js               One cop car: chases its spot from the gap, boxes in, rams, shoots, botches jumps, wrecks
     River.js                Croc river: crocs in the water on the dirt sides, water test
   world/
@@ -145,11 +148,11 @@ src/
     Road.js                 Draws red dirt everywhere, lilac bitumen, lines, rivers and bridge decks in strips
     Scenery.js              Distant backdrop scenery far beyond the soft limit
     Zones.js                Red Centre <-> Top End zone layout and colour blending
-    Spawner.js              Spawns patterns, ramps, roadblocks, roos, dirt scenery, rivers and potholes ahead
+    Spawner.js              Spawns moving traffic, ramps, roos, dirt scenery, rivers and potholes ahead
   systems/
     CameraRig.js            Locked camera, speed zoom-out, shake
     PursuitPressure.js      The chase gap / pace
-    CopManager.js           Spawns cops from the gap, boxed-in BUSTED meter, oil / spikes / smoke drops, the gun, kill scores
+    CopManager.js           Spawns cops from the gap, boxed-in BUSTED meter, oil / spikes drops, the gun, kill scores
     Airborne.js             Reusable jump state (air time, height) for any vehicle
     Particles.js            Pooled smoke / dust / sparks / flames
     SkidMarks.js            Fading tyre marks
@@ -179,7 +182,7 @@ Everything lives in `src/config.js`. Good places to start: `CAR` (speeds, steeri
 boost), `TURBO`, `PURSUIT` (`paceStart`, `paceEnd`, `shrinkRate`), `CAMERA.zoomFast` (how far it zooms out at speed),
 `ROAD` (lane count / width / off-road width), `COLORS` / `TOPEND_COLORS` (palettes), `CURVES`, `AIR` / `RAMP`
 (`bigAirMult` for river bank ramps), `SPAWN`, `OFFROAD`, `OUTBACK` (soft limit), `ROO`, `ROADTRAIN`, `ZONES`,
-`RIVER`, `POTHOLE`, `PICKUP`, `COPS` (speeds, boxing in, bust time, shooting, jump fail chances, gear, kill scores), `LAUNCH` (drag-start countdown), `HUD.speedToKmh` / `HUD.pixelsPerMeter` (kept consistent: pixelsPerMeter = 3.6 / speedToKmh).
+`RIVER`, `POTHOLE`, `PICKUP`, `STARTER` (opening oil / spikes / ammo), `COPS` (speeds, boxing in, bust time, shooting, jump fail chances, gear, kill scores), `LAUNCH` (drag-start countdown), `HUD.speedToKmh` / `HUD.pixelsPerMeter` (kept consistent: pixelsPerMeter = 3.6 / speedToKmh).
 
 ## Next steps
 
