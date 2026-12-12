@@ -57,9 +57,12 @@ export default class Spawner {
         this.nextD += 150;
         continue;
       }
-      this.spawnPattern(this.nextD);
+      const name = this.spawnPattern(this.nextD);
       const diff = difficulty(this.nextD);
-      this.nextD += lerp(SPAWN.spacingStart, SPAWN.spacingEnd, diff) * rand(0.8, 1.4);
+      let gap = lerp(SPAWN.spacingStart, SPAWN.spacingEnd, diff) * rand(0.85, 1.35);
+      // Traffic gets a long stretch of open lanes after it so top speed can weave.
+      if (name === 'traffic') gap += SPAWN.trafficExtraGap * rand(0.85, 1.15);
+      this.nextD += gap;
     }
 
     this.spawnRoos(horizon);
@@ -114,9 +117,9 @@ export default class Spawner {
   spawnPattern(d) {
     const diff = difficulty(d);
     const w = {
-      traffic: 22 + diff * 14,   // moving cars and road trains only — nothing parked
-      offroad: 14,
-      ramp: 13,
+      traffic: 10 + diff * 5,    // moving cars and road trains — kept sparse so speed never dies in traffic
+      offroad: 16,
+      ramp: 14,
     };
     // some traffic patterns become a ROAD TRAIN
     let r = Math.random() * Object.values(w).reduce((a, b) => a + b, 0);
@@ -132,14 +135,20 @@ export default class Spawner {
 
   p_traffic(d, diff) {
     if (chance(ROADTRAIN.patternChance)) return this.p_roadtrain(d, diff);
-    const n = 1 + (diff > 0.25 && chance(0.55) ? 1 : 0) + (diff > 0.6 && chance(0.5) ? 1 : 0);
-    const used = new Set();
+    // Usually one car. A second only late, and never in a neighbouring lane,
+    // so several lanes stay open to weave through at top speed.
+    const n = 1 + (diff > 0.65 && chance(0.22) ? 1 : 0);
+    const used = [];
     for (let k = 0; k < Math.min(n, SPAWN.trafficMax); k++) {
       let lane = randInt(0, ROAD.laneCount - 1);
-      while (used.has(lane)) lane = randInt(0, ROAD.laneCount - 1);
-      used.add(lane);
+      let guard = 0;
+      while (guard++ < 16 && used.some((u) => Math.abs(u - lane) < 3)) {
+        lane = randInt(0, ROAD.laneCount - 1);
+      }
+      if (used.some((u) => Math.abs(u - lane) < 3)) continue;
+      used.push(lane);
       const def = OBSTACLES.civ;
-      this.obstacle('civ', laneCenter(lane), d + rand(-150, 150), {
+      this.obstacle('civ', laneCenter(lane), d + k * rand(80, 220), {
         tint: pick(CIV_COLORS),
         speedF: rand(def.speedMin, def.speedMax) * (1 + diff * 0.25),
       });

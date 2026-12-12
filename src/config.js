@@ -198,11 +198,8 @@ export const OUTBACK = {
 // ---------------------------------------------------------------------------
 export const RAMP = {
   width: 76, length: 110,        // hit box
-  minLaunchSpeed: 320,           // slower than this = just a little hop
-  edgeFrac: 0.78,                // car centre beyond this fraction of half-width = clipped the edge
-  edgeDamage: 12,
-  edgeSpeedLoss: 0.35,
-  launchSpeedBoost: 1.04,        // ramps give a little forward kick
+  minLaunchSpeed: 320,           // slower than this = just a little hop (still no damage and no speed loss)
+  launchSpeedBoost: 1.05,        // any contact launches: full speed kept, plus a small kick. Angle does not matter.
   bigAirMult: 1.8,               // croc-river bank ramps: airtime multiplier (dirt caps your speed, so they launch you further)
 };
 export const AIR = {
@@ -260,8 +257,10 @@ export const SPAWN = {
   ahead: 3200,               // spawn things this far ahead of the car (further at higher speeds)
   cullBehind: 1000,          // (cops chasing from behind still need to see ramps / obstacles)
   firstD: 1500,              // nothing before this distance
-  spacingStart: 700,         // px between obstacle patterns (easy) - scaled up for higher speeds
-  spacingEnd: 340,           // ...and at full difficulty
+  spacingStart: 820,         // px between obstacle patterns (easy)
+  spacingEnd: 480,           // ...and at full difficulty (still airy — traffic must not become a wall)
+  trafficMax: 2,             // cars in one traffic pattern (most patterns are a single car)
+  trafficExtraGap: 1000,     // extra open road after traffic so top speed has lanes to weave through
   // Police roadblocks. Spaced well apart so a wall is a set piece, not a constant brake on the run.
   firstRoadblockD: 9800,
   roadblockIntervalStart: 18500,
@@ -273,7 +272,12 @@ export const SPAWN = {
   gapEnd: 3.0,               // ...tighter at full difficulty
   roadblockRampChance: 0.6,  // chance a roadblock has a ramp in front
   roadblockRampLead: 300,    // ramp this far before the roadblock
-  trafficMax: 4,
+};
+
+// Lane warnings for traffic that is still off the top of the screen.
+// `range` is how far (world px) past the viewport a vehicle can be and still show a marker.
+export const TRAFFIC_WARN = {
+  range: 2700,
 };
 
 // ---------------------------------------------------------------------------
@@ -283,14 +287,15 @@ export const CAMERA = {
   // The camera is LOCKED to the car (car stays put on screen; the world moves).
   // Zoom out as you speed up so there is still enough road visible AHEAD.
   zoomSlow: 1.0,
-  zoomFast: 0.76,         // zoom at top speed (kept moderate so the van doesn't get too small)
+  zoomFast: 0.72,         // zoom at top speed (a little wider so the next lane shows up sooner; van stays readable)
   zoomSpeedRef: 1300,
   zoomRate: 2.4,          // how fast zoom eases
   shakeDecay: 7,
   speedShakeStart: 0.7,   // speed fraction where the high-speed rumble starts
   speedShakeAmp: 3.2,
-  chaseViewScreenY: 0.53,  // car's screen height (0..1) while cops are close behind (normal = ROAD.playerScreenY)
-  chaseViewRate: 1.6,     // subtle constant high-speed camera shake
+  speedLookAhead: 0.05,   // at top speed the van sits this much lower (0..1) so more road is visible AHEAD
+  chaseViewScreenY: 0.53,  // car's screen height (0..1) while cops are close behind (overrides the look-ahead)
+  chaseViewRate: 1.6,     // how fast the cop-close ease-up moves the van up the screen
 };
 
 export const FX = {
@@ -400,7 +405,7 @@ export const ROADTRAIN = {
   speedMin: 110, speedMax: 165,   // px/s (slow!)
   wobbleAmp: 9,                   // px of sideways sway
   wobbleFreq: 1.6,                // sways per second
-  patternChance: 0.35,            // share of "traffic" patterns that are a road train
+  patternChance: 0.18,            // share of "traffic" patterns that are a road train (a set piece, not a constant wall)
 };
 
 // ---------------------------------------------------------------------------

@@ -2,7 +2,8 @@
 // UIScene.js  -  Everything drawn ON TOP of the game, in screen space:
 //   * speed lines, turbo streaks, damage flash, red "they're catching you" glow
 //   * speedometer dial, health / turbo / pursuit-gap bars, score
-//   * popups (DRIFT x3 +420, AIR 1.2s +500 ...) and the roadblock warning
+//   * popups (DRIFT x3 +420, AIR 1.2s +500 ...), roadblock warning,
+//     and lane chevrons for traffic still off the top of the screen
 //   * touch buttons (DRIFT, TURBO) and the game-over screen
 // It runs in parallel with GameScene and asks it for `hudState()` each frame.
 // ---------------------------------------------------------------------------
@@ -42,6 +43,7 @@ export default class UIScene extends Phaser.Scene {
     this.fxG = this.add.graphics().setDepth(0);      // speed lines / glows
     this.barG = this.add.graphics().setDepth(5);     // bars and dial
     this.btnG = this.add.graphics().setDepth(6);     // touch buttons
+    this.trafficG = this.add.graphics().setDepth(16); // lane warnings along the top edge
     this.flash = this.add.rectangle(W / 2, H / 2, W, H, 0xff2020, 0).setDepth(2);
 
     // ---- text
@@ -186,6 +188,7 @@ export default class UIScene extends Phaser.Scene {
     this.vanScreenY = s.vanScreenY;
 
     this.drawFx(dt, s);
+    this.drawTrafficWarn(s);
     // the tree only exists during the countdown (+ a moment for GO)
     if (!s.launchActive && this.treeStage !== null && this.treeStage !== 'go') { this.treeStage = null; this.treeText.setVisible(false); }
     this.drawTree();
@@ -438,6 +441,55 @@ export default class UIScene extends Phaser.Scene {
       this.warnArrow.setVisible(false);
       this.gapMark.setVisible(false);
     }
+  }
+
+  // ---- traffic still off the top of the screen --------------------------------
+  // Cars: one compact light chevron. Road trains: a wider amber double chevron.
+  // Both sit on the vehicle's lane at the top edge, and grow / pulse as it closes.
+  drawTrafficWarn(s) {
+    const g = this.trafficG;
+    g.clear();
+    const list = s.trafficWarn;
+    if (!list || !list.length || s.launchActive || s.gameOver) return;
+    const now = this.time.now / 1000;
+    for (const w of list) {
+      const c = clamp(w.closeness, 0, 1);
+      const pulse = 0.5 + 0.5 * Math.sin(now * lerp(2.4, 7.2, c) * Math.PI * 2);
+      const scale = lerp(0.78, 1.2, c) * (1 + pulse * lerp(0.04, 0.16, c));
+      const alpha = clamp(lerp(0.5, 1, c) * (0.78 + 0.22 * pulse), 0, 1);
+      const x = clamp(w.x, 20, W - 20);
+      if (w.kind === 'train') this.trainMark(g, x, 4, scale, alpha);
+      else this.carMark(g, x, 4, scale, alpha);
+    }
+  }
+
+  carMark(g, x, y, s, a) {
+    const w = 9 * s, h = 8 * s, t = 3.1 * s;
+    this.paintChevron(g, x, y, w, h, t + 2.4, 0x000000, a * 0.92);
+    this.paintChevron(g, x, y, w, h, t, 0xfff4c4, a);
+  }
+
+  trainMark(g, x, y, s, a) {
+    const w = 17 * s, h = 7 * s, t = 3.3 * s, gap = 6.2 * s;
+    this.paintChevron(g, x, y, w, h, t + 2.6, 0x000000, a * 0.92);
+    this.paintChevron(g, x, y + gap, w, h, t + 2.6, 0x000000, a * 0.92);
+    this.paintChevron(g, x, y, w, h, t, 0xff8c14, a);
+    this.paintChevron(g, x, y + gap, w, h, t, 0xffc14a, a);
+  }
+
+  paintChevron(g, x, y, w, h, thick, color, alpha) {
+    this.paintArm(g, x - w, y, x, y + h, thick, color, alpha);
+    this.paintArm(g, x + w, y, x, y + h, thick, color, alpha);
+  }
+
+  paintArm(g, x0, y0, x1, y1, thick, color, alpha) {
+    const dx = x1 - x0, dy = y1 - y0;
+    const len = Math.hypot(dx, dy) || 1;
+    const ox = (-dy / len) * (thick / 2);
+    const oy = (dx / len) * (thick / 2);
+    g.fillStyle(color, alpha);
+    g.fillTriangle(x0 - ox, y0 - oy, x0 + ox, y0 + oy, x1 + ox, y1 + oy);
+    g.fillTriangle(x0 - ox, y0 - oy, x1 + ox, y1 + oy, x1 - ox, y1 - oy);
   }
 
   // ---- popups ---------------------------------------------------------------
