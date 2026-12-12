@@ -25,7 +25,7 @@ import SkidMarks from '../systems/SkidMarks.js';
 import PursuitPressure from '../systems/PursuitPressure.js';
 import CameraRig from '../systems/CameraRig.js';
 import { bus } from '../systems/bus.js';
-import { touchState } from '../input/touchState.js';
+import { clearDrivingTouch, touchState } from '../input/touchState.js';
 import { clamp, rand } from '../utils/math.js';
 
 const NEAR_MISS_MARGIN = 26; // px: pass this close to something without touching = close call
@@ -39,6 +39,13 @@ export default class GameScene extends Phaser.Scene {
 
   create() {
     this.ready = false;
+    // A restart while paused reuses this scene. Clocks and tweens survive shutdown,
+    // so a new run must start unpaused or the countdown never finishes.
+    this.paused = false;
+    this.time.paused = false;
+    this.tweens.resumeAll();
+    this.tweens.prevTime = Date.now();
+    clearDrivingTouch();
     this.cameras.main.setBackgroundColor(COLORS.ground);
 
     // --- world ---
@@ -88,6 +95,7 @@ export default class GameScene extends Phaser.Scene {
     // Start the HUD scene once; it stays on top and survives restarts.
     if (!this.scene.isActive('UI')) this.scene.launch('UI');
     this.scene.bringToTop('UI');
+    this.scene.get('UI').setPresentationFrozen(false);
     bus.emit('reset');
     this.time.delayedCall(0, () => { if (this.launchActive) bus.emit('launch', { stage: 0 }); });
 
@@ -99,6 +107,12 @@ export default class GameScene extends Phaser.Scene {
 
   // =========================================================================
   update(time, delta) {
+    if (this.paused) {
+      // TweenManager times gaps with Date.now() and does not advance that clock
+      // while paused, so a resume would otherwise replay the whole pause at once.
+      this.tweens.prevTime = Date.now();
+      return;
+    }
     const dt = Math.min(delta, 50) / 1000; // cap so a lag spike can't teleport the car
     const p = this.player;
     const input = this.readInput();
@@ -165,10 +179,52 @@ export default class GameScene extends Phaser.Scene {
       shoot: [kb.addKey('F'), kb.addKey('FOUR')],
       turbo: [kb.addKey('D'), kb.addKey('SHIFT')],
     };
-    // An event (not polling) so even a very quick tap of R restarts.
-    this.onRestartKey = () => this.scene.restart();
-    kb.on('keydown-R', this.onRestartKey);
-    this.events.once('shutdown', () => kb.off('keydown-R', this.onRestartKey));
+    // An event (not polling) so even a very quick tap of Y restarts.
+    // Ignore repeats: holding the key must not restart every key-repeat tick.
+    this.onRestartKey = (event) => {
+      if (event?.repeat) return;
+      this.restartRun();
+    };
+    this.onPauseKey = (event) => {
+      if (event?.repeat) return;
+      event?.preventDefault?.();
+      this.togglePause();
+    };
+    kb.on('keydown-Y', this.onRestartKey);
+    kb.on('keydown-P', this.onPauseKey);
+    kb.on('keydown-ESC', this.onPauseKey);
+    this.events.once('shutdown', () => {
+      kb.off('keydown-Y', this.onRestartKey);
+      kb.off('keydown-P', this.onPauseKey);
+      kb.off('keydown-ESC', this.onPauseKey);
+    });
+  }
+
+  /** P / Esc. Ignored on the game-over screen (and before the world is ready). */
+  togglePause() {
+    if (!this.ready || this.gameOver) return;
+    this.paused = !this.paused;
+    this.applyPause(this.paused);
+  }
+
+  /**
+   * Freeze scene timers and tweens, and the HUD's own timers, without pausing
+   * the scene. The game loop keeps ticking, so the next update's `delta` is
+   * one frame — resume cannot dump the paused time into the car.
+   */
+  applyPause(paused) {
+    this.time.paused = paused;
+    this.tweens.prevTime = Date.now();
+    if (paused) this.tweens.pauseAll();
+    else this.tweens.resumeAll();
+    const ui = this.scene.get('UI');
+    if (ui?.setPresentationFrozen) ui.setPresentationFrozen(paused);
+  }
+
+  /** Y, or the pause-screen RESTART button. The new run begins unpaused. */
+  restartRun() {
+    clearDrivingTouch();
+    this.scene.restart();
   }
 
   /** Combine keyboard + touch into one simple input object for the car. */
@@ -775,6 +831,7 @@ export default class GameScene extends Phaser.Scene {
       speed01: clamp(p.speed / CAR.maxSpeed, 0, 1.5),
       airborne: p.airborne,
       gameOver: this.gameOver,
+      paused: !!this.paused,
       warn,
       trafficWarn: this.trafficWarnings(),
     };

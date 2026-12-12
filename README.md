@@ -47,7 +47,8 @@ The game is **1280x720** (16:9) and scales to fit your window. The car is locked
 | **Oil slick**       | **A**                    | tap the **OIL** box (bottom centre)         |
 | **Spike strip**     | **S**                    | tap the **SPIKES** box                      |
 | **Side gun**        | **F** (hold to keep firing) | hold the **GUN** box                     |
-| Restart             | R                        | tap the game-over screen                    |
+| Pause / Resume      | P or Esc                 | PAUSE button (top right)                    |
+| Restart             | Y                        | RESTART while paused, or tap game over      |
 
 `1`, `2` and `4` still fire oil, spikes and the gun if you reach for the old number keys. `W` / `A` / `S` / `D` do not drive: `A`, `S` and `D` are the gear row, so they never fight the arrows.
 

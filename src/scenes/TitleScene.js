@@ -34,7 +34,7 @@ export default class TitleScene extends Phaser.Scene {
 
     fixed(createPlate(this, W / 2, 285, 1.1)).setDepth(41);
 
-    fixed(this.add.text(W / 2, H - 118, 'ARROWS drive     SPACE drift     A oil    S spikes    D turbo    F gun', {
+    fixed(this.add.text(W / 2, H - 118, 'ARROWS drive    SPACE drift    A oil   S spikes   D turbo   F gun   P pause', {
       fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '22px', fontStyle: 'bold', color: '#ffe08a',
       stroke: '#000000', strokeThickness: 5,
     })).setOrigin(0.5).setDepth(41);

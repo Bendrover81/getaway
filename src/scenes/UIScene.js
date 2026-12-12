@@ -4,14 +4,15 @@
 //   * speedometer dial, health / turbo / pursuit-gap bars, score
 //   * popups (DRIFT x3 +420, AIR 1.2s +500 ...), roadblock warning,
 //     and lane chevrons for traffic still off the top of the screen
-//   * touch buttons (DRIFT, TURBO) and the game-over screen
+//   * touch buttons (DRIFT, TURBO), the PAUSE button, the pause overlay,
+//     and the game-over screen
 // It runs in parallel with GameScene and asks it for `hudState()` each frame.
 // ---------------------------------------------------------------------------
 import Phaser from 'phaser';
 import { GAME_WIDTH as W, GAME_HEIGHT as H, FX, HUD, CAR, TURBO, PURSUIT, RIVER } from '../config.js';
 import { bus } from '../systems/bus.js';
 import { createPlate } from '../art/plate.js';
-import { touchState } from '../input/touchState.js';
+import { clearDrivingTouch, touchState } from '../input/touchState.js';
 import { clamp, lerp, rand } from '../utils/math.js';
 
 const FONT = 'Arial, Helvetica, sans-serif';
@@ -19,6 +20,8 @@ const FONT = 'Arial, Helvetica, sans-serif';
 // Touch buttons (screen coords)
 const BTN_DRIFT = { x: W - 380, y: H - 100, r: 66 };
 const BTN_TURBO = { x: 120, y: H - 110, r: 72 };
+// Top-right, under the score stack: clear of the bars, the dial, and the touch pedals.
+const PAUSE_BTN = { x: W - 128, y: 132, w: 104, h: 36 };
 
 // Speedometer dial
 const DIAL = { x: W - 150, y: H - 130, r: 100 };
@@ -79,7 +82,7 @@ export default class UIScene extends Phaser.Scene {
     this.behindText = T(W / 2, 96, 26, '#ff3030', 0.5, 0.5);
 
     this.hint = T(W / 2, H - 22, 15, '#ffffff', 0.5, 0.5, false)
-      .setText('ARROWS drive   SPACE drift   A oil   S spikes   D turbo (SHIFT)   F gun (hold)   R restart');
+      .setText('ARROWS drive   SPACE drift   A oil   S spikes   D turbo (SHIFT)   F gun (hold)   P pause   Y restart');
     this.tweens.add({ targets: this.hint, alpha: 0, delay: 9000, duration: 1500 });
 
     // zone banner ("ENTERING THE TOP END")
@@ -146,22 +149,27 @@ export default class UIScene extends Phaser.Scene {
       bus.off('gameover', this.onOver); bus.off('reset', this.onReset);
     });
 
-    // tap/click anywhere to restart once the game-over screen is up
-    this.input.on('pointerdown', () => {
-      if (this.overlay.visible && this.time.now - this.overShownAt > 600) this.restart();
-    });
+    this.createPauseUi();
+
+    // Pause / resume / restart buttons, and tap-to-restart on the game-over screen.
+    // The finger that hits one of these is swallowed so it never becomes the gas pedal.
+    this.input.on('pointerdown', (pointer) => this.onPointerDown(pointer));
 
     this.showTouch = !!(this.sys.game.device.input.touch) || /[?&]touch/.test(location.search);
     this.pendingOver = 0;
   }
 
   restart() {
-    this.scene.get('Game').scene.restart();
+    const game = this.scene.get('Game');
+    if (game?.restartRun) game.restartRun();
+    else game?.scene.restart();
   }
 
   resetUi() {
     if (!this.overlay) return;
     this.overlay.setVisible(false);
+    if (this.pauseOverlay) this.pauseOverlay.setVisible(false);
+    if (this.pauseBtn) this.pauseBtn.setVisible(true);
     if (this.banner) { this.tweens.killTweensOf(this.banner); this.banner.setVisible(false); }
     this.pendingOver = 0;
     this.treeStage = null; if (this.treeText) this.treeText.setVisible(false);
@@ -186,9 +194,15 @@ export default class UIScene extends Phaser.Scene {
     if (!g || !g.ready || !g.player) return;
     const s = g.hudState();
     this.vanScreenY = s.vanScreenY;
+    this.syncPauseChrome(s);
+    if (s.paused) this.tweens.prevTime = Date.now();
 
-    this.drawFx(dt, s);
-    this.drawTrafficWarn(s);
+    if (!s.paused) {
+      this.drawFx(dt, s);
+      this.drawTrafficWarn(s);
+      this.updatePopups(dt);
+      if (this.flash.alpha > 0) this.flash.setAlpha(Math.max(0, this.flash.alpha - dt * 1.4));
+    }
     // the tree only exists during the countdown (+ a moment for GO)
     if (!s.launchActive && this.treeStage !== null && this.treeStage !== 'go') { this.treeStage = null; this.treeText.setVisible(false); }
     this.drawTree();
@@ -196,26 +210,34 @@ export default class UIScene extends Phaser.Scene {
     this.drawInventory(s);
     this.updateTexts(s, dt);
     this.drawTouchButtons();
-    this.updatePopups(dt);
 
     // game over overlay
     if (this.pendingOver && time > this.pendingOver && !this.overlay.visible) {
       this.showGameOver(s);
       this.pendingOver = 0;
     }
-    if (this.flash.alpha > 0) this.flash.setAlpha(Math.max(0, this.flash.alpha - dt * 1.4));
   }
 
   // ---- touch ---------------------------------------------------------------
   readTouch() {
+    this.releaseSwallowed();
+    // While the run is frozen, a finger on the screen must not become gas on resume.
+    if (this.game_?.paused) {
+      clearDrivingTouch();
+      return;
+    }
     let left = false, right = false, hb = false, tb = false, any = false;
     const pointers = this.input.manager.pointers.slice(1); // 0 = mouse
     const inBtn = (p, b) => (p.x - b.x) ** 2 + (p.y - b.y) ** 2 <= (b.r + 14) ** 2;
     const gear = { useOil: false, useSpikes: false, shoot: false };
     for (const p of pointers) {
       if (!p.isDown) continue;
-      any = true;
       touchState.used = true;
+      // Pause / resume / restart are buttons, not the pedal.
+      if (this.swallowed?.has(p.id)) continue;
+      if (this.pauseBtn?.visible && this.hits(p, this.pauseBtnBounds, 14)) continue;
+      if (this.pauseOverlay?.visible && (this.hits(p, this.resumeBounds) || this.hits(p, this.restartBounds))) continue;
+      any = true;
       // inventory boxes are touch buttons (oil, spikes, turbo hold, gun)
       const gi = (this.invItems || []).findIndex((it) => Math.abs(p.x - it.icon.x) < 48 && p.y > it.icon.y - 40 && p.y < it.icon.y + 50);
       if (gi >= 0) {
@@ -525,10 +547,125 @@ export default class UIScene extends Phaser.Scene {
     this.goSub.setText(crocs ? 'You went into the croc-infested water. Take the bridge, or hit a ramp and jump it!' : busted ? 'The cops boxed you in - keep your speed up, drop gear or shoot your way out!' : 'Your car is totalled.');
     this.goStats.setText(`${s.distM} m   -   SCORE ${s.score}${s.copKills ? `   -   COPS DOWN ${s.copKills}` : ''}`);
     this.goBest.setText(s.newBest ? `NEW BEST!  ${s.best}` : `BEST ${s.best}`);
-    this.goRestart.setText('Press R or tap to restart');
+    this.goRestart.setText('Press Y or tap to restart');
     this.tweens.add({ targets: this.goRestart, alpha: { from: 1, to: 0.35 }, duration: 600, yoyo: true, repeat: -1 });
     this.overlay.setVisible(true);
     this.overShownAt = this.time.now;
+  }
+
+  // ---- pause / resume -------------------------------------------------------
+  createPauseUi() {
+    this.swallowed = new Set();
+    this.pauseBtnBounds = PAUSE_BTN;
+    const text = (x, y, size, color, str, stroke = 0) => this.add.text(x, y, str, {
+      fontFamily: FONT, fontSize: size + 'px', fontStyle: 'bold', color, align: 'center',
+      stroke: '#000000', strokeThickness: stroke,
+    }).setOrigin(0.5);
+
+    const b = PAUSE_BTN;
+    const btnG = this.add.graphics();
+    btnG.fillStyle(0x000000, 0.45).fillRoundedRect(b.x + 2, b.y + 3, b.w, b.h, 8);
+    btnG.fillStyle(0x140e16, 0.9).fillRoundedRect(b.x, b.y, b.w, b.h, 8);
+    btnG.lineStyle(2, 0xffd84a, 1).strokeRoundedRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2, 7);
+    btnG.fillStyle(0xffd84a, 1).fillRect(b.x + 12, b.y + 10, 4, 16).fillRect(b.x + 20, b.y + 10, 4, 16);
+    const btnLabel = text(b.x + 66, b.y + b.h / 2 + 1, 14, '#ffe08a', 'PAUSE', 3);
+    this.pauseBtn = this.add.container(0, 0, [btnG, btnLabel]).setDepth(18);
+
+    const cardW = 640, cardH = 292;
+    const cardX = (W - cardW) / 2, cardY = (H - cardH) / 2;
+    const card = this.add.graphics();
+    card.fillStyle(0x000000, 0.35).fillRoundedRect(cardX + 4, cardY + 8, cardW, cardH, 18);
+    card.fillStyle(0x161018, 0.96).fillRoundedRect(cardX, cardY, cardW, cardH, 18);
+    card.lineStyle(3, 0xffd84a, 1).strokeRoundedRect(cardX + 1.5, cardY + 1.5, cardW - 3, cardH - 3, 16);
+
+    const title = text(W / 2, cardY + 72, 56, '#ffd23f', 'PAUSED', 8);
+    const button = (centerX, fill, strokeCol, titleColor, keyColor, titleStr, keyStr) => {
+      const w = 236, h = 88;
+      const x = centerX - w / 2, y = cardY + 132;
+      card.fillStyle(fill, 1).fillRoundedRect(x, y, w, h, 12);
+      card.lineStyle(3, strokeCol, 1).strokeRoundedRect(x + 1.5, y + 1.5, w - 3, h - 3, 11);
+      return {
+        bounds: { x, y, w, h },
+        labels: [
+          text(centerX, y + 32, 26, titleColor, titleStr, 0),
+          text(centerX, y + 62, 16, keyColor, keyStr, 0),
+        ],
+      };
+    };
+    const resume = button(W / 2 - 134, 0xffd23f, 0xfff0b8, '#2a1600', '#5c3d0a', 'RESUME', 'P  /  Esc');
+    const restart = button(W / 2 + 134, 0x2c241c, 0xffd84a, '#ffffff', '#ffe08a', 'RESTART', 'Y');
+    this.resumeBounds = resume.bounds;
+    this.restartBounds = restart.bounds;
+
+    const dim = this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.5);
+    this.pauseOverlay = this.add.container(0, 0, [
+      dim, card, title, ...resume.labels, ...restart.labels,
+    ]).setDepth(58).setVisible(false);
+  }
+
+  /** Show or hide the pause chrome. `s` is a hud snapshot, or { paused, gameOver }. */
+  syncPauseChrome(s) {
+    const paused = !!s?.paused && !s?.gameOver;
+    if (this.pauseOverlay) this.pauseOverlay.setVisible(paused);
+    if (this.pauseBtn) this.pauseBtn.setVisible(!s?.paused && !s?.gameOver);
+  }
+
+  /**
+   * Freeze the HUD clock and tweens for the same reason as the world: the GO
+   * banner and score popups must not finish (or jump) while the run is paused.
+   */
+  setPresentationFrozen(frozen) {
+    const hold = !!frozen;
+    this.time.paused = hold;
+    this.tweens.prevTime = Date.now();
+    if (hold) this.tweens.pauseAll();
+    else this.tweens.resumeAll();
+    this.syncPauseChrome({ paused: hold, gameOver: !!this.game_?.gameOver });
+  }
+
+  hits(p, rect, pad = 8) {
+    if (!p || !rect) return false;
+    return p.x >= rect.x - pad && p.x <= rect.x + rect.w + pad
+      && p.y >= rect.y - pad && p.y <= rect.y + rect.h + pad;
+  }
+
+  swallow(pointer) {
+    if (pointer) this.swallowed?.add(pointer.id);
+  }
+
+  releaseSwallowed() {
+    if (!this.swallowed?.size) return;
+    const pointers = this.input.manager.pointers;
+    for (const id of [...this.swallowed]) {
+      const p = pointers.find((q) => q && q.id === id);
+      if (!p || !p.isDown) this.swallowed.delete(id);
+    }
+  }
+
+  onPointerDown(pointer) {
+    const game = this.game_;
+    if (this.pauseOverlay?.visible) {
+      if (this.hits(pointer, this.resumeBounds, 6)) {
+        this.swallow(pointer);
+        game?.togglePause();
+        return;
+      }
+      if (this.hits(pointer, this.restartBounds, 6)) {
+        this.swallow(pointer);
+        this.restart();
+        return;
+      }
+      return;
+    }
+    if (this.pauseBtn?.visible && this.hits(pointer, this.pauseBtnBounds, 12)) {
+      this.swallow(pointer);
+      game?.togglePause();
+      return;
+    }
+    if (this.overlay.visible && this.time.now - this.overShownAt > 600) {
+      this.swallow(pointer);
+      this.restart();
+    }
   }
 
   // ---- zone banner ------------------------------------------------------------

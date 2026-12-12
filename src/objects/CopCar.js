@@ -45,6 +45,7 @@ export default class CopCar {
     this.decided = new WeakSet();        // obstacles already rolled for
     this.jumpFail = false;
     this.flashT = 0;                     // white flash when shot
+    this.lightT = 0;                     // siren phase (seconds). Frozen while paused.
 
     this.shadow = scene.add.image(this.x, this.y, 'police_a').setTint(0x000000).setAlpha(0.35).setDepth(12);
     this.sprite = scene.add.image(this.x, this.y, 'police_a').setDepth(14);
@@ -335,14 +336,14 @@ export default class CopCar {
     if (this.state !== 'croc') this.sprite.setScale(sc);
     this.shadow.setPosition(this.x + h * AIR.shadowOffsetX, this.y + h * AIR.shadowOffsetY).setAngle(ang).setScale(1 - h * 0.002);
     const on = this.state === 'chase' || this.state === 'spin';
+    this.lightT += dt;
+    const fl = Math.floor(this.lightT / 0.12 + this.slot) % 2;
     if (on) {
-      const flash = Math.floor(this.scene.time.now / 120 + this.slot) % 2;
-      this.sprite.setTexture(flash ? 'police_a' : 'police_b');
+      this.sprite.setTexture(fl ? 'police_a' : 'police_b');
       if (this.flashT > 0) this.sprite.setTintFill(0xffffff); else this.sprite.clearTint();
     }
     const rad = ang / DEG;
     const lx = Math.cos(rad) * 12, ly = Math.sin(rad) * 12;
-    const fl = Math.floor(this.scene.time.now / 120 + this.slot) % 2;
     this.glowR.setPosition(this.sprite.x - lx, this.sprite.y - ly).setAlpha(on ? (fl ? 0.85 : 0.25) : 0);
     this.glowB.setPosition(this.sprite.x + lx, this.sprite.y + ly).setAlpha(on ? (fl ? 0.25 : 0.85) : 0);
   }
