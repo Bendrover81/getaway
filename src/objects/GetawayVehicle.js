@@ -73,6 +73,7 @@ export default class GetawayVehicle {
     this.airStartD = 0;
     this.airTime = 0;
     this.airHop = false;
+    this.airHold = 0;         // speed (px/s) locked from takeoff until the wheels touch
 
     // --- sprites (shadow is drawn just below the car) ---
     this.shadow = scene.add.image(x, -d, 'shadow').setDepth(19).setTint(0x000000);
@@ -148,7 +149,7 @@ export default class GetawayVehicle {
     const overCapDecel = CAR.drag * 3 + OFFROAD.extraDrag * off + OUTBACK.farDrag * this.far;
 
     if (air) {
-      vF -= 15 * dt;                                   // tiny air drag
+      // A jump never bleeds speed. Takeoff speed is held until the landing frame.
     } else if (input.throttle || this.turboActive) {
       if (vF < cap) {
         // front-loaded drag-car curve: strong punch off the line, tapering near top speed
@@ -211,8 +212,10 @@ export default class GetawayVehicle {
     if (this.wobbleTimer > 0 && !air) grip *= POTHOLE.wobbleGripMult; // pothole: loose for a moment
     const killed = Math.abs(vS) * (1 - Math.exp(-grip * dt));
     vS *= Math.exp(-grip * dt);
-    vF = Math.max(0, vF - killed * CAR.sideScrub);
+    // In the air, grip may straighten a drift but it must not spend speed.
+    if (!air) vF = Math.max(0, vF - killed * CAR.sideScrub);
     this.setFromNose(vF, vS);
+    if (air) this.holdJumpSpeed();
 
     // ---- 7. drift scoring
     this.sliding = this.drifting && Math.abs(this.slip) > DRIFT.minSlip && vF > DRIFT.minSpeed * 0.7;
@@ -240,7 +243,12 @@ export default class GetawayVehicle {
 
 
     // ---- 9. air
-    if (this.air.update(dt)) {
+    const landed = this.air.update(dt);
+    if (landed) {
+      // Last airborne instant: put the full takeoff speed back, then let the
+      // landing listener decide (a clean landing keeps it; a solid obstacle does not).
+      this.holdJumpSpeed();
+      this.airHold = 0;
       this.events.emit('land', { time: this.airTime, hop: this.airHop, startD: this.airStartD, endD: this.d });
     }
 
@@ -391,7 +399,23 @@ export default class GetawayVehicle {
     this.airHop = hop;
     this.turboActive = false;
     if (this.drifting) this.endDrift();
+    // Lock the speed we actually leave the ramp with (boost + any drift kick).
+    this.airHold = Math.hypot(this.vel.x, this.vel.f);
     this.events.emit('launch', { time: t, hop, speed });
+  }
+
+  /** Keep at least the takeoff speed. Never slows the van back down. */
+  holdJumpSpeed() {
+    const target = this.airHold;
+    if (!target) return;
+    const mag = Math.hypot(this.vel.x, this.vel.f);
+    if (mag < target - 0.01) {
+      const s = target / Math.max(mag, 0.001);
+      this.vel.x *= s;
+      this.vel.f *= s;
+    } else if (mag > target) {
+      this.airHold = mag;
+    }
   }
 
   // =========================================================================

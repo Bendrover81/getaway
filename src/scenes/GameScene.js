@@ -7,7 +7,7 @@
 // The HUD lives in UIScene (it asks us for `hudState()` every frame).
 // ---------------------------------------------------------------------------
 import Phaser from 'phaser';
-import { GAME_WIDTH, GAME_HEIGHT, CAR, DRIFT, OFFROAD, AIR, SPAWN, HUD, SCORE, COLORS, TURBO, PURSUIT, OUTBACK, RIVER, ZONES, ROAD_HALF, LIGHT, POTHOLE, LAUNCH, PICKUP, COPS, STARTER } from '../config.js';
+import { GAME_WIDTH, GAME_HEIGHT, CAR, DRIFT, OFFROAD, AIR, SPAWN, HUD, SCORE, COLORS, TURBO, PURSUIT, OUTBACK, RIVER, ZONES, ROAD_HALF, LIGHT, POTHOLE, LAUNCH, PICKUP, COPS, STARTER, TRAFFIC_WARN } from '../config.js';
 import CopManager from '../systems/CopManager.js';
 import River from '../objects/River.js';
 import { zoneName } from '../world/Zones.js';
@@ -445,14 +445,9 @@ export default class GameScene extends Phaser.Scene {
     for (let i = 0; i < n; i++) this.spark(entity.x, entity.y);
   }
 
-  /** The player touched a ramp: 'launch' | 'clip' | 'hop'. */
+  /** The player touched a ramp: 'launch' | 'hop'. Any angle is a clean launch. */
   onRamp(ramp, result) {
-    if (result === 'clip') {
-      bus.emit('popup', { text: 'CLIPPED THE RAMP EDGE!', color: '#ff6b5e', size: 24 });
-      for (let i = 0; i < 8; i++) this.spark(this.player.x, this.player.y);
-    } else if (result === 'launch') {
-      this.camRig.kick(3);
-    }
+    if (result === 'launch') this.camRig.kick(3);
   }
 
   // =========================================================================
@@ -551,7 +546,7 @@ export default class GameScene extends Phaser.Scene {
 
     const power = clamp(time / 1.2, 0.4, 1.6);
     this.camRig.kick(AIR.bumpShake * power);
-    p.vel.x *= 0.98; p.vel.f *= 0.97;
+    // Landing keeps the takeoff speed. The ramp already applied its kick.
     this.landingDust(power);
   }
 
@@ -781,6 +776,59 @@ export default class GameScene extends Phaser.Scene {
       airborne: p.airborne,
       gameOver: this.gameOver,
       warn,
+      trafficWarn: this.trafficWarnings(),
     };
+  }
+
+  /**
+   * Vehicles still above the viewport. Each marker is the lane the vehicle
+   * occupies, in screen pixels, plus how close it is to entering (0 far .. 1 now).
+   * A road train is one marker, cleared when its nearest trailer reaches the screen.
+   */
+  trafficWarnings() {
+    const cam = this.cameras.main;
+    const zoom = cam.zoom || 1;
+    const width = cam.width;
+    const height = cam.height;
+    // Phaser's scroll is the unzoomed top-left. The visible world is zoomed about the centre.
+    const worldTop = cam.scrollY + height / 2 - height / (2 * zoom);
+    const midX = cam.scrollX + width / 2;
+    const pending = [];
+    for (const e of this.entities.all) {
+      if (!e.alive || e.knocked || !e.def) continue;
+      let kind = null;
+      let nearD = e.d;
+      let nearH = e.hitH;
+      if (e.def.kind === 'traffic') kind = 'car';
+      else if (e.defKey === 'rtcab') {
+        kind = 'train';
+        for (const t of this.entities.all) {
+          if (!t.alive || t.knocked || t.defKey !== 'rttrailer') continue;
+          if (Math.abs((t.offset ?? 0) - (e.offset ?? 0)) > 24) continue;
+          if (t.d < e.d && e.d - t.d < 560 && t.d < nearD) {
+            nearD = t.d;
+            nearH = t.hitH;
+          }
+        }
+      }
+      if (!kind) continue;
+      // Near edge (closer to the player, larger world y) is still above the screen?
+      const gap = worldTop - (-nearD + nearH / 2);
+      if (gap <= 0 || gap > TRAFFIC_WARN.range) continue;
+      // Lane where this vehicle will cross the top edge, in screen pixels.
+      const laneX = cx2(-worldTop) + (e.offset ?? 0);
+      pending.push({
+        kind,
+        x: (laneX - midX) * zoom + width / 2,
+        closeness: 1 - gap / TRAFFIC_WARN.range,
+      });
+    }
+    pending.sort((a, b) => b.closeness - a.closeness);
+    const kept = [];
+    for (const w of pending) {
+      if (kept.some((k) => k.kind === w.kind && Math.abs(k.x - w.x) < 14)) continue;
+      kept.push(w);
+    }
+    return kept;
   }
 }

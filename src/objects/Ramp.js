@@ -1,13 +1,15 @@
 // ---------------------------------------------------------------------------
-// Ramp.js  -  A jump ramp. Hit it fast and in the middle to fly.
+// Ramp.js  -  A jump ramp. Any contact launches the van.
 //
-//   * speed >= RAMP.minLaunchSpeed and centre of the car on the ramp -> LAUNCH
-//     (airtime grows with speed; see airTimeFor in Airborne.js)
-//   * clipping the outer edge of the ramp -> damage + spin
-//   * too slow -> only a tiny hop
+//   * Hitting the ramp — centre, edge, sideways, or mid-drift — LAUNCHES.
+//     Full speed is kept and a small kick is added. No damage, no spin.
+//     Airtime grows with speed (see airTimeFor in Airborne.js).
+//   * Below RAMP.minLaunchSpeed the launch is only a tiny hop, still with
+//     no damage and no speed loss.
+//   * Missing the ramp entirely (no overlap) does nothing. A croc-river
+//     jump that comes down in the water is still game over.
 //
-// Later, cop cars can call `tryLaunch(vehicle)` too, with a "jump skill"
-// roll, so a pursuer can fail the jump or lose you in the air.
+// Cop cars do not use this path: CopCar.hitRamp can still botch a jump.
 // ---------------------------------------------------------------------------
 import { RAMP } from '../config.js';
 import Entity, { GROUPS } from './Entity.js';
@@ -25,24 +27,20 @@ export default class Ramp extends Entity {
     this.tryLaunch(player, game);
   }
 
-  /** Works for any vehicle that has x, vel.f, air, launch() and takeHit(). */
+  /**
+   * Any overlap launches. Entry angle is ignored: a side hit or a drift
+   * still leaves the ramp at full speed (plus RAMP.launchSpeedBoost).
+   */
   tryLaunch(vehicle, game) {
-    const dx = vehicle.x - this.x;
-    const half = RAMP.width / 2;
-    vehicle.rampCooldown = 0.8;
-    if (vehicle.vel.f < RAMP.minLaunchSpeed) {
-      vehicle.launch(vehicle.vel.f, { hop: true });          // too slow: little hop
-      game.onRamp(this, 'hop');
-    } else if (Math.abs(dx) > half * RAMP.edgeFrac) {
-      // Missed the ramp's centre: clip the edge and get thrown sideways.
-      vehicle.takeHit({ damage: RAMP.edgeDamage, speedLoss: RAMP.edgeSpeedLoss, x: this.x, y: this.y });
-      vehicle.heading += Math.sign(dx) * 0.5;
-      vehicle.vel.x += Math.sign(dx) * 140;
-      game.onRamp(this, 'clip');
-    } else {
-      vehicle.vel.f *= RAMP.launchSpeedBoost;
-      vehicle.launch(vehicle.vel.f, { big: this.big });
-      game.onRamp(this, 'launch');
+    const speed = Math.hypot(vehicle.vel.x, vehicle.vel.f);
+    const boost = RAMP.launchSpeedBoost;
+    if (speed > 1) {
+      vehicle.vel.x *= boost;
+      vehicle.vel.f *= boost;
     }
+    vehicle.rampCooldown = 0.8;
+    const hop = speed < RAMP.minLaunchSpeed;
+    vehicle.launch(speed * boost, { hop, big: this.big && !hop });
+    game.onRamp(this, hop ? 'hop' : 'launch');
   }
 }

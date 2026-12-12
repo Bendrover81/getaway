@@ -62,10 +62,13 @@ export default class CameraRig {
     const sx = rand(-1, 1) * amp, sy = rand(-1, 1) * amp;
 
     // --- lock onto the car. The view centre is above the car by this much:
-    // When cops are right behind you the car eases up the screen a little
-    // (`chaseView` 0..1, set by GameScene) so you can see them and your drops.
+    // At speed the van sits slightly lower so more of the road ahead is on screen.
+    // When cops are right behind you (`chaseView` 0..1, set by CopManager) that
+    // look-ahead eases back up to chaseViewScreenY so you can see them and your drops.
     this.chaseLerp = damp(this.chaseLerp ?? 0, this.chaseView ?? 0, CAMERA.chaseViewRate, dt);
-    const screenY = lerp(ROAD.playerScreenY, CAMERA.chaseViewScreenY, this.chaseLerp);
+    const speed01 = clamp(p.vel.f / CAMERA.zoomSpeedRef, 0, 1);
+    const aheadY = ROAD.playerScreenY + CAMERA.speedLookAhead * speed01;
+    const screenY = lerp(aheadY, CAMERA.chaseViewScreenY, this.chaseLerp);
     const centerY = p.y - (screenY - 0.5) * GAME_HEIGHT / zoom;
     this.cam.setZoom(zoom);
     this.cam.setScroll(p.x + sx - GAME_WIDTH / 2, centerY + sy - GAME_HEIGHT / 2);

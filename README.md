@@ -81,10 +81,16 @@ The game is **1280x720** (16:9) and scales to fit your window. The car is locked
   for a **drift boost**. Crash mid-drift and the drift points are lost.
 - **Turbo** is your catch-up tool: a big speed burst from the turbo meter. The meter fills from **drifting**,
   **airtime** and **close calls** (passing near an obstacle without touching it).
-- **Ramps** (more often on the dirt shoulders, sometimes on the bitumen): hit one fast and in the middle to
-  fly. Faster = longer airtime. You can't steer much in the air. Clip the ramp's edge, or land on something, and it hurts.
+- **Ramps** (more often on the dirt shoulders, sometimes on the bitumen): any contact launches you — centre,
+  edge, sideways, or mid-drift. You keep your full speed plus a small kick, and landing does not scrub it.
+  Faster = longer airtime. You can't steer much in the air. There is no bad-angle damage. Landing on a solid
+  obstacle still hurts. Miss a croc-river ramp completely and come down in the water and it's still game over.
   Nothing on the road is a wall: there are no police roadblocks, barricades, or parked dead cars. A scrape
   (roo, pothole, moving car, road train) slows and damages you. It does not stop the van.
+- **Traffic warnings.** Cars and road trains that are still off the top of the screen show a chevron on their
+  lane along the top edge (compact and light for a car, wider amber double chevron for a road train). It grows
+  and pulses as they close in, and disappears the moment they enter the view. Traffic is sparse: usually one
+  car, with open lanes left to weave at top speed.
 - **The whole screen is drivable.** Red dirt runs from the road edges out past the screen edges. It's slower, looser
   (longer slides), dusty and bumpy, with rough patches. There is no wall: the further you go from the bitumen, the
   rougher and slower the dirt gets and the faster the chase gap drains, and at the extreme a gentle push steers you
@@ -96,7 +102,8 @@ The game is **1280x720** (16:9) and scales to fit your window. The car is locked
   is a light bump (a little speed, a little damage) and the roo tumbles up over the van and down behind it.
   A close call pays points and turbo. A yellow kangaroo warning sign on
   the shoulder means another crossing is coming a little sooner.
-- **Road trains**: long, slow, slightly wobbly multi-trailer trucks. Heavy - you bounce off them.
+- **Road trains**: long, slow, slightly wobbly multi-trailer trucks. Heavy - you bounce off them. An amber
+  double chevron marks one before it reaches the screen.
 - **Potholes** on the bitumen: just a few here and there (sparse singles, occasionally a pair), gently more frequent the
   further you go. Hitting one is flavour, not punishment: a small speed loss, a brief light wobble and tiny damage.
   It does not break drifts and barely touches the chase gap, so the speed keeps flowing.
