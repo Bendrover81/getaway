@@ -1,0 +1,153 @@
+// ---------------------------------------------------------------------------
+// Kangaroo.js  -  A kangaroo that bounds in from the dirt and hops ACROSS the
+// road. Timing is deliberately unpredictable:
+//   * waits a random time between hops
+//   * sometimes stops mid-road and looks around
+//   * if it hasn't started and the car is close, it may turn and run away
+//
+// Each hop is a little arc: the sprite grows and lifts, and its shadow stays
+// on the ground and separates from it. A roo only COLLIDES when it is on the
+// ground or low in a hop (below ROO.lowHeight).
+// ---------------------------------------------------------------------------
+import { ROO, ROAD_HALF } from '../config.js';
+import Entity, { GROUPS } from './Entity.js';
+import { centerX, roadAngle } from '../world/RoadPath.js';
+import { clamp, rand, chance } from '../utils/math.js';
+
+const DEG = 180 / Math.PI;
+
+export default class Kangaroo extends Entity {
+  /**
+   * @param {Phaser.Scene} scene
+   * @param {object} o { side: -1|1 (starts on this side), d, offsetD }
+   */
+  constructor(scene, o) {
+    const side = o.side;
+    const startOff = side * (ROAD_HALF + ROO.startOffset);
+    super(scene, {
+      group: GROUPS.SOLID, x: centerX(o.d) + startOff, d: o.d, tex: 'kangaroo',
+      hitW: ROO.hitW, hitH: ROO.hitH, depth: 14,
+    });
+    this.side = side;                 // -1 = came from the left, heading right
+    this.dir = -side;                 // travel direction across the road
+    this.solid = true;
+    this.startOff = startOff;
+    this.endOff = this.dir * (ROAD_HALF + ROO.endOffset);
+    this.off = startOff;              // sideways offset from road centre
+    this.startD = o.d;
+    this.delay = o.delay ?? 0;        // wait before the first hop (staggers a mob)
+
+    this.state = 'wait';              // wait | hop | done
+    this.timer = this.delay + rand(ROO.pauseMin, ROO.pauseMax);
+    this.hopT = 0;
+    this.hopFrom = this.off;
+    this.hopTo = this.off;
+    this.height = 0;
+    this.paused = false;
+    this.scared = false;
+    this.hasHopped = false;
+    this.hit = false;
+
+    this.shadow = scene.add.image(this.x, this.y, 'puff').setTint(0x000000).setAlpha(0.3).setDepth(4).setScale(1.1, 1.6);
+  }
+
+  update(dt, game) {
+    const p = game.player;
+    if (this.state !== 'done') this.think(dt, p);
+    this.place();
+  }
+
+  think(dt, p) {
+    if (this.state === 'wait') {
+      this.timer -= dt;
+      this.height = 0;
+
+      // A roo still on the shoulder may bolt away if the car is bearing down on it.
+      if (!this.scared && !this.hasHopped && Math.abs(this.d - p.d) < ROO.scareRadius && Math.abs(this.x - p.x) < 700) {
+        this.scared = true;
+        if (chance(ROO.scareChance)) {
+          this.dir = this.side;                          // run back out into the dirt
+          this.endOff = this.side * (ROAD_HALF + ROO.endOffset + 300);
+        }
+      }
+      if (this.timer <= 0) this.startHop();
+      return;
+    }
+
+    if (this.state === 'hop') {
+      this.hopT += dt / ROO.hopDuration;
+      const u = clamp(this.hopT, 0, 1);
+      this.off = this.hopFrom + (this.hopTo - this.hopFrom) * u;
+      this.d = this.hopD0 + ROO.hopForward * u;
+      this.height = ROO.hopHeight * 4 * u * (1 - u);
+      if (this.hopT >= 1) {
+        this.height = 0;
+        const reachedEnd = this.dir > 0 ? this.off >= this.endOff : this.off <= this.endOff;
+        if (reachedEnd) {
+          this.state = 'done';
+          this.solid = false;
+          this.fadeOut();
+        } else {
+          this.state = 'wait';
+          // sometimes stop and look around when in the middle of the road
+          const midRoad = Math.abs(this.off) < ROAD_HALF * 0.7;
+          if (midRoad && !this.paused && chance(ROO.midRoadPauseChance)) {
+            this.paused = true;
+            this.timer = ROO.midRoadPauseTime * rand(0.6, 1.4);
+          } else {
+            this.timer = rand(ROO.pauseMin, ROO.pauseMax);
+          }
+        }
+      }
+    }
+  }
+
+  startHop() {
+    this.hasHopped = true;
+    this.state = 'hop';
+    this.hopT = 0;
+    this.hopFrom = this.off;
+    this.hopD0 = this.d;
+    const step = ROO.hopDistance * rand(0.8, 1.2);
+    this.hopTo = this.dir > 0 ? Math.min(this.off + step, this.endOff) : Math.max(this.off - step, this.endOff);
+  }
+
+  fadeOut() {
+    this.scene.tweens.add({ targets: [this.sprite, this.shadow], alpha: 0, duration: 500, onComplete: () => { this.alive = false; this.destroy(); } });
+  }
+
+  place() {
+    this.x = centerX(this.d) + this.off;
+    const face = (this.dir > 0 ? 90 : -90) + roadAngle(this.d) * DEG; // facing across the road
+    const lift = this.height;
+    const scale = 1 + lift * 0.012;
+    this.sprite.setPosition(this.x, this.y - lift * 0.6).setAngle(face).setScale(scale);
+    this.shadow.setPosition(this.x + lift * 0.35, this.y + lift * 0.5).setAngle(face).setScale(1.1 * (1 - lift * 0.01), 1.6 * (1 - lift * 0.01));
+    this.shadow.setAlpha(0.3 * this.sprite.alpha);
+  }
+
+  /** Only collides while on the ground or low in the hop. */
+  get hittable() {
+    return this.solid && this.height < ROO.lowHeight;
+  }
+
+  onPlayerHit(player, game) {
+    if (!this.hittable || this.hit) return;
+    const hit = player.takeHit({ damage: ROO.damage, speedLoss: ROO.speedLoss, x: this.x, y: this.y });
+    if (hit) {
+      this.hit = true;
+      game.onRooHit(this);
+      this.solid = false;
+      // knocked flying
+      this.state = 'done';
+      this.scene.tweens.add({ targets: this.sprite, angle: this.sprite.angle + 540, alpha: 0, duration: 700 });
+      this.scene.tweens.add({ targets: this.shadow, alpha: 0, duration: 700, onComplete: () => { this.alive = false; this.destroy(); } });
+    }
+  }
+
+  destroy() {
+    this.alive = false;
+    this.sprite.destroy();
+    if (this.shadow) this.shadow.destroy();
+  }
+}

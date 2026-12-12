@@ -1,0 +1,137 @@
+// ---------------------------------------------------------------------------
+// Obstacle.js  -  Cones, barrels, bushes, rocks, barriers, police cars,
+// slow civilian traffic and broken-down cars. One class, driven by the table
+// in config.js (OBSTACLES), so adding a new obstacle is mostly data.
+// ---------------------------------------------------------------------------
+import { OBSTACLES, HIT_REF_SPEED } from '../config.js';
+import Entity, { GROUPS } from './Entity.js';
+import { centerX, roadAngle } from '../world/RoadPath.js';
+import { clamp, rand } from '../utils/math.js';
+
+export default class Obstacle extends Entity {
+  /**
+   * @param {Phaser.Scene} scene
+   * @param {string} defKey  key into OBSTACLES
+   * @param {object} o  { x, d, angle, tint, rbId, speedF }
+   */
+  constructor(scene, defKey, o) {
+    const def = OBSTACLES[defKey];
+    super(scene, {
+      group: GROUPS.SOLID, x: o.x, d: o.d, tex: def.tex, hitW: def.hitW, hitH: def.hitH,
+      depth: def.depth, tint: o.tint, angle: o.angle,
+    });
+    this.def = def;
+    this.defKey = defKey;
+    this.solid = true;
+    if (o.solid === false) this.solid = false;   // scenery-style decorative objects
+    if (def.zone) {
+      this.zoneType = def.zone;                   // e.g. spinifex = slowdown zone
+      this.group = GROUPS.ZONE;
+    }
+    this.rbId = o.rbId ?? null;          // set for pieces of a police roadblock
+    this.speedF = o.speedF ?? 0;         // forward speed of traffic (px/s)
+    this.offset = o.x - centerX(o.d);    // sideways offset from road centre (traffic keeps it)
+    this.knocked = false;
+    this.fade = 0;
+    this.vx = 0; this.vd = 0; this.spin = 0;
+    this.lightTimer = rand(0, 0.2);
+    this.smokeTimer = 0;
+  }
+
+  update(dt, game) {
+    if (this.knocked) {
+      // Flying away after being hit: slide, spin, then fade out.
+      this.x += this.vx * dt;
+      this.d += this.vd * dt;
+      this.vx *= Math.exp(-1.6 * dt);
+      this.vd *= Math.exp(-1.6 * dt);
+      this.sprite.angle += this.spin * dt;
+      this.fade += dt;
+      this.sprite.setAlpha(clamp(1 - (this.fade - 0.8) / 0.8, 0, 1));
+      if (this.fade > 1.6) this.alive = false, this.sprite.destroy();
+      else this.syncSprite();
+      return;
+    }
+
+    if (this.def.kind === 'traffic' || this.def.kind === 'heavy') {
+      this.d += this.speedF * dt;
+      let sway = 0;
+      if (this.def.wobble) {
+        // road-train trailers sway from side to side (each one a bit out of phase)
+        this.wobbleT = (this.wobbleT ?? Math.random() * 6) + dt;
+        sway = Math.sin(this.wobbleT * this.def.wobbleFreq * Math.PI * 2) * this.def.wobble;
+      }
+      this.x = centerX(this.d) + this.offset + sway;  // keep to our lane around the bends
+      this.sprite.setAngle((roadAngle(this.d) * 180) / Math.PI);
+      this.syncSprite();
+    }
+
+    if (this.def.lights) { // flash red/blue
+      this.lightTimer -= dt;
+      if (this.lightTimer <= 0) {
+        this.lightTimer = 0.18;
+        this.flip = !this.flip;
+        this.sprite.setTexture(this.flip ? 'police_b' : 'police_a');
+      }
+    }
+
+    if (this.defKey === 'broken') { // smoking engine
+      this.smokeTimer -= dt;
+      if (this.smokeTimer <= 0 && Math.abs(this.d - game.player.d) < 900) {
+        this.smokeTimer = 0.14;
+        game.particles.emit({
+          x: this.x + rand(-6, 6), y: this.y - 28, vx: rand(-8, 8), vy: rand(-40, -15),
+          life: 1.0, s0: 0.5, s1: 1.4, a0: 0.5, a1: 0, tint: 0x555555,
+        });
+      }
+    }
+  }
+
+  onPlayerHit(player, game) {
+    if (this.zoneType) {
+      // spinifex / billabong: not solid, just slows you (same as a rough patch)
+      if (!player.airborne) player.onRough = true;
+      return;
+    }
+    if (!this.solid) return;
+    const def = this.def;
+
+    // Damage scales with how fast we hit it (relative to the object's own speed).
+    const rel = Math.max(0, player.vel.f - this.speedF);
+    const scale = clamp(rel / HIT_REF_SPEED, 0.4, 1.6);
+    const hit = player.takeHit({ damage: def.damage * scale, speedLoss: def.speedLoss, x: this.x, y: this.y });
+    if (hit) game.onCollision(this, scale);
+
+    if (def.kind === 'static' || def.kind === 'heavy') this.pushPlayerOut(player);
+    else this.knockAway(player);
+  }
+
+  /** Cones, barrels, cars... fly off in the direction we were travelling. */
+  knockAway(player) {
+    this.knocked = true;
+    this.solid = false;
+    const side = this.x >= player.x ? 1 : -1;
+    const heavy = this.def.kind === 'traffic' ? 0.4 : 1;
+    this.vx = side * rand(90, 220) * heavy + player.vel.x * 0.4;
+    this.vd = Math.max(player.vel.f, this.speedF) * (this.def.kind === 'traffic' ? 0.9 : 1.1);
+    this.spin = side * rand(300, 700) * heavy;
+  }
+
+  /** Solid things (police cars, rocks, broken cars) stop you: separate the boxes. */
+  pushPlayerOut(player) {
+    const pr = player.hitRect(), er = this.rect();
+    const ox = Math.min(pr.r, er.r) - Math.max(pr.l, er.l);
+    const oy = Math.min(pr.b, er.b) - Math.max(pr.t, er.t);
+    if (ox <= 0 || oy <= 0) return;
+    if (ox < oy) {
+      const dir = player.x < this.x ? -1 : 1;
+      player.x += dir * ox;
+      if (player.vel.x * dir < 0) player.vel.x = -player.vel.x * 0.3;
+    } else if (player.y > this.y) {
+      player.d -= oy;                         // hit from behind: bounce back
+      player.vel.f = Math.min(player.vel.f, 70);
+    } else {
+      player.d += oy;
+    }
+  }
+}
