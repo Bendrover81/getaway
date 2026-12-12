@@ -25,6 +25,7 @@ import SkidMarks from '../systems/SkidMarks.js';
 import PursuitPressure from '../systems/PursuitPressure.js';
 import CameraRig from '../systems/CameraRig.js';
 import { bus } from '../systems/bus.js';
+import { audio } from '../systems/Audio.js';
 import { clearDrivingTouch, touchState } from '../input/touchState.js';
 import { clamp, rand } from '../utils/math.js';
 
@@ -91,6 +92,7 @@ export default class GameScene extends Phaser.Scene {
 
     this.setupKeyboard();
     this.setupPlayerEvents();
+    audio.attach(this);
 
     // Start the HUD scene once; it stays on top and survives restarts.
     if (!this.scene.isActive('UI')) this.scene.launch('UI');
@@ -116,6 +118,8 @@ export default class GameScene extends Phaser.Scene {
     const dt = Math.min(delta, 50) / 1000; // cap so a lag spike can't teleport the car
     const p = this.player;
     const input = this.readInput();
+    // Captured before the countdown clears the pedal, so the engine can rev on the line.
+    const launchThrottle = input.throttle || input.turbo;
 
     // ---- drag-style launch: hold the van on the line during the countdown ----
     if (this.launchActive) {
@@ -152,6 +156,7 @@ export default class GameScene extends Phaser.Scene {
     this.effects(dt, input);
     this.camRig.update(dt);
     this.drawWorld(dt);
+    this.syncAudio(dt, launchThrottle);
   }
 
   drawWorld(dt) {
@@ -197,6 +202,7 @@ export default class GameScene extends Phaser.Scene {
       kb.off('keydown-Y', this.onRestartKey);
       kb.off('keydown-P', this.onPauseKey);
       kb.off('keydown-ESC', this.onPauseKey);
+      audio.onSceneEnd();
     });
   }
 
@@ -219,12 +225,49 @@ export default class GameScene extends Phaser.Scene {
     else this.tweens.resumeAll();
     const ui = this.scene.get('UI');
     if (ui?.setPresentationFrozen) ui.setPresentationFrozen(paused);
+    if (paused) audio.onPause();
+    else audio.onResume();
   }
 
   /** Y, or the pause-screen RESTART button. The new run begins unpaused. */
   restartRun() {
     clearDrivingTouch();
     this.scene.restart();
+  }
+
+  /** 0..1 how present the siren should be. Fades with distance, gone when no cop is chasing. */
+  sirenLevel() {
+    if (this.launchActive || this.gameOver || !this.cops) return 0;
+    const list = this.cops.cops;
+    if (!list || !list.length) return 0;
+    const p = this.player;
+    let level = 0;
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      if (!c.active) continue;
+      const along = 1 - clamp(p.d - c.d, 0, 1300) / 1300;
+      level = Math.max(level, along);
+    }
+    return level;
+  }
+
+  syncAudio(dt, launchThrottle) {
+    const p = this.player;
+    audio.sync({
+      dt,
+      speed: clamp((p.vel.f || 0) / CAR.maxSpeed, 0, 1.35),
+      launch: !!this.launchActive,
+      launchT: this.launchT || 0,
+      throttle: !!launchThrottle,
+      turbo: !!p.turboActive,
+      drift: !!(p.drifting && !p.dead && !p.airborne),
+      slip: Math.abs(p.slip || 0),
+      dirt: p.offroad || 0,
+      airborne: !!p.airborne,
+      dead: !!p.dead,
+      gameOver: !!this.gameOver,
+      siren: this.sirenLevel(),
+    });
   }
 
   /** Combine keyboard + touch into one simple input object for the car. */
@@ -270,12 +313,15 @@ export default class GameScene extends Phaser.Scene {
 
   useGear(item) {
     if (item === 'ammo') {
-      if (this.cops.fire(this)) this.inventory.ammo--;
+      if (this.cops.fire(this)) {
+        this.inventory.ammo--;
+        audio.gun();
+      }
       return;
     }
     this.inventory[item]--;
-    if (item === 'oil') { this.cops.dropOil(this); bus.emit('popup', { text: 'OIL SLICK!', color: '#c08cff', size: 20 }); }
-    if (item === 'spikes') { this.cops.dropSpikes(this); bus.emit('popup', { text: 'SPIKE STRIP!', color: '#e8e8e8', size: 20 }); }
+    if (item === 'oil') { this.cops.dropOil(this); audio.oil(); bus.emit('popup', { text: 'OIL SLICK!', color: '#c08cff', size: 20 }); }
+    if (item === 'spikes') { this.cops.dropSpikes(this); audio.spikes(); bus.emit('popup', { text: 'SPIKE STRIP!', color: '#e8e8e8', size: 20 }); }
   }
 
   // =========================================================================
@@ -326,6 +372,7 @@ export default class GameScene extends Phaser.Scene {
       if (input.throttle && this.perfectT <= LAUNCH.perfectWindow) {
         this.awaitPerfect = false;
         this.player.addTurbo(LAUNCH.perfectTurbo);
+        audio.perfect();
         bus.emit('popup', { text: 'PERFECT LAUNCH!', color: '#7cf29a', size: 32 });
       } else if (this.perfectT > LAUNCH.perfectWindow) {
         this.awaitPerfect = false;
@@ -444,6 +491,7 @@ export default class GameScene extends Phaser.Scene {
 
   /** Drove over a pothole: jolt + shake + popup. */
   onPothole(hole, { big }) {
+    audio.pothole(big);
     this.camRig.kick(big ? POTHOLE.bigShake : POTHOLE.shake);
     for (let i = 0; i < (big ? 12 : 6); i++) {
       const a = Math.random() * Math.PI * 2, sp = rand(40, 160);
@@ -479,6 +527,7 @@ export default class GameScene extends Phaser.Scene {
         this.awardedNear.add(key);
         this.bonusBank += 50;
         p.addTurbo(TURBO.fromNearMiss);
+        audio.nearMiss();
         bus.emit('popup', { text: 'CLOSE CALL  +50', color: '#9be7ff', size: 22 });
       }
     }
@@ -486,6 +535,7 @@ export default class GameScene extends Phaser.Scene {
 
   /** Hit a kangaroo (called by Kangaroo). Dust + fur puffs and a popup. */
   onRooHit(roo) {
+    audio.roo();
     for (let i = 0; i < 12; i++) {
       this.particles.emit({
         x: roo.x + rand(-14, 14), y: roo.y + rand(-20, 20), vx: rand(-140, 140), vy: rand(-160, 40), life: rand(0.4, 0.8),
@@ -499,11 +549,14 @@ export default class GameScene extends Phaser.Scene {
   onCollision(entity, scale) {
     const n = Math.round(6 + scale * 6);
     for (let i = 0; i < n; i++) this.spark(entity.x, entity.y);
+    const kind = entity.def && entity.def.kind;
+    audio.crash({ heavy: kind === 'heavy' || kind === 'traffic', scale });
   }
 
   /** The player touched a ramp: 'launch' | 'hop'. Any angle is a clean launch. */
   onRamp(ramp, result) {
     if (result === 'launch') this.camRig.kick(3);
+    audio.jump({ big: result === 'launch' });
   }
 
   // =========================================================================
@@ -516,12 +569,13 @@ export default class GameScene extends Phaser.Scene {
       bus.emit('turboStart');
     });
 
-    ev.on('hit', ({ damage, x, y, pothole, cop, roo }) => {
+    ev.on('hit', ({ damage, x, y, pothole, cop, roo, soft }) => {
       if (pothole) {
         // potholes barely touch the chase gap (speed should keep flowing)
         this.pursuit.penalize(POTHOLE.gapPenalty);
         return;
       }
+      if (cop && !soft) audio.crash({ scrape: true, scale: 0.6 });
       if (roo) {
         // light bump: a small shake and a small gap nick, then keep rolling
         this.camRig.kick(3);
@@ -563,7 +617,7 @@ export default class GameScene extends Phaser.Scene {
   onLand({ time, hop, startD, endD }) {
     const p = this.player;
     if (p.dead) return;
-    if (hop) { this.landingDust(0.4); return; }
+    if (hop) { audio.land({ hop: true }); this.landingDust(0.4); return; }
 
     // Did we come down ON something?
     const under = this.entities.query(GROUPS.SOLID, p.hitRect());
@@ -576,6 +630,7 @@ export default class GameScene extends Phaser.Scene {
         else e.knockAway(p);
       }
       this.camRig.kick(18);
+      audio.land({ heavy: true });
       bus.emit('popup', { text: 'BAD LANDING!', color: '#ff6b5e', size: 30 });
       this.landingDust(1);
       return;
@@ -600,6 +655,7 @@ export default class GameScene extends Phaser.Scene {
       }
     }
 
+    audio.land({ heavy: false, time });
     const power = clamp(time / 1.2, 0.4, 1.6);
     this.camRig.kick(AIR.bumpShake * power);
     // Landing keeps the takeoff speed. The ramp already applied its kick.
@@ -627,6 +683,7 @@ export default class GameScene extends Phaser.Scene {
       this.newBest = true;
       this.saveBest(score);
     }
+    audio.onGameOver(reason);
     this.camRig.kick(reason === 'busted' ? 10 : 22);
     for (let i = 0; i < (reason === 'busted' ? 10 : 40); i++) this.spark(this.player.x, this.player.y);
     for (let i = 0; i < 14; i++) {

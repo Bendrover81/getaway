@@ -7,6 +7,7 @@ import { GAME_WIDTH as W, GAME_HEIGHT as H, CAR } from '../config.js';
 import Road from '../world/Road.js';
 import Scenery from '../world/Scenery.js';
 import { createPlate } from '../art/plate.js';
+import { audio } from '../systems/Audio.js';
 
 export default class TitleScene extends Phaser.Scene {
   constructor() {
@@ -20,6 +21,7 @@ export default class TitleScene extends Phaser.Scene {
 
     this.road = new Road(this);
     this.scenery = new Scenery(this);
+    audio.attach(this);
     this.van = this.add.image(0, 0, 'getaway-vehicle').setDepth(20).setScale(CAR.textureScale * 2.2);
 
     // Screen-fixed UI (scrollFactor 0 = ignores the scrolling camera)
@@ -34,7 +36,7 @@ export default class TitleScene extends Phaser.Scene {
 
     fixed(createPlate(this, W / 2, 285, 1.1)).setDepth(41);
 
-    fixed(this.add.text(W / 2, H - 118, 'ARROWS drive    SPACE drift    A oil   S spikes   D turbo   F gun   P pause', {
+    fixed(this.add.text(W / 2, H - 118, 'ARROWS drive   SPACE drift   A oil   S spikes   D turbo   F gun   P pause   M mute', {
       fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '22px', fontStyle: 'bold', color: '#ffe08a',
       stroke: '#000000', strokeThickness: 5,
     })).setOrigin(0.5).setDepth(41);
@@ -47,7 +49,11 @@ export default class TitleScene extends Phaser.Scene {
 
     // any key or tap starts the game (small delay so the key that loaded the page doesn't count)
     this.time.delayedCall(250, () => {
-      this.input.keyboard.once('keydown', () => this.start());
+      // M toggles mute and must not also start the run.
+      this.input.keyboard.on('keydown', (e) => {
+        if (String(e.key || '').toLowerCase() === 'm') return;
+        this.start();
+      });
       this.input.once('pointerdown', () => this.start());
     });
   }

@@ -48,9 +48,10 @@ The game is **1280x720** (16:9) and scales to fit your window. The car is locked
 | **Spike strip**     | **S**                    | tap the **SPIKES** box                      |
 | **Side gun**        | **F** (hold to keep firing) | hold the **GUN** box                     |
 | Pause / Resume      | P or Esc                 | PAUSE button (top right)                    |
+| Mute                | M                        | speaker button, just left of PAUSE          |
 | Restart             | Y                        | RESTART while paused, or tap game over      |
 
-`1`, `2` and `4` still fire oil, spikes and the gun if you reach for the old number keys. `W` / `A` / `S` / `D` do not drive: `A`, `S` and `D` are the gear row, so they never fight the arrows.
+`1`, `2` and `4` still fire oil, spikes and the gun if you reach for the old number keys. `W` / `A` / `S` / `D` do not drive: `A`, `S` and `D` are the gear row, so they never fight the arrows. On the title screen, `M` mutes instead of starting the run. Mute is saved in `localStorage`.
 
 ## How to play
 
@@ -126,6 +127,7 @@ The game is **1280x720** (16:9) and scales to fit your window. The car is locked
   - **Oil, Spikes, Ammo**: inventory items (see *Your gear* above). Counts are shown in the HUD strip at the
     bottom centre, next to the turbo meter.
 - Health (damage bar, top left) hits 0 -> **WRECKED**. Best score is saved in `localStorage`.
+- **Sound** is synthesized in the browser (no audio files): a warm V8 rumble that revs on the start line and rises with speed, tyre screech on the bitumen and a softer hiss on the dirt, a turbo roar, and a two-tone siren that fades in only as the cops close. The christmas tree, weapons, pickups, jumps and crashes each have their own cue. **P** / **Esc** / **PAUSE** suspends the loops with the run. **Y** restarts and drops every voice.
 
 ## File overview
 
@@ -166,6 +168,7 @@ src/
     Particles.js            Pooled smoke / dust / sparks / flames
     SkidMarks.js            Fading tyre marks
     bus.js                  Tiny event bus (game -> HUD popups)
+    Audio.js                Web Audio sound: engine, tyres, turbo, siren, one-shots, mute
   input/touchState.js       Shared touch input state
   art/textures.js           All placeholder textures (van, cars, props, ramp...)
   art/plate.js              The big GETAWAY number plate (title + game over)
@@ -195,5 +198,4 @@ boost), `TURBO`, `PURSUIT` (`paceStart`, `paceEnd`, `shrinkRate`), `CAMERA.zoomF
 
 ## Next steps
 
-1. Sound: sirens, gunshots, tyre screech.
-2. Later: XPR Network WebAuth login, token entry, weekly bounty pot and on-chain scores.
+1. Later: XPR Network WebAuth login, token entry, weekly bounty pot and on-chain scores.
