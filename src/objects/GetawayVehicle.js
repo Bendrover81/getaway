@@ -366,7 +366,7 @@ export default class GetawayVehicle {
     if (info.x !== undefined) this.vel.x += Math.sign(this.x - info.x || 1) * 55; // small shove away
     this.invuln = CAR.invulnTime;
     if (this.drifting && !info.soft) this.driftBroken = true; // crashing in a drift loses the points (gunshots don't)
-    this.events.emit('hit', { damage: info.damage, x: info.x ?? this.x, y: info.y ?? this.y, cop: !!info.cop, roo: !!info.roo });
+    this.events.emit('hit', { damage: info.damage, x: info.x ?? this.x, y: info.y ?? this.y, cop: !!info.cop, roo: !!info.roo, soft: !!info.soft });
     if (this.hp <= 0) {
       this.hp = 0;
       this.dead = true;

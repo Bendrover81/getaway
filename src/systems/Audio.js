@@ -1,0 +1,805 @@
+// ---------------------------------------------------------------------------
+// Audio.js  -  All sound for GETAWAY, synthesized with the Web Audio API.
+// No audio files. A single AudioContext is created on the first key or
+// pointer gesture (browser autoplay rules), then shared across restarts.
+//
+//   master chain:  loops + one-shots -> highpass -> soft clip -> lowpass
+//                  -> gentle compressor -> master gain
+//   continuous:    V8 rumble, tyre screech / dirt hiss, turbo roar, siren
+//   one-shots:     launch tree, weapons, pickups, jumps, crashes, stings
+//
+// Loops sit on their own gain. Pause suspends the context. Game over and
+// scene shutdown fade those loops out and stop every oscillator so a
+// restart cannot leave a voice running.
+// ---------------------------------------------------------------------------
+import { bus } from './bus.js';
+import { clamp, damp } from '../utils/math.js';
+
+const MUTE_KEY = 'getaway.muted';
+const MASTER = 0.74;
+
+function loadMuted() {
+  try { return localStorage.getItem(MUTE_KEY) === '1'; } catch (e) { return false; }
+}
+
+function saveMuted(muted) {
+  try { localStorage.setItem(MUTE_KEY, muted ? '1' : '0'); } catch (e) { /* private mode */ }
+}
+
+class SoundManager {
+  constructor() {
+    this.ctx = null;
+    this.muted = loadMuted();
+    this.unlocked = false;
+    this.failed = false;
+    this.paused = false;
+    this.installed = false;
+    this.overPlayed = false;
+    this.lastLaunch = null;
+    this.runId = 0;
+    this.loopStopTimer = 0;
+    this.builtLoops = false;
+    this.loopsSilenced = false;
+    this.live = new Set();
+    this.shots = new Set();
+    this.sources = [];
+    this.loopNodes = [];
+    this.rev = 0;
+    this.sirenAmp = 0;
+    this.tyreA = 0;
+    this.tyreD = 0;
+    this.turboAmp = 0;
+    this.game = null;
+  }
+
+  // -------------------------------------------------------------------------
+  // Lifecycle
+  install(game) {
+    if (this.installed) return;
+    this.installed = true;
+    this.game = game;
+    window.audio = this;
+    window.addEventListener('keydown', (e) => this.onKey(e), true);
+    window.addEventListener('pointerdown', () => this.onPointer(), true);
+    bus.on('launch', (o) => this.onLaunch(o && o.stage));
+    bus.on('pickup', (o) => this.pickup(o && o.type));
+    bus.on('copKill', (o) => this.copDown(o && o.kind));
+    bus.on('turboStart', () => this.turboPunch());
+  }
+
+  /** Unlock when this scene receives a real gesture. Safe to call twice. */
+  attach(scene) {
+    const unlock = () => this.unlock();
+    scene.input.on('pointerdown', unlock);
+    if (scene.input.keyboard) scene.input.keyboard.on('keydown', unlock);
+    scene.events.once('shutdown', () => {
+      scene.input.off('pointerdown', unlock);
+      if (scene.input.keyboard) scene.input.keyboard.off('keydown', unlock);
+    });
+  }
+
+  sceneUp(key) {
+    const sm = this.game && this.game.scene;
+    if (!sm) return false;
+    return sm.isActive(key) || sm.isPaused(key);
+  }
+
+  onPointer() {
+    if (this.sceneUp('Title') || this.sceneUp('Game')) this.unlock();
+  }
+
+  onKey(e) {
+    if (!e || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+    const title = this.sceneUp('Title');
+    const playing = this.sceneUp('Game');
+    if (!title && !playing) return;
+    const k = String(e.key || '').toLowerCase();
+    this.unlock();
+    // P, Esc and Y are handled by GameScene. M is the only key this owns,
+    // so a pause or restart press cannot toggle twice.
+    if (k === 'm') this.toggleMute();
+  }
+
+  unlock() {
+    if (this.failed) return;
+    if (!this.ctx) this.build();
+    if (!this.ctx) return;
+    if (!this.paused && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    this.unlocked = true;
+  }
+
+  toggleMute() {
+    this.muted = !this.muted;
+    saveMuted(this.muted);
+    this.applyMute();
+    return this.muted;
+  }
+
+  applyMute() {
+    if (!this.master || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    const v = this.muted ? 0.0001 : MASTER;
+    const g = this.master.gain;
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(Math.max(0.0001, g.value || 0.0001), t);
+    g.exponentialRampToValueAtTime(v, t + 0.035);
+  }
+
+  onPause() {
+    if (this.paused) return;
+    this.paused = true;
+    if (this.ctx && this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
+  }
+
+  onResume() {
+    this.paused = false;
+    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+  }
+
+  /** Stop every voice. Called on shutdown and before a restart. */
+  onSceneEnd() {
+    this.runId += 1;
+    if (this.loopStopTimer) {
+      clearTimeout(this.loopStopTimer);
+      this.loopStopTimer = 0;
+    }
+    this.paused = false;
+    this.overPlayed = false;
+    this.lastLaunch = null;
+    this.loopsSilenced = false;
+    this.rev = 0;
+    this.sirenAmp = 0;
+    this.tyreA = 0;
+    this.tyreD = 0;
+    this.turboAmp = 0;
+    this.stopLoops();
+    this.stopShots();
+    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+  }
+
+  onGameOver(reason) {
+    if (this.overPlayed) return;
+    this.overPlayed = true;
+    this.silenceLoops();
+    if (reason === 'crocs') this.croc();
+    else if (reason === 'busted') this.bustedSting();
+    else this.wreckedSting();
+    const run = this.runId;
+    this.loopStopTimer = setTimeout(() => {
+      this.loopStopTimer = 0;
+      if (this.runId !== run) return;
+      this.stopLoops();
+    }, 420);
+  }
+
+  // -------------------------------------------------------------------------
+  // Graph
+  build() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) { this.failed = true; return; }
+    try {
+      this.ctx = new AC({ latencyHint: 'interactive' });
+    } catch (e) {
+      this.failed = true;
+      return;
+    }
+    const ctx = this.ctx;
+    this.noiseBuf = this.makeNoise();
+
+    this.loopsGain = ctx.createGain();
+    this.loopsGain.gain.value = 1;
+    this.sfx = ctx.createGain();
+    this.sfx.gain.value = 0.9;
+
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 30;
+    hp.Q.value = 0.7;
+
+    const clip = ctx.createWaveShaper();
+    clip.curve = this.makeClip();
+    clip.oversample = '2x';
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 7000;
+    lp.Q.value = 0.5;
+
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -16;
+    comp.knee.value = 20;
+    comp.ratio.value = 2.6;
+    comp.attack.value = 0.008;
+    comp.release.value = 0.22;
+
+    this.master = ctx.createGain();
+    this.master.gain.value = this.muted ? 0.0001 : MASTER;
+
+    this.loopsGain.connect(hp);
+    this.sfx.connect(hp);
+    hp.connect(clip);
+    clip.connect(lp);
+    lp.connect(comp);
+    comp.connect(this.master);
+    this.master.connect(ctx.destination);
+  }
+
+  makeNoise() {
+    const seconds = 2;
+    const len = Math.floor(this.ctx.sampleRate * seconds);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    let b0 = 0;
+    let b1 = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.996 * b0 + white * 0.028;
+      b1 = 0.97 * b1 + white * 0.06;
+      data[i] = b0 * 0.65 + b1 * 0.45 + white * 0.12;
+    }
+    let peak = 0.001;
+    for (let i = 0; i < len; i++) peak = Math.max(peak, Math.abs(data[i]));
+    const inv = 0.85 / peak;
+    for (let i = 0; i < len; i++) data[i] *= inv;
+    return buf;
+  }
+
+  makeClip() {
+    const n = 2048;
+    const curve = new Float32Array(n);
+    const a = 1.55;
+    const norm = Math.tanh(a);
+    for (let i = 0; i < n; i++) {
+      const x = (i / (n - 1)) * 2 - 1;
+      curve[i] = Math.tanh(x * a) / norm;
+    }
+    return curve;
+  }
+
+  glide(param, value, tau) {
+    if (!this.ctx || !param) return;
+    const t = this.ctx.currentTime;
+    param.cancelScheduledValues(t);
+    param.setValueAtTime(param.value, t);
+    param.setTargetAtTime(value, t, tau);
+  }
+
+  // -------------------------------------------------------------------------
+  // Continuous voices, retargeted every frame from GameScene
+  sync(state) {
+    if (!this.unlocked || !this.ctx || this.failed || this.paused) return;
+    if (!state || state.gameOver || state.dead) {
+      this.silenceLoops();
+      return;
+    }
+    this.ensureLoops();
+    const dt = state.dt || 0.016;
+    this.renderEngine(state, dt);
+    this.renderTyres(state, dt);
+    this.renderTurbo(state, dt);
+    this.renderSiren(state, dt);
+  }
+
+  ensureLoops() {
+    if (this.builtLoops || !this.ctx) return;
+    const ctx = this.ctx;
+    this.loopsSilenced = false;
+    const t = ctx.currentTime;
+    this.loopsGain.gain.cancelScheduledValues(t);
+    this.loopsGain.gain.setValueAtTime(1, t);
+
+    const saw = ctx.createOscillator();
+    saw.type = 'sawtooth';
+    saw.frequency.value = 46;
+    const tri = ctx.createOscillator();
+    tri.type = 'triangle';
+    tri.frequency.value = 46;
+    tri.detune.value = 7;
+    const grit = ctx.createOscillator();
+    grit.type = 'sawtooth';
+    grit.frequency.value = 55;
+    grit.detune.value = 14;
+
+    const engineMix = ctx.createGain();
+    const sawG = ctx.createGain();
+    sawG.gain.value = 0.62;
+    const triG = ctx.createGain();
+    triG.gain.value = 0.48;
+    const gritG = ctx.createGain();
+    gritG.gain.value = 0.0001;
+    saw.connect(sawG); sawG.connect(engineMix);
+    tri.connect(triG); triG.connect(engineMix);
+    grit.connect(gritG); gritG.connect(engineMix);
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuf;
+    noise.loop = true;
+    const engNoiseF = ctx.createBiquadFilter();
+    engNoiseF.type = 'lowpass';
+    engNoiseF.frequency.value = 240;
+    engNoiseF.Q.value = 0.5;
+    const engNoiseG = ctx.createGain();
+    engNoiseG.gain.value = 0.0001;
+    noise.connect(engNoiseF); engNoiseF.connect(engNoiseG); engNoiseG.connect(engineMix);
+
+    const shaper = ctx.createWaveShaper();
+    shaper.curve = this.makeClip();
+    shaper.oversample = '2x';
+    const engF = ctx.createBiquadFilter();
+    engF.type = 'lowpass';
+    engF.frequency.value = 280;
+    engF.Q.value = 0.65;
+    const engG = ctx.createGain();
+    engG.gain.value = 0.0001;
+    engineMix.connect(shaper); shaper.connect(engF); engF.connect(engG); engG.connect(this.loopsGain);
+
+    const asphalt = ctx.createBiquadFilter();
+    asphalt.type = 'bandpass';
+    asphalt.frequency.value = 1600;
+    asphalt.Q.value = 2.1;
+    const asphaltG = ctx.createGain();
+    asphaltG.gain.value = 0;
+    noise.connect(asphalt); asphalt.connect(asphaltG); asphaltG.connect(this.loopsGain);
+
+    const dirt = ctx.createBiquadFilter();
+    dirt.type = 'bandpass';
+    dirt.frequency.value = 520;
+    dirt.Q.value = 0.65;
+    const dirtG = ctx.createGain();
+    dirtG.gain.value = 0;
+    noise.connect(dirt); dirt.connect(dirtG); dirtG.connect(this.loopsGain);
+
+    const turboF = ctx.createBiquadFilter();
+    turboF.type = 'bandpass';
+    turboF.frequency.value = 700;
+    turboF.Q.value = 0.75;
+    const turboG = ctx.createGain();
+    turboG.gain.value = 0;
+    noise.connect(turboF); turboF.connect(turboG); turboG.connect(this.loopsGain);
+
+    const turboSaw = ctx.createOscillator();
+    turboSaw.type = 'sawtooth';
+    turboSaw.frequency.value = 62;
+    const turboSawG = ctx.createGain();
+    turboSawG.gain.value = 0;
+    turboSaw.connect(turboSawG); turboSawG.connect(this.loopsGain);
+
+    const sirenF = ctx.createBiquadFilter();
+    sirenF.type = 'lowpass';
+    sirenF.frequency.value = 1900;
+    sirenF.Q.value = 0.6;
+    const siren = ctx.createOscillator();
+    siren.type = 'triangle';
+    siren.frequency.value = 680;
+    const siren2 = ctx.createOscillator();
+    siren2.type = 'sine';
+    siren2.frequency.value = 1360;
+    const sirenG = ctx.createGain();
+    sirenG.gain.value = 0;
+    const siren2G = ctx.createGain();
+    siren2G.gain.value = 0;
+    siren.connect(sirenG); sirenG.connect(sirenF);
+    siren2.connect(siren2G); siren2G.connect(sirenF);
+    sirenF.connect(this.loopsGain);
+
+    this.vox = {
+      saw, tri, grit, gritG, noise, engNoiseF, engNoiseG, engF, engG,
+      asphalt, asphaltG, dirt, dirtG, turboF, turboG, turboSaw, turboSawG,
+      siren, siren2, sirenG, siren2G,
+    };
+    this.sources = [saw, tri, grit, noise, turboSaw, siren, siren2];
+    this.loopNodes = [
+      saw, tri, grit, sawG, triG, gritG, noise, engNoiseF, engNoiseG, engineMix, shaper, engF, engG,
+      asphalt, asphaltG, dirt, dirtG, turboF, turboG, turboSaw, turboSawG, siren, siren2, sirenG, siren2G, sirenF,
+    ];
+    for (const s of this.sources) {
+      this.live.add(s);
+      s.onended = () => this.live.delete(s);
+      s.start();
+    }
+    this.builtLoops = true;
+  }
+
+  renderEngine(state, dt) {
+    const v = this.vox;
+    let target;
+    if (state.launch) {
+      const pulse = 0.5 + 0.5 * Math.sin((state.launchT || 0) * 13);
+      const hold = state.throttle ? 1 : 0.74;
+      target = (0.32 + pulse * 0.52) * hold;
+    } else {
+      target = clamp(state.speed || 0, 0, 1.25);
+      if (state.turbo) target = Math.min(1.42, target + 0.16);
+    }
+    this.rev = damp(this.rev, target, state.launch ? 12 : 5.5, dt);
+    const drive = Math.max(state.launch ? 0.42 : 0.2, this.rev);
+    const freq = 40 + drive * 84;
+    const cut = (180 + drive * 780 + (state.turbo ? 220 : 0)) * (state.airborne ? 0.82 : 1);
+    const gain = (0.045 + drive * 0.125 + (state.turbo ? 0.028 : 0)) * (state.airborne ? 0.78 : 1);
+    this.glide(v.saw.frequency, freq, 0.05);
+    this.glide(v.tri.frequency, freq, 0.05);
+    this.glide(v.grit.frequency, freq * 1.5, 0.06);
+    this.glide(v.engF.frequency, cut, 0.08);
+    this.glide(v.engNoiseF.frequency, 140 + drive * 220, 0.1);
+    this.glide(v.engG.gain, gain, 0.06);
+    this.glide(v.engNoiseG.gain, 0.012 + drive * 0.02, 0.1);
+    this.glide(v.gritG.gain, state.turbo ? 0.04 * Math.min(1, drive) : 0, 0.08);
+  }
+
+  renderTyres(state, dt) {
+    const v = this.vox;
+    const moving = (state.speed || 0) > 0.12 && !state.airborne && !state.launch;
+    const slip = clamp(state.slip || 0, 0, 1.2);
+    const dirt = clamp((state.dirt - 0.22) / 0.5, 0, 1);
+    let asphalt = 0;
+    let gravel = 0;
+    if (moving && state.drift && slip > 0.08) {
+      const inten = clamp(slip / 0.42, 0, 1) * (0.42 + Math.min(1, state.speed) * 0.58);
+      asphalt = inten * (1 - dirt);
+      gravel = inten * dirt;
+    } else if (moving && slip > 0.12 && state.dirt > 0.45) {
+      gravel = clamp(slip / 0.5, 0, 1) * (0.32 + Math.min(1, state.speed) * 0.4) * clamp(state.dirt, 0, 1);
+    }
+    const aRate = asphalt > this.tyreA ? 22 : 8;
+    const dRate = gravel > this.tyreD ? 16 : 7;
+    this.tyreA = damp(this.tyreA, asphalt, aRate, dt);
+    this.tyreD = damp(this.tyreD, gravel, dRate, dt);
+    const t = this.ctx.currentTime;
+    const crackle = 0.78 + 0.22 * Math.sin(t * 53);
+    this.glide(v.asphalt.frequency, 1300 + Math.min(1, state.speed || 0) * 800 + slip * 240, 0.05);
+    this.glide(v.asphaltG.gain, this.tyreA * 0.055, 0.04);
+    this.glide(v.dirt.frequency, 420 + Math.min(1, state.speed || 0) * 180, 0.08);
+    this.glide(v.dirtG.gain, this.tyreD * 0.04 * crackle, 0.05);
+  }
+
+  renderTurbo(state, dt) {
+    const v = this.vox;
+    const on = !!state.turbo && !state.airborne;
+    this.turboAmp = damp(this.turboAmp, on ? 1 : 0, on ? 16 : 5.5, dt);
+    const t = this.ctx.currentTime;
+    const whoosh = 560 + (0.5 + 0.5 * Math.sin(t * 5.5)) * 780;
+    this.glide(v.turboF.frequency, whoosh, 0.06);
+    this.glide(v.turboG.gain, this.turboAmp * 0.07, 0.05);
+    this.glide(v.turboSaw.frequency, 58 + this.turboAmp * 28, 0.08);
+    this.glide(v.turboSawG.gain, this.turboAmp * 0.035, 0.06);
+  }
+
+  renderSiren(state, dt) {
+    const v = this.vox;
+    const target = state.launch ? 0 : clamp(state.siren || 0, 0, 1);
+    const rise = target > this.sirenAmp;
+    this.sirenAmp = damp(this.sirenAmp, target, rise ? 2.3 : 1.55, dt);
+    const t = this.ctx.currentTime;
+    const s = Math.sin(t * Math.PI * 2 * 0.84);
+    const shaped = Math.sign(s) * Math.pow(Math.abs(s), 0.3);
+    const freq = 590 + (shaped * 0.5 + 0.5) * 250;
+    this.glide(v.siren.frequency, freq, 0.04);
+    this.glide(v.siren2.frequency, freq * 2, 0.045);
+    this.glide(v.sirenG.gain, this.sirenAmp * 0.048, rise ? 0.12 : 0.18);
+    this.glide(v.siren2G.gain, this.sirenAmp * 0.01, 0.14);
+  }
+
+  silenceLoops() {
+    if (this.loopsSilenced || !this.loopsGain || !this.ctx) return;
+    this.loopsSilenced = true;
+    const t = this.ctx.currentTime;
+    const g = this.loopsGain.gain;
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(Math.max(0.0001, g.value || 0.0001), t);
+    g.linearRampToValueAtTime(0.0001, t + 0.14);
+  }
+
+  stopLoops() {
+    const t = this.ctx ? this.ctx.currentTime : 0;
+    for (const s of this.sources) {
+      try { s.stop(t); } catch (e) { /* already stopped */ }
+    }
+    for (const n of this.loopNodes) {
+      try { n.disconnect(); } catch (e) { /* already disconnected */ }
+    }
+    this.sources = [];
+    this.loopNodes = [];
+    this.vox = null;
+    this.builtLoops = false;
+    this.loopsSilenced = false;
+  }
+
+  stopShots() {
+    const t = this.ctx ? this.ctx.currentTime : 0;
+    for (const s of this.shots) {
+      try { s.stop(t); } catch (e) { /* already stopped */ }
+    }
+    this.shots.clear();
+  }
+
+  // -------------------------------------------------------------------------
+  // One-shots
+  tone(o) {
+    if (!this.ctx || !this.sfx || this.shots.size > 32) return;
+    const ctx = this.ctx;
+    const dur = Math.max(o.dur ?? 0.18, (o.attack ?? 0.008) + 0.03);
+    const t = ctx.currentTime + (o.when || 0);
+    const osc = ctx.createOscillator();
+    osc.type = o.type || 'sine';
+    const f0 = Math.max(24, o.freq || 440);
+    osc.frequency.setValueAtTime(f0, t);
+    if (o.freqTo) osc.frequency.exponentialRampToValueAtTime(Math.max(24, o.freqTo), t + dur);
+    const nodes = [osc];
+    let tail = osc;
+    if (o.filter) {
+      const f = ctx.createBiquadFilter();
+      f.type = o.filterType || 'lowpass';
+      f.Q.value = o.q ?? 0.7;
+      f.frequency.setValueAtTime(Math.max(40, o.filter), t);
+      if (o.filterTo) f.frequency.exponentialRampToValueAtTime(Math.max(40, o.filterTo), t + dur);
+      tail.connect(f);
+      tail = f;
+      nodes.push(f);
+    }
+    const g = ctx.createGain();
+    const peak = Math.max(0.0001, o.gain ?? 0.1);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + (o.attack ?? 0.008));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    tail.connect(g);
+    g.connect(this.sfx);
+    nodes.push(g);
+    this.startShot(osc, nodes, t, t + dur + 0.03);
+  }
+
+  noise(o) {
+    if (!this.ctx || !this.sfx || !this.noiseBuf || this.shots.size > 32) return;
+    const ctx = this.ctx;
+    const dur = Math.max(o.dur ?? 0.2, (o.attack ?? 0.006) + 0.03);
+    const t = ctx.currentTime + (o.when || 0);
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.loop = true;
+    const nodes = [src];
+    let tail = src;
+    if (o.filter) {
+      const f = ctx.createBiquadFilter();
+      f.type = o.filterType || 'lowpass';
+      f.Q.value = o.q ?? 0.7;
+      f.frequency.setValueAtTime(Math.max(40, o.filter), t);
+      if (o.filterTo) f.frequency.exponentialRampToValueAtTime(Math.max(40, o.filterTo), t + dur);
+      tail.connect(f);
+      tail = f;
+      nodes.push(f);
+    }
+    const g = ctx.createGain();
+    const peak = Math.max(0.0001, o.gain ?? 0.1);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + (o.attack ?? 0.006));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    tail.connect(g);
+    g.connect(this.sfx);
+    nodes.push(g);
+    this.startShot(src, nodes, t, t + dur + 0.02);
+  }
+
+  startShot(src, nodes, when, stopAt) {
+    this.shots.add(src);
+    this.live.add(src);
+    src.onended = () => {
+      this.shots.delete(src);
+      this.live.delete(src);
+      for (const n of nodes) {
+        try { n.disconnect(); } catch (e) { /* already gone */ }
+      }
+    };
+    try {
+      src.start(when);
+      src.stop(stopAt);
+    } catch (e) {
+      this.shots.delete(src);
+      this.live.delete(src);
+    }
+  }
+
+  onLaunch(stage) {
+    if (stage === 'hide') { this.lastLaunch = null; return; }
+    if (stage === this.lastLaunch) return;
+    this.lastLaunch = stage;
+    if (!this.ctx) return;
+    if (stage === 'go') this.goBeep();
+    else if (stage === 0 || stage === 1 || stage === 2) this.amberBeep(stage);
+  }
+
+  amberBeep(stage) {
+    const freq = [700, 770, 845][stage] || 740;
+    this.tone({
+      type: 'square', freq, dur: 0.09, gain: 0.11, attack: 0.004,
+      filter: 1700, filterType: 'lowpass', q: 0.6,
+    });
+  }
+
+  goBeep() {
+    this.tone({
+      type: 'square', freq: 620, freqTo: 1240, dur: 0.18, gain: 0.07, attack: 0.004,
+      filter: 2400, q: 0.5,
+    });
+    this.tone({
+      type: 'triangle', freq: 1240, dur: 0.2, gain: 0.13, attack: 0.005,
+      filter: 3200, q: 0.4,
+    });
+  }
+
+  perfect() {
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    for (let i = 0; i < notes.length; i++) {
+      this.tone({
+        type: 'triangle', freq: notes[i], dur: 0.22, gain: 0.075, attack: 0.006,
+        when: i * 0.065, filter: 2800, q: 0.4,
+      });
+    }
+  }
+
+  oil() {
+    this.noise({ dur: 0.2, gain: 0.16, attack: 0.004, filter: 520, filterTo: 180, filterType: 'lowpass', q: 0.6 });
+    this.tone({ type: 'sine', freq: 150, freqTo: 48, dur: 0.18, gain: 0.1, attack: 0.004 });
+  }
+
+  spikes() {
+    const freqs = [1680, 2320, 1420, 2860, 1980, 2480];
+    for (let i = 0; i < freqs.length; i++) {
+      this.tone({
+        type: 'square', freq: freqs[i], dur: 0.045, gain: 0.045, attack: 0.002,
+        when: i * 0.028, filter: 3400, q: 0.8,
+      });
+    }
+    this.noise({ dur: 0.16, gain: 0.07, attack: 0.002, filter: 2200, filterType: 'bandpass', q: 1.4 });
+  }
+
+  gun() {
+    this.noise({ dur: 0.07, gain: 0.2, attack: 0.002, filter: 1800, filterTo: 600, filterType: 'highpass', q: 0.5 });
+    this.tone({ type: 'sine', freq: 160, freqTo: 48, dur: 0.09, gain: 0.13, attack: 0.002 });
+  }
+
+  copDown(kind) {
+    const heavy = kind === 'crash' || kind === 'jump' || kind === 'crocs' || kind === 'gun';
+    this.noise({
+      dur: heavy ? 0.28 : 0.2, gain: heavy ? 0.18 : 0.13, attack: 0.003,
+      filter: heavy ? 900 : 1400, filterTo: 240, filterType: 'lowpass', q: 0.6,
+    });
+    this.tone({
+      type: 'sine', freq: heavy ? 130 : 180, freqTo: 36, dur: heavy ? 0.34 : 0.22,
+      gain: heavy ? 0.14 : 0.1, attack: 0.003,
+    });
+    if (kind === 'spikes') {
+      this.tone({ type: 'square', freq: 2100, dur: 0.05, gain: 0.04, attack: 0.002, filter: 3200 });
+    }
+  }
+
+  pickup(type) {
+    if (!this.ctx) return;
+    if (type === 'health') {
+      this.tone({ type: 'sine', freq: 392, dur: 0.16, gain: 0.07, attack: 0.008, filter: 1800 });
+      this.tone({ type: 'sine', freq: 494, dur: 0.18, gain: 0.06, attack: 0.008, when: 0.07, filter: 1800 });
+      this.tone({ type: 'sine', freq: 587, dur: 0.22, gain: 0.055, attack: 0.008, when: 0.14, filter: 2000 });
+      return;
+    }
+    if (type === 'turbo') {
+      this.tone({ type: 'triangle', freq: 740, freqTo: 1760, dur: 0.16, gain: 0.08, attack: 0.004, filter: 3200 });
+      this.tone({ type: 'sine', freq: 1480, dur: 0.12, gain: 0.04, attack: 0.004, when: 0.08, filter: 3400 });
+      return;
+    }
+    const gear = {
+      oil: [698, 880],
+      spikes: [988, 1318],
+      ammo: [1046, 1568],
+    };
+    const pair = gear[type] || [880, 1174];
+    this.tone({ type: 'triangle', freq: pair[0], dur: 0.09, gain: 0.07, attack: 0.004, filter: 2600 });
+    this.tone({ type: 'triangle', freq: pair[1], dur: 0.12, gain: 0.06, attack: 0.004, when: 0.07, filter: 2800 });
+  }
+
+  nearMiss() {
+    this.noise({
+      dur: 0.18, gain: 0.09, attack: 0.01,
+      filter: 480, filterTo: 2200, filterType: 'bandpass', q: 0.9,
+    });
+  }
+
+  turboPunch() {
+    if (!this.ctx || this.paused) return;
+    this.noise({
+      dur: 0.16, gain: 0.07, attack: 0.008,
+      filter: 400, filterTo: 1600, filterType: 'bandpass', q: 0.6,
+    });
+  }
+
+  jump({ big = true } = {}) {
+    const gain = big ? 0.11 : 0.06;
+    const dur = big ? 0.26 : 0.14;
+    this.noise({
+      dur, gain, attack: 0.01,
+      filter: 280, filterTo: big ? 1900 : 1100, filterType: 'bandpass', q: 0.7,
+    });
+    this.tone({
+      type: 'sine', freq: big ? 180 : 140, freqTo: big ? 640 : 320,
+      dur: dur * 0.85, gain: gain * 0.45, attack: 0.008,
+    });
+  }
+
+  land({ heavy = false, hop = false, time = 0.4 } = {}) {
+    if (hop) {
+      this.tone({ type: 'sine', freq: 120, freqTo: 60, dur: 0.08, gain: 0.06, attack: 0.002 });
+      return;
+    }
+    const g = heavy ? 0.22 : 0.12 + Math.min(0.06, (time || 0) * 0.04);
+    this.tone({ type: 'sine', freq: heavy ? 78 : 108, freqTo: heavy ? 32 : 46, dur: heavy ? 0.22 : 0.14, gain: g, attack: 0.003 });
+    this.noise({
+      dur: heavy ? 0.16 : 0.09, gain: heavy ? 0.12 : 0.06, attack: 0.002,
+      filter: heavy ? 360 : 280, filterType: 'lowpass',
+    });
+  }
+
+  pothole(big) {
+    this.tone({ type: 'sine', freq: big ? 62 : 74, freqTo: 34, dur: big ? 0.16 : 0.11, gain: big ? 0.1 : 0.07, attack: 0.002 });
+    this.noise({ dur: 0.08, gain: 0.045, attack: 0.002, filter: 200, filterType: 'lowpass' });
+  }
+
+  roo() {
+    this.tone({ type: 'sine', freq: 90, freqTo: 48, dur: 0.07, gain: 0.08, attack: 0.002 });
+    this.tone({ type: 'sine', freq: 170, freqTo: 460, dur: 0.09, gain: 0.07, attack: 0.004, when: 0.02 });
+    this.tone({ type: 'triangle', freq: 460, freqTo: 210, dur: 0.12, gain: 0.05, attack: 0.004, when: 0.1 });
+  }
+
+  crash({ heavy = false, scrape = false, scale = 1 } = {}) {
+    const g = clamp(scale || 1, 0.45, 1.35);
+    if (scrape && !heavy) {
+      this.noise({
+        dur: 0.12, gain: 0.08 * g, attack: 0.003,
+        filter: 1600, filterTo: 500, filterType: 'bandpass', q: 0.8,
+      });
+      this.tone({ type: 'sine', freq: 140, freqTo: 50, dur: 0.1, gain: 0.06 * g, attack: 0.002 });
+      return;
+    }
+    this.noise({
+      dur: heavy ? 0.22 : 0.12, gain: (heavy ? 0.16 : 0.1) * g, attack: 0.003,
+      filter: heavy ? 700 : 1100, filterTo: 220, filterType: 'lowpass',
+    });
+    this.tone({
+      type: 'sine', freq: heavy ? 110 : 150, freqTo: 36,
+      dur: heavy ? 0.2 : 0.11, gain: (heavy ? 0.13 : 0.08) * g, attack: 0.002,
+    });
+  }
+
+  croc() {
+    this.noise({ dur: 0.32, gain: 0.16, attack: 0.01, filter: 900, filterTo: 220, filterType: 'lowpass', q: 0.5 });
+    this.tone({ type: 'sine', freq: 280, freqTo: 140, dur: 0.12, gain: 0.04, attack: 0.01, when: 0.02 });
+    this.noise({ dur: 0.09, gain: 0.12, attack: 0.003, when: 0.14, filter: 420, filterType: 'lowpass' });
+    this.tone({ type: 'sine', freq: 96, freqTo: 40, dur: 0.12, gain: 0.1, attack: 0.003, when: 0.14 });
+    this.noise({ dur: 0.1, gain: 0.1, attack: 0.003, when: 0.28, filter: 300, filterType: 'lowpass' });
+    this.tone({ type: 'sine', freq: 70, freqTo: 32, dur: 0.14, gain: 0.09, attack: 0.003, when: 0.28 });
+  }
+
+  bustedSting() {
+    this.tone({ type: 'triangle', freq: 860, freqTo: 640, dur: 0.12, gain: 0.07, attack: 0.004, filter: 2000 });
+    this.tone({ type: 'triangle', freq: 700, freqTo: 420, dur: 0.16, gain: 0.07, attack: 0.004, when: 0.12, filter: 1800 });
+    this.tone({ type: 'sine', freq: 392, freqTo: 196, dur: 0.28, gain: 0.08, attack: 0.006, when: 0.22, filter: 1400 });
+  }
+
+  wreckedSting() {
+    this.noise({ dur: 0.26, gain: 0.16, attack: 0.004, filter: 640, filterTo: 160, filterType: 'lowpass' });
+    this.tone({ type: 'sine', freq: 150, freqTo: 38, dur: 0.4, gain: 0.16, attack: 0.004 });
+    this.tone({ type: 'triangle', freq: 311, freqTo: 185, dur: 0.36, gain: 0.06, attack: 0.01, when: 0.06, filter: 1600 });
+  }
+
+  /** Handy in the console and in play-tests. */
+  stats() {
+    return {
+      unlocked: this.unlocked,
+      muted: this.muted,
+      paused: this.paused,
+      ctx: this.ctx ? this.ctx.state : 'none',
+      loops: this.builtLoops,
+      sources: this.sources.length,
+      shots: this.shots.size,
+      live: this.live.size,
+    };
+  }
+}
+
+export const audio = new SoundManager();

@@ -4,13 +4,14 @@
 //   * speedometer dial, health / turbo / pursuit-gap bars, score
 //   * popups (DRIFT x3 +420, AIR 1.2s +500 ...), roadblock warning,
 //     and lane chevrons for traffic still off the top of the screen
-//   * touch buttons (DRIFT, TURBO), the PAUSE button, the pause overlay,
+//   * touch buttons (DRIFT, TURBO), the PAUSE and mute buttons, the pause overlay,
 //     and the game-over screen
 // It runs in parallel with GameScene and asks it for `hudState()` each frame.
 // ---------------------------------------------------------------------------
 import Phaser from 'phaser';
 import { GAME_WIDTH as W, GAME_HEIGHT as H, FX, HUD, CAR, TURBO, PURSUIT, RIVER } from '../config.js';
 import { bus } from '../systems/bus.js';
+import { audio } from '../systems/Audio.js';
 import { createPlate } from '../art/plate.js';
 import { clearDrivingTouch, touchState } from '../input/touchState.js';
 import { clamp, lerp, rand } from '../utils/math.js';
@@ -22,6 +23,8 @@ const BTN_DRIFT = { x: W - 380, y: H - 100, r: 66 };
 const BTN_TURBO = { x: 120, y: H - 110, r: 72 };
 // Top-right, under the score stack: clear of the bars, the dial, and the touch pedals.
 const PAUSE_BTN = { x: W - 128, y: 132, w: 104, h: 36 };
+// Immediately left of PAUSE. Same row, so the pair reads as one control.
+const MUTE_BTN = { x: W - 176, y: 132, w: 40, h: 36 };
 
 // Speedometer dial
 const DIAL = { x: W - 150, y: H - 130, r: 100 };
@@ -82,7 +85,7 @@ export default class UIScene extends Phaser.Scene {
     this.behindText = T(W / 2, 96, 26, '#ff3030', 0.5, 0.5);
 
     this.hint = T(W / 2, H - 22, 15, '#ffffff', 0.5, 0.5, false)
-      .setText('ARROWS drive   SPACE drift   A oil   S spikes   D turbo (SHIFT)   F gun (hold)   P pause   Y restart');
+      .setText('ARROWS drive   SPACE drift   A oil   S spikes   D turbo (SHIFT)   F gun (hold)   P pause   M mute   Y restart');
     this.tweens.add({ targets: this.hint, alpha: 0, delay: 9000, duration: 1500 });
 
     // zone banner ("ENTERING THE TOP END")
@@ -195,6 +198,7 @@ export default class UIScene extends Phaser.Scene {
     const s = g.hudState();
     this.vanScreenY = s.vanScreenY;
     this.syncPauseChrome(s);
+    this.drawMuteButton();
     if (s.paused) this.tweens.prevTime = Date.now();
 
     if (!s.paused) {
@@ -236,6 +240,7 @@ export default class UIScene extends Phaser.Scene {
       // Pause / resume / restart are buttons, not the pedal.
       if (this.swallowed?.has(p.id)) continue;
       if (this.pauseBtn?.visible && this.hits(p, this.pauseBtnBounds, 14)) continue;
+      if (this.hits(p, MUTE_BTN, 10)) continue;
       if (this.pauseOverlay?.visible && (this.hits(p, this.resumeBounds) || this.hits(p, this.restartBounds))) continue;
       any = true;
       // inventory boxes are touch buttons (oil, spikes, turbo hold, gun)
@@ -644,6 +649,11 @@ export default class UIScene extends Phaser.Scene {
 
   onPointerDown(pointer) {
     const game = this.game_;
+    if (this.hits(pointer, MUTE_BTN, 8)) {
+      this.swallow(pointer);
+      audio.toggleMute();
+      return;
+    }
     if (this.pauseOverlay?.visible) {
       if (this.hits(pointer, this.resumeBounds, 6)) {
         this.swallow(pointer);
@@ -665,6 +675,38 @@ export default class UIScene extends Phaser.Scene {
     if (this.overlay.visible && this.time.now - this.overShownAt > 600) {
       this.swallow(pointer);
       this.restart();
+    }
+  }
+
+  drawMuteButton() {
+    if (!this.muteG) {
+      this.muteG = this.add.graphics().setDepth(62);
+    }
+    const g = this.muteG;
+    const b = MUTE_BTN;
+    const muted = audio.muted;
+    g.clear();
+    g.fillStyle(0x000000, 0.45).fillRoundedRect(b.x + 2, b.y + 3, b.w, b.h, 8);
+    g.fillStyle(0x140e16, 0.9).fillRoundedRect(b.x, b.y, b.w, b.h, 8);
+    g.lineStyle(2, muted ? 0xff6b5e : 0xffd84a, 1).strokeRoundedRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2, 7);
+    const cx = b.x + b.w / 2 - 1;
+    const cy = b.y + b.h / 2;
+    const col = muted ? 0xff8d84 : 0xffe08a;
+    g.fillStyle(col, 1);
+    g.fillRect(cx - 8, cy - 3, 4, 6);
+    g.fillTriangle(cx - 4, cy - 3, cx - 4, cy + 3, cx + 3, cy + 7);
+    g.fillTriangle(cx - 4, cy - 3, cx + 3, cy - 7, cx + 3, cy + 7);
+    if (!muted) {
+      g.lineStyle(1.6, col, 0.95);
+      g.beginPath();
+      g.arc(cx + 4, cy, 5, -0.9, 0.9, false);
+      g.strokePath();
+      g.beginPath();
+      g.arc(cx + 4, cy, 8, -0.75, 0.75, false);
+      g.strokePath();
+    } else {
+      g.lineStyle(2, 0xff5a4d, 1);
+      g.lineBetween(cx + 1, cy - 6, cx + 9, cy + 6);
     }
   }
 

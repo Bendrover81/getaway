@@ -12,6 +12,7 @@ import BootScene from './scenes/BootScene.js';
 import TitleScene from './scenes/TitleScene.js';
 import GameScene from './scenes/GameScene.js';
 import UIScene from './scenes/UIScene.js';
+import { audio } from './systems/Audio.js';
 
 const config = {
   type: Phaser.AUTO,
@@ -33,6 +34,7 @@ const config = {
 };
 
 const game = new Phaser.Game(config);
+audio.install(game);
 
 // Handy for debugging in the browser console: `game.scene.keys.Game.player`
 window.game = game;
