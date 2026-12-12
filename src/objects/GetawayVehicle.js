@@ -351,11 +351,14 @@ export default class GetawayVehicle {
     if (this.dead || this.invuln > 0) return false;
     this.hp -= info.damage;
     this.vel.x *= 1 - info.speedLoss;
+    const before = this.vel.f;
     this.vel.f *= 1 - info.speedLoss;
+    // A scrape can slow you. It cannot park the van while you're still driving.
+    if (this.hp > 0 && before >= 320 && this.vel.f < 320) this.vel.f = 320;
     if (info.x !== undefined) this.vel.x += Math.sign(this.x - info.x || 1) * 55; // small shove away
     this.invuln = CAR.invulnTime;
     if (this.drifting && !info.soft) this.driftBroken = true; // crashing in a drift loses the points (gunshots don't)
-    this.events.emit('hit', { damage: info.damage, x: info.x ?? this.x, y: info.y ?? this.y, cop: !!info.cop });
+    this.events.emit('hit', { damage: info.damage, x: info.x ?? this.x, y: info.y ?? this.y, cop: !!info.cop, roo: !!info.roo });
     if (this.hp <= 0) {
       this.hp = 0;
       this.dead = true;

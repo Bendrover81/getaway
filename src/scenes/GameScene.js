@@ -7,7 +7,7 @@
 // The HUD lives in UIScene (it asks us for `hudState()` every frame).
 // ---------------------------------------------------------------------------
 import Phaser from 'phaser';
-import { GAME_WIDTH, GAME_HEIGHT, CAR, DRIFT, OFFROAD, AIR, SPAWN, HUD, SCORE, COLORS, TURBO, PURSUIT, OUTBACK, RIVER, ZONES, ROAD_HALF, LIGHT, POTHOLE, LAUNCH, PICKUP, COPS } from '../config.js';
+import { GAME_WIDTH, GAME_HEIGHT, CAR, DRIFT, OFFROAD, AIR, SPAWN, HUD, SCORE, COLORS, TURBO, PURSUIT, OUTBACK, RIVER, ZONES, ROAD_HALF, LIGHT, POTHOLE, LAUNCH, PICKUP, COPS, STARTER } from '../config.js';
 import CopManager from '../systems/CopManager.js';
 import River from '../objects/River.js';
 import { zoneName } from '../world/Zones.js';
@@ -49,7 +49,7 @@ export default class GameScene extends Phaser.Scene {
     this.launchHeldEarly = false;  // throttle held before GO (jump start) -> no perfect bonus
     this.runTime = 0;              // time since GO (for the quarter-mile time)
     this.quarterMileDone = false;
-    this.inventory = { oil: 0, spikes: 0, smoke: 0, ammo: 0 };
+    this.inventory = { oil: STARTER.oil, spikes: STARTER.spikes, ammo: STARTER.ammo };
     this.road = new Road(this);
     this.scenery = new Scenery(this);
     this.particles = new Particles(this);
@@ -153,14 +153,17 @@ export default class GameScene extends Phaser.Scene {
   setupKeyboard() {
     const kb = this.input.keyboard;
     this.keys = {
-      up: [kb.addKey('UP'), kb.addKey('W')],
-      down: [kb.addKey('DOWN'), kb.addKey('S')],
-      left: [kb.addKey('LEFT'), kb.addKey('A')],
-      right: [kb.addKey('RIGHT'), kb.addKey('D')],
+      // Arrows only. A/S/D are weapons and turbo, so they never steer or brake.
+      up: [kb.addKey('UP')],
+      down: [kb.addKey('DOWN')],
+      left: [kb.addKey('LEFT')],
+      right: [kb.addKey('RIGHT')],
       handbrake: [kb.addKey('SPACE')],
-      // inventory: 1 oil, 2 spikes, 3 smoke, 4 side gun (see updateGear)
-      useOil: [kb.addKey('ONE')], useSpikes: [kb.addKey('TWO')], useSmoke: [kb.addKey('THREE')], shoot: [kb.addKey('FOUR')],
-      turbo: [kb.addKey('SHIFT')],
+      // A oil, S spikes, F side gun. 1/2/4 are silent fallbacks. D turbo (Shift too).
+      useOil: [kb.addKey('A'), kb.addKey('ONE')],
+      useSpikes: [kb.addKey('S'), kb.addKey('TWO')],
+      shoot: [kb.addKey('F'), kb.addKey('FOUR')],
+      turbo: [kb.addKey('D'), kb.addKey('SHIFT')],
     };
     // An event (not polling) so even a very quick tap of R restarts.
     this.onRestartKey = () => this.scene.restart();
@@ -187,12 +190,13 @@ export default class GameScene extends Phaser.Scene {
 
 
   /**
-   * Inventory keys 1-4 (and the touch inventory buttons):
-   *   1 oil (cops behind spin out)   2 spikes (cops crash)
-   *   3 smoke (cops lose you)        4 side gun (shoots a cop alongside)
+   * Inventory keys (and the touch inventory buttons):
+   *   A oil (cops behind spin out)   S spikes (cops crash)
+   *   F side gun (shoots a cop alongside; hold to keep firing)
+   * Turbo is D / Shift, handled with the driving input, not here.
    */
   updateGear() {
-    const map = [['useOil', 'oil', 'OIL'], ['useSpikes', 'spikes', 'SPIKES'], ['useSmoke', 'smoke', 'SMOKE'], ['shoot', 'ammo', 'AMMO']];
+    const map = [['useOil', 'oil', 'OIL'], ['useSpikes', 'spikes', 'SPIKES'], ['shoot', 'ammo', 'AMMO']];
     for (const [k, item, label] of map) {
       const down = this.keys[k].some((key) => key.isDown) || !!touchState[k];
       const pressed = down && !this.gearWasDown?.[k];
@@ -216,7 +220,6 @@ export default class GameScene extends Phaser.Scene {
     this.inventory[item]--;
     if (item === 'oil') { this.cops.dropOil(this); bus.emit('popup', { text: 'OIL SLICK!', color: '#c08cff', size: 20 }); }
     if (item === 'spikes') { this.cops.dropSpikes(this); bus.emit('popup', { text: 'SPIKE STRIP!', color: '#e8e8e8', size: 20 }); }
-    if (item === 'smoke') { this.cops.dropSmoke(this); bus.emit('popup', { text: 'SMOKE SCREEN!', color: '#cfd6dc', size: 20 }); }
   }
 
   // =========================================================================
@@ -462,10 +465,18 @@ export default class GameScene extends Phaser.Scene {
       bus.emit('turboStart');
     });
 
-    ev.on('hit', ({ damage, x, y, pothole, cop }) => {
+    ev.on('hit', ({ damage, x, y, pothole, cop, roo }) => {
       if (pothole) {
         // potholes barely touch the chase gap (speed should keep flowing)
         this.pursuit.penalize(POTHOLE.gapPenalty);
+        return;
+      }
+      if (roo) {
+        // light bump: a small shake and a small gap nick, then keep rolling
+        this.camRig.kick(3);
+        this.pursuit.penalize(1.2);
+        for (let i = 0; i < 4; i++) this.spark(x, y);
+        bus.emit('hit', { damage });
         return;
       }
       this.camRig.kick(7 + Math.min(14, damage * 0.55));
@@ -524,17 +535,6 @@ export default class GameScene extends Phaser.Scene {
     this.airBank += pts;
     p.addTurbo(time * TURBO.fromAirPerSec);
     bus.emit('popup', { text: `AIR ${time.toFixed(1)}s  +${pts}`, color: '#7cf29a', size: 30 });
-
-    // Bonus for every roadblock we flew over.
-    const over = new Set();
-    for (const e of this.entities.all) {
-      if (e.rbId && !this.awardedRoadblocks.has(e.rbId) && e.d > startD && e.d < endD) over.add(e.rbId);
-    }
-    for (const id of over) {
-      this.awardedRoadblocks.add(id);
-      this.airBank += AIR.overRoadblockBonus;
-      bus.emit('popup', { text: `ROADBLOCK CLEARED  +${AIR.overRoadblockBonus}`, color: '#ffd84a', size: 24 });
-    }
 
     // Croc river jump: took off before the water and came down past it, on the dirt side?
     for (const r of this.rivers) {
@@ -743,19 +743,8 @@ export default class GameScene extends Phaser.Scene {
   // HUD DATA (read by UIScene every frame)
   hudState() {
     const p = this.player;
-    const rb = this.spawner.nextRoadblockAhead(p.d);
-    let warn = null;
-    if (rb) {
-      const ahead = rb.d - p.d;
-      if (ahead < SPAWN.roadblockWarnDistance && ahead > -30) {
-        const v = this.camRig.view;
-        warn = {
-          distM: Math.max(0, Math.round(ahead / HUD.pixelsPerMeter)),
-          gapScreenX: (rb.gapX - v.cx) * this.camRig.zoom + GAME_WIDTH / 2,
-          urgent: ahead < 900,
-        };
-      }
-    }
+    // No roadblocks, so the roadblock warning banner stays off.
+    const warn = null;
     // croc river warning
     let riverWarn = null;
     const rv = this.spawner.nextRiverAhead(p.d);

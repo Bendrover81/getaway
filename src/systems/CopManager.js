@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
-// CopManager.js  -  Spawns and runs the cop cars, your drops (oil, spikes,
-// smoke) and the side drive-by gun.
+// CopManager.js  -  Spawns and runs the cop cars, your drops (oil, spikes)
+// and the side drive-by gun.
 //
 //   * How many cops chase you depends on the chase gap (COPS.countAt).
 //     New cops appear off screen behind you; when the gap grows they fall
@@ -9,7 +9,6 @@
 //     both sides for COPS.bustTime seconds = BUSTED (`boxT` is the meter).
 //   * Drops land behind you and only affect cops:
 //        oil    -> cops spin out          spikes -> cops crash
-//        smoke  -> cops lose you, slow down (and sometimes crash)
 //   * Gun: shoots the nearest cop alongside (limited ammo, short cooldown).
 //     Gun kills score more than drop kills.
 // ---------------------------------------------------------------------------
@@ -23,11 +22,11 @@ import { clamp, rand, chance } from '../utils/math.js';
 const DEG = 180 / Math.PI;
 
 const KILL_TEXT = {
-  gun: 'GUN KILL', spikes: 'SPIKED', oil: 'SPUN OUT', smoke: 'LOST IN SMOKE',
+  gun: 'GUN KILL', spikes: 'SPIKED', oil: 'SPUN OUT',
   crash: 'COP CRASHED', jump: 'BOTCHED JUMP', crocs: 'TAKEN BY CROCS', roo: 'ROO STRIKE',
 };
 const KILL_COLOR = {
-  gun: '#ffdd55', spikes: '#e0e0e0', oil: '#c08cff', smoke: '#bfc7cf',
+  gun: '#ffdd55', spikes: '#e0e0e0', oil: '#c08cff',
   crash: '#ff9a5a', jump: '#ff9a5a', crocs: '#8fe07a', roo: '#ffb86b',
 };
 
@@ -36,8 +35,6 @@ export default class CopManager {
     this.scene = scene;
     this.cops = [];
     this.drops = [];         // { type, x, d, life, sprite, r / w }
-    this.smokeEmit = 0;      // s left of smoke screen
-    this.smokeAcc = 0;
     this.spawnTimer = 0;
     this.gunCooldown = 0;
     this.boxT = 0;           // boxed-in meter (s)
@@ -222,36 +219,12 @@ export default class CopManager {
     this.drops.push({ type: 'spikes', x: p.x, d, w: COPS.spikeWidth, life: COPS.spikeLife, sprite });
   }
 
-  dropSmoke(game) {
-    this.smokeEmit = COPS.smokeTime;
-    this.smokeAcc = 1e9; // emit the first cloud now
-  }
-
   updateDrops(dt, game) {
     const p = game.player;
-    // smoke screen: lay clouds behind the van for a couple of seconds
-    if (this.smokeEmit > 0 && !p.dead) {
-      this.smokeEmit -= dt;
-      this.smokeAcc += Math.max(200, p.vel.f) * dt;
-      if (this.smokeAcc >= COPS.smokeEvery) {
-        this.smokeAcc = 0;
-        const d = p.d - 55;
-        const puffs = [];
-        for (let i = 0; i < 4; i++) {
-          const img = this.scene.add.image(p.x + rand(-55, 55), -d + rand(-25, 25), 'puff').setDepth(19).setTint(i % 2 ? 0x9da3a9 : 0xc9ccd0).setAlpha(0).setScale(3);
-          this.scene.tweens.add({ targets: img, alpha: rand(0.75, 0.92), scale: rand(8, 11), duration: 450, ease: 'Quad.easeOut' });
-          puffs.push(img);
-        }
-        this.drops.push({ type: 'smoke', x: p.x, d, r: COPS.smokeRadius, life: COPS.smokeLife, maxLife: COPS.smokeLife, puffs });
-      }
-    }
 
     for (const dr of this.drops) {
       dr.life -= dt;
-      if (dr.type === 'smoke') {
-        const k = clamp(dr.life / 1.0, 0, 1);
-        for (const img of dr.puffs) { img.y += -20 * dt; img.angle += 10 * dt; if (dr.life < 1) img.setAlpha(Math.min(img.alpha, 0.75 * k)); }
-      } else if (dr.life < 1) dr.sprite.setAlpha(clamp(dr.life, 0, 1));
+      if (dr.life < 1 && dr.sprite) dr.sprite.setAlpha(clamp(dr.life, 0, 1));
 
       for (const c of this.cops) {
         if (!(c.active || c.state === 'spin') || c.airborne) continue;
@@ -265,15 +238,6 @@ export default class CopManager {
             else this.kill(c, 'spikes', game);
             for (let i = 0; i < 10; i++) game.spark(c.x + rand(-18, 18), c.y + rand(10, 36));
           }
-        } else if (dr.type === 'smoke' && c.active) {
-          if (dx * dx + dd * dd < dr.r * dr.r && !c.inDrop.has(dr)) {
-            c.inDrop.add(dr);
-            if (c.lost <= 0 && chance(COPS.smokeCrashChance)) { this.kill(c, 'smoke', game); continue; }
-            if (c.lost <= 0) this.worldPopup(c.x, Math.min(c.y - 40, p.y + 70), 'LOST YOU', '#cfd6dc', 22);
-            c.lost = COPS.smokeLostTime;
-            c.lostX = c.x + rand(-160, 160);
-            c.vel.f *= 0.85;
-          }
         }
       }
     }
@@ -281,7 +245,6 @@ export default class CopManager {
     for (const dr of this.drops) {
       if (dr.life > 0 && dr.d > p.d - 2200) { keep.push(dr); continue; }
       if (dr.sprite) dr.sprite.destroy();
-      if (dr.puffs) dr.puffs.forEach((i) => i.destroy());
     }
     this.drops = keep;
   }

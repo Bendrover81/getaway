@@ -1,15 +1,15 @@
 // ---------------------------------------------------------------------------
 // Spawner.js  -  Decides what appears on the road ahead.
 //
-// Every so often it drops a "pattern" (cone line, barrels, traffic, a broken
-// car, off-road rocks, a ramp...) a long way ahead of the car, and now and then
-// a police ROADBLOCK with a gap to thread through (sometimes with a ramp in
-// front so you can jump over it). Everything gets harder with difficulty(d).
+// Every so often it drops a "pattern" (moving traffic, a road train, off-road
+// rocks, a ramp...) a long way ahead of the car. There are no police roadblocks,
+// barricades, or parked dead cars: nothing on the asphalt is a wall.
+// Everything gets harder with difficulty(d).
 //
 // All objects are added to the EntityManager, so later systems (cops, oil,
 // spikes) can live in the same world and use the same collision groups.
 // ---------------------------------------------------------------------------
-import { ROAD, ROAD_HALF, OFFROAD_HALF, SPAWN, OBSTACLES, CAR, laneCenter, ROO, ROO_SIGN, ROADTRAIN, RIVER, ZONES, OUTBACK, POTHOLE, PICKUP } from '../config.js';
+import { ROAD, ROAD_HALF, OFFROAD_HALF, SPAWN, OBSTACLES, laneCenter, ROO, ROO_SIGN, ROADTRAIN, RIVER, ZONES, OUTBACK, POTHOLE, PICKUP } from '../config.js';
 import { topEndMix, topEndSegments } from './Zones.js';
 import Kangaroo from '../objects/Kangaroo.js';
 import { centerX, roadSlope } from './RoadPath.js';
@@ -48,24 +48,9 @@ export default class Spawner {
     const horizon = playerD + SPAWN.ahead;
     this.playerD = playerD;
 
-    this.spawnRivers(horizon); // first, so roadblocks / patterns can avoid rivers
-
-    // Roadblocks first (they reserve the road around them)
-    while (this.nextRoadblockD < horizon) {
-      if (this.plannedRiverNear(this.nextRoadblockD, 1200)) { this.nextRoadblockD += 400; continue; }
-      this.spawnRoadblock(this.nextRoadblockD);
-      const diff = difficulty(this.nextRoadblockD);
-      this.nextRoadblockD += lerp(SPAWN.roadblockIntervalStart, SPAWN.roadblockIntervalEnd, diff) * rand(0.9, 1.2);
-    }
+    this.spawnRivers(horizon); // first, so patterns can avoid rivers
 
     while (this.nextD < horizon) {
-      // keep clear of the roadblock "reserved zone" (a ramp lead-in and clutter-free run-out)
-      const rb = this.nextRoadblockD;
-      const nearRb = this.roadblocks.some((r) => this.nextD > r.d - 700 && this.nextD < r.d + 500);
-      if (nearRb || (this.nextD > rb - 700 && this.nextD < rb + 500)) {
-        this.nextD += 150;
-        continue;
-      }
       // keep clear of rivers (water + banks + ramps) ... except the ramps we place ourselves
       // (a road train is ~500 px long and extends BEHIND its spawn point)
       if (this.plannedRiverNear(this.nextD, 1300)) {
@@ -129,40 +114,20 @@ export default class Spawner {
   spawnPattern(d) {
     const diff = difficulty(d);
     const w = {
-      cones: 20,
-      barrels: 14 + diff * 6,
-      traffic: 22 + diff * 14,
-      broken: 8 + diff * 4,
+      traffic: 22 + diff * 14,   // moving cars and road trains only — nothing parked
       offroad: 14,
-      rampCluster: 9,
-      ramp: 7,
+      ramp: 13,
     };
     // some traffic patterns become a ROAD TRAIN
-    
     let r = Math.random() * Object.values(w).reduce((a, b) => a + b, 0);
     for (const [name, weight] of Object.entries(w)) {
       r -= weight;
-      if (r <= 0) return this['p_' + name](d, diff);
+      if (r <= 0) {
+        this['p_' + name](d, diff);
+        return name;
+      }
     }
-  }
-
-  p_cones(d) {
-    // a diagonal line of cones funnelling across the lanes
-    const n = randInt(4, 7);
-    const start = this.randLaneOffset();
-    const dir = chance(0.5) ? 1 : -1;
-    for (let k = 0; k < n; k++) this.obstacle('cone', start + dir * k * 32, d + k * 42);
-  }
-
-  p_barrels(d, diff) {
-    const n = randInt(1, 2 + Math.round(diff * 2));
-    const used = new Set();
-    for (let k = 0; k < n; k++) {
-      let lane = randInt(0, ROAD.laneCount - 1);
-      while (used.has(lane)) lane = randInt(0, ROAD.laneCount - 1);
-      used.add(lane);
-      this.obstacle('barrel', laneCenter(lane) + rand(-10, 10), d + rand(-60, 60));
-    }
+    return null;
   }
 
   p_traffic(d, diff) {
@@ -179,16 +144,6 @@ export default class Spawner {
         speedF: rand(def.speedMin, def.speedMax) * (1 + diff * 0.25),
       });
     }
-  }
-
-  p_broken(d) {
-    const lane = randInt(0, ROAD.laneCount - 1);
-    const off = laneCenter(lane);
-    this.obstacle('broken', off, d, { tint: 0x7a5a3a, angle: rand(-8, 8) });
-    // warning cones behind it
-    this.obstacle('cone', off - 18, d - 130);
-    this.obstacle('cone', off + 18, d - 170);
-    this.obstacle('cone', off, d - 215);
   }
 
   p_offroad(d) {
@@ -208,68 +163,6 @@ export default class Spawner {
     // Mostly on the off-road shoulders, sometimes on the tarmac.
     const off = chance(0.7) ? this.shoulderOffset(chance(0.5) ? -1 : 1) : this.randLaneOffset();
     this.ramp(off, d);
-  }
-
-  /** A ramp followed by an obstacle cluster right in its path (jump over it!). */
-  p_rampCluster(d) {
-    const off = chance(0.55) ? this.shoulderOffset(chance(0.5) ? -1 : 1) : this.randLaneOffset();
-    this.ramp(off, d);
-    const cd = d + 340;
-    if (chance(0.5)) {
-      this.obstacle('broken', off, cd, { tint: 0x5a6b7a });
-    } else {
-      for (let k = -1; k <= 1; k++) this.obstacle('barrel', off + k * 34, cd + Math.abs(k) * 20);
-    }
-    this.obstacle('barrier', off + (off > 0 ? -90 : 90), cd);
-  }
-
-  // ---- police roadblock --------------------------------------------------------
-  spawnRoadblock(d) {
-    const diff = difficulty(d);
-    const gapW = lerp(SPAWN.gapStart, SPAWN.gapEnd, diff) * CAR.width;
-    const id = this.rbCounter++;
-    const limit = OFFROAD_HALF - 8;
-
-    // Where is the gap? Mostly on the tarmac, sometimes out on the dirt.
-    const onDirt = chance(0.18);
-    let gapX;
-    if (onDirt) gapX = (chance(0.5) ? -1 : 1) * ((ROAD_HALF + OFFROAD_HALF) / 2);
-    else gapX = rand(-ROAD_HALF + gapW / 2 + 20, ROAD_HALF - gapW / 2 - 20);
-    gapX = Math.max(-limit + gapW / 2, Math.min(limit - gapW / 2, gapX));
-
-    this.roadblocks.push({ id, d, gapX: this.at(gapX, d), gapW, gapOffset: gapX });
-
-    // Fill both sides of the gap with police cars and barriers.
-    const fill = (from, to) => {
-      const len = to - from;
-      if (len < 24) return;
-      const n = Math.max(1, Math.round(len / 74));
-      const seg = len / n;
-      for (let k = 0; k < n; k++) {
-        const cx = from + seg * (k + 0.5);
-        const police = (k + (from < 0 ? 0 : 1)) % 3 === 0 || k === n - 1 && seg < 80 && len < 120;
-        const dd = d + rand(-6, 6);
-        if (police) {
-          this.obstacle('police', cx, dd, { angle: 90 + rand(-14, 14), rbId: id });
-        } else {
-          this.obstacle('barrier', cx, dd, { rbId: id, angle: rand(-3, 3) });
-        }
-      }
-    };
-    fill(-limit, gapX - gapW / 2);
-    fill(gapX + gapW / 2, limit);
-
-    // Optional ramp in front: placed over the BLOCKED part, so you can jump it.
-    if (chance(SPAWN.roadblockRampChance)) {
-      const candidates = [
-        -(ROAD_HALF + OFFROAD_HALF) / 2, (ROAD_HALF + OFFROAD_HALF) / 2, // shoulders
-        laneCenter(0), laneCenter(1), laneCenter(2), laneCenter(3), laneCenter(4), laneCenter(5),
-      ].filter((x) => Math.abs(x - gapX) > gapW / 2 + 70);
-      const weights = candidates.map((x) => (Math.abs(x) > ROAD_HALF ? 3 : 1));
-      let r = Math.random() * weights.reduce((a, b) => a + b, 0), idx = 0;
-      for (; idx < weights.length - 1; idx++) { r -= weights[idx]; if (r <= 0) break; }
-      if (candidates.length) this.ramp(candidates[idx] + rand(-10, 10), d - SPAWN.roadblockRampLead);
-    }
   }
 
   // =========================================================================

@@ -632,11 +632,6 @@ function pickupTextures(scene) {
   g.fillStyle(0xf0f0f0, 1);
   for (let i = -2; i <= 2; i++) g.fillTriangle(c + i * 7 - 3, c + 5, c + i * 7, c - 11, c + i * 7 + 3, c + 5);
   bake(g, 'pk-spikes', S, S);
-  // smoke: grey cloud
-  g = gfx(scene); base(g, 0xd8d8d8, 0x6a6a72);
-  g.fillStyle(0xe6e6ea, 0.95);
-  g.fillCircle(c - 7, c + 2, 8); g.fillCircle(c + 2, c - 5, 10); g.fillCircle(c + 9, c + 3, 7); g.fillCircle(c, c + 6, 8);
-  bake(g, 'pk-smoke', S, S);
   // ammo: bullet
   g = gfx(scene); base(g, 0xffd84a, 0x5a4a1a);
   g.fillStyle(0xd9a441, 1); g.fillRect(c - 6, c - 4, 12, 17);

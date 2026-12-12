@@ -240,13 +240,13 @@ export const OBSTACLES = {
   pandanus:{ tex: 'pandanus', kind: 'knock',  hitW: 30, hitH: 30, damage: 6,  speedLoss: 0.2,  depth: 12 },
   windmill:{ tex: 'windmill', kind: 'static', hitW: 96, hitH: 50, damage: 22, speedLoss: 0.6,  depth: 12 },
   billabong:{ tex: 'billabong', kind: 'zone', zone: 'billabong', hitW: 110, hitH: 66, damage: 0, speedLoss: 0, depth: 2 },
-  rtcab:   { tex: 'rt-cab',     kind: 'heavy', hitW: 46, hitH: 96,  damage: 30, speedLoss: 0.6, depth: 11 },
-  rttrailer:{ tex: 'rt-trailer', kind: 'heavy', hitW: 48, hitH: 122, damage: 30, speedLoss: 0.6, depth: 11, wobble: 9, wobbleFreq: 0.55 },
-  roo:     { tex: 'kangaroo', kind: 'knock', hitW: 32, hitH: 56, damage: 16, speedLoss: 0.35, depth: 14 },
+  rtcab:   { tex: 'rt-cab',     kind: 'heavy', hitW: 46, hitH: 96,  damage: 18, speedLoss: 0.22, depth: 11 },
+  rttrailer:{ tex: 'rt-trailer', kind: 'heavy', hitW: 48, hitH: 122, damage: 18, speedLoss: 0.22, depth: 11, wobble: 9, wobbleFreq: 0.55 },
+  roo:     { tex: 'kangaroo', kind: 'knock', hitW: 44, hitH: 22, damage: 6, speedLoss: 0.08, depth: 14 },
   roosign: { tex: 'roo-sign', kind: 'static', hitW: 12, hitH: 12, damage: 3, speedLoss: 0.05, depth: 12 },
   railing: { tex: 'railing', kind: 'static', hitW: 14, hitH: 40, damage: 16, speedLoss: 0.45, depth: 12 },
-  civ:     { tex: 'civ-car', kind: 'traffic', hitW: 36, hitH: 70, damage: 15, speedLoss: 0.3,  depth: 10, speedMin: 150, speedMax: 250 },
-  broken:  { tex: 'civ-car', kind: 'static',  hitW: 36, hitH: 70, damage: 20, speedLoss: 0.55, depth: 10 },
+  civ:     { tex: 'civ-car', kind: 'traffic', hitW: 36, hitH: 70, damage: 10, speedLoss: 0.18,  depth: 10, speedMin: 150, speedMax: 250 },
+  broken:  { tex: 'civ-car', kind: 'static',  hitW: 36, hitH: 70, damage: 12, speedLoss: 0.2, depth: 10 },
   rock:    { tex: 'rock',    kind: 'static',  hitW: 34, hitH: 28, damage: 14, speedLoss: 0.45, depth: 10 },
   barrier: { tex: 'barrier', kind: 'static',  hitW: 70, hitH: 20, damage: 18, speedLoss: 0.4,  depth: 10 },
   police:  { tex: 'police_a', kind: 'static', hitW: 78, hitH: 40, damage: 28, speedLoss: 0.6,  depth: 10, lights: true },
@@ -262,11 +262,13 @@ export const SPAWN = {
   firstD: 1500,              // nothing before this distance
   spacingStart: 700,         // px between obstacle patterns (easy) - scaled up for higher speeds
   spacingEnd: 340,           // ...and at full difficulty
-  // Police roadblocks
-  firstRoadblockD: 5200,
-  roadblockIntervalStart: 9500,
-  roadblockIntervalEnd: 5200,
+  // Police roadblocks. Spaced well apart so a wall is a set piece, not a constant brake on the run.
+  firstRoadblockD: 9800,
+  roadblockIntervalStart: 18500,
+  roadblockIntervalEnd: 11500,
   roadblockWarnDistance: 2900, // show the warning when it's this far ahead
+  // Extra open road after a cone line or barrel cluster (on top of the normal pattern gap).
+  barricadeExtraGap: 1400,
   gapStart: 5.4,             // gap width in car-widths (easy)
   gapEnd: 3.0,               // ...tighter at full difficulty
   roadblockRampChance: 0.6,  // chance a roadblock has a ramp in front
@@ -350,14 +352,14 @@ export const LIGHT = {
 // KANGAROOS  (bound in from the shoulder and hop across the road)
 // ---------------------------------------------------------------------------
 export const ROO = {
-  firstD: 4200,           // no roos before this distance
-  intervalStart: 7000,    // px between kangaroo crossings, at the start...
-  intervalEnd: 4200,      // ...and at full difficulty
-  mobChance: 0.45,        // chance of a small mob (2-3 roos) instead of one
-  // After a kangaroo warning SIGN on the shoulder, roos are more likely:
+  firstD: 7800,           // no roos before this distance (an opening with room to run)
+  intervalStart: 16500,   // px between kangaroo crossings, at the start...
+  intervalEnd: 11000,     // ...and at full difficulty (still occasional, not a swarm)
+  mobChance: 0.2,         // mostly a single roo; sometimes a small mob (2-3)
+  // After a kangaroo warning SIGN on the shoulder, the next crossing comes a bit sooner:
   signDistance: 1500,     // how far before the crossing the sign is placed
-  boostedIntervals: 2,    // the next N crossings after a sign come closer together
-  boostedFactor: 0.45,    // ...by this factor
+  boostedIntervals: 1,    // the next N crossings after a sign come closer together
+  boostedFactor: 0.7,     // ...by this factor
 
   startOffset: 150,       // where a roo starts, past the asphalt edge (on the dirt)
   endOffset: 190,         // where it stops, past the far asphalt edge
@@ -365,15 +367,27 @@ export const ROO = {
   hopDuration: 0.36,      // seconds per hop
   hopDistance: 62,        // px covered sideways by one hop
   hopForward: 22,         // px forward per hop
-  hopHeight: 22,          // visual hop height (px)
+  hopHeight: 12,          // visual hop height (px), scaled with the smaller roo
   pauseMin: 0.15, pauseMax: 0.6,      // random rest between hops
   midRoadPauseChance: 0.28,           // chance to stop and look around mid-road
   midRoadPauseTime: 1.3,
-  lowHeight: 7,           // hit box is live while the roo is lower than this (px)
+  lowHeight: 4,           // hit box is live while the roo is lower than this (px)
 
-  hitW: 32, hitH: 56,
-  damage: 16,
-  speedLoss: 0.35,
+  // Texture is 64x124 (nose up). Drawn at drawScale, then turned sideways to cross the road,
+  // so on screen it is about 32px along the road and 62px nose-to-tail — smaller than the van (46x96).
+  drawScale: 0.5,
+  hitW: 44, hitH: 22,     // across the road x along the road; inside the scaled sprite, not the old oversized box
+  damage: 6,
+  speedLoss: 0.08,        // light bump: a few percent off the top, the run keeps flowing
+
+  // Hit reaction: the roo arcs up over the van (growing as it passes overhead),
+  // tumbles, and comes down behind you.
+  flingTime: 0.95,
+  flingOver: 40,          // px ahead of the van at the top of the arc
+  flingBehind: 300,       // px behind the van where the tumble ends
+  flingHeight: 120,       // visual lift at the top (px)
+  flingScale: 2.6,        // added scale at the top (drawScale * (1 + this))
+  flingSpin: 700,         // degrees of tumble over the arc
   scareRadius: 260,       // a roo that hasn't started will run AWAY if the car is this close
   scareChance: 0.5,
 };
@@ -503,8 +517,8 @@ export const PICKUP = {
   drawScale: 1.35,           // visual size multiplier
   maxCollectHeight: 60,      // airborne: can still grab if lower than this (visual px)
 
-  // relative weights per type
-  weights: { health: 0.08, turbo: 0.27, oil: 0.18, spikes: 0.16, smoke: 0.15, ammo: 0.16 },
+  // relative weights per type (no smoke screen — that weapon is gone)
+  weights: { health: 0.08, turbo: 0.27, oil: 0.23, spikes: 0.21, ammo: 0.21 },
 
   // where to place them (relative weights)
   spots: { driftLine: 0.35, afterRamp: 0.2, offroadRisk: 0.2, roadblockGap: 0.15, lane: 0.1 },
@@ -513,6 +527,14 @@ export const PICKUP = {
   turboAmount: 0.45,         // turbo meter filled
 
   inventoryMax: 9,           // max count per inventory item
+};
+
+// Gear ready at the start of every run and every restart. Pickups still add more
+// (oil/spikes cap at PICKUP.inventoryMax, ammo at COPS.ammoMax).
+export const STARTER = {
+  oil: 1,
+  spikes: 1,
+  ammo: 6,
 };
 
 // ---------------------------------------------------------------------------
@@ -563,16 +585,14 @@ export const COPS = {
   jumpFailChance: 0.35,      // normal ramps: botched landing -> crash
   riverJumpFailChance: 0.5,  // river bank ramps: fall short into the croc water
   wreckTime: 2.6,            // s a wreck stays on screen
-  // your gear
+  // your gear (oil slick and spike strip; turbo is the D key, not a drop)
   oilRadius: 62, oilLife: 14, oilSpinTime: 1.5,
   spikeWidth: 230, spikeLife: 14,
-  smokeTime: 2.4, smokeEvery: 55, smokeRadius: 120, smokeLife: 3.6,
-  smokeLostTime: 3.0, smokeSlow: 0.55, smokeCrashChance: 0.3,
   dropBehind: 70,            // px behind the van where drops land
   gunCooldown: 0.28,         // s
   gunRangeD: 210, gunRangeX: 420,
   gunHitChance: 0.85,
   ammoPerPickup: 6, ammoMax: 30,
   killGapBonus: 10,          // chase gap back when you take one out
-  score: { gun: 800, spikes: 400, oil: 350, smoke: 300, crash: 250, jump: 400, crocs: 600, roo: 250 },
+  score: { gun: 800, spikes: 400, oil: 350, crash: 250, jump: 400, crocs: 600, roo: 250 },
 };

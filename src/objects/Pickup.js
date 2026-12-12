@@ -4,7 +4,7 @@
 //
 //   health  repairs the van (rarer)
 //   turbo   fills the turbo meter
-//   oil / spikes / smoke / ammo   inventory items (deploy / shoot comes next phase)
+//   oil / spikes / ammo           inventory items (deploy / shoot)
 //
 // Collecting NEVER slows you down: pickups are not solid, they just vanish
 // with a little pop. Uses GROUPS.PICKUP.
@@ -17,7 +17,6 @@ export const PICKUP_TYPES = {
   turbo:  { tex: 'pk-turbo',  label: 'TURBO',   color: '#7fdcff' },
   oil:    { tex: 'pk-oil',    label: 'OIL',     color: '#c9b6ff' },
   spikes: { tex: 'pk-spikes', label: 'SPIKES',  color: '#e0e0e0' },
-  smoke:  { tex: 'pk-smoke',  label: 'SMOKE',   color: '#d8d8d8' },
   ammo:   { tex: 'pk-ammo',   label: 'AMMO',    color: '#ffd84a' },
 };
 

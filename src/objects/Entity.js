@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // Entity.js  -  Base class for everything that sits in the world and can be
 // hit: obstacles, ramps, rough patches... and LATER cop cars and the oil /
-// spikes / smoke you drop.
+// spikes you drop.
 //
 // An entity has a world position (x, d) - note world y = -d - a sprite, and a
 // hit box. It belongs to a GROUP; the EntityManager can ask "who in group X
@@ -11,7 +11,7 @@
 //   GROUPS.RAMP     jump ramps
 //   GROUPS.ZONE     areas that change handling (rough ground, later: oil)
 //   GROUPS.PURSUER  reserved (cop cars live in systems/CopManager.js, which also owns your drops)
-//   GROUPS.HAZARD   potholes. (Oil / spikes / smoke you drop are handled by CopManager and
+//   GROUPS.HAZARD   potholes. (Oil / spikes you drop are handled by CopManager and
 //                   never touch the van.)
 // ---------------------------------------------------------------------------
 export const GROUPS = {

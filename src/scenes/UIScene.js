@@ -56,7 +56,7 @@ export default class UIScene extends Phaser.Scene {
     this.paceLabel = T(DIAL.x, DIAL.y - 78, 15, '#ff8a80', 0.5, 0.5);
 
     this.hpLabel = T(24, 14, 14, '#ffffff', 0, 0).setText('DAMAGE');
-    this.turboLabel = T(24, 56, 14, '#9be7ff', 0, 0).setText('TURBO  [SHIFT]');
+    this.turboLabel = T(24, 56, 14, '#9be7ff', 0, 0).setText('TURBO  [D]');
 
     this.gapLabel = T(W / 2, 12, 15, '#ffffff', 0.5, 0).setText('PURSUIT GAP');
     this.gapNote = T(W / 2, 54, 15, '#ffffff', 0.5, 0);
@@ -77,20 +77,26 @@ export default class UIScene extends Phaser.Scene {
     this.behindText = T(W / 2, 96, 26, '#ff3030', 0.5, 0.5);
 
     this.hint = T(W / 2, H - 22, 15, '#ffffff', 0.5, 0.5, false)
-      .setText('W/UP gas   S/DOWN brake   A D / LEFT RIGHT steer   SPACE handbrake-DRIFT   SHIFT turbo   1 oil  2 spikes  3 smoke  4 gun   R restart');
+      .setText('ARROWS drive   SPACE drift   A oil   S spikes   D turbo (SHIFT)   F gun (hold)   R restart');
     this.tweens.add({ targets: this.hint, alpha: 0, delay: 9000, duration: 1500 });
 
     // zone banner ("ENTERING THE TOP END")
-    // inventory strip (bottom centre): OIL / SPIKES / SMOKE / AMMO counts. On touch screens the boxes are buttons.
+    // Bottom strip: OIL / SPIKES / TURBO / GUN. Counts for gear; turbo shows its meter. Boxes are touch buttons.
     this.invG = this.add.graphics().setDepth(5);
     this.invItems = [];
-    const invDefs = [['oil', 'OIL', '1', 'pk-oil'], ['spikes', 'SPIKES', '2', 'pk-spikes'], ['smoke', 'SMOKE', '3', 'pk-smoke'], ['ammo', 'GUN', '4', 'pk-ammo']];
-    invDefs.forEach(([key, label, hotkey, tex], i) => {
+    const invDefs = [
+      { key: 'oil', label: 'OIL', hotkey: 'A', tex: 'pk-oil', kind: 'count', action: 'useOil' },
+      { key: 'spikes', label: 'SPIKES', hotkey: 'S', tex: 'pk-spikes', kind: 'count', action: 'useSpikes' },
+      { key: 'turbo', label: 'TURBO', hotkey: 'D', tex: 'pk-turbo', kind: 'turbo', action: 'turbo' },
+      { key: 'ammo', label: 'GUN', hotkey: 'F', tex: 'pk-ammo', kind: 'count', action: 'shoot' },
+    ];
+    invDefs.forEach((def, i) => {
       const x = W / 2 - 150 + i * 100, y = H - 80;
-      const icon = this.add.image(x, y - 8, tex).setDepth(6).setScale(0.8);
-      const count = T(x + 26, y - 20, 22, '#ffffff', 0.5, 0.5).setDepth(7);
-      const lab = T(x, y + 26, 13, '#e8e0d0', 0.5, 0.5).setDepth(7).setText(`${label} [${hotkey}]`);
-      this.invItems.push({ key, icon, count, lab });
+      const icon = this.add.image(x, y - 8, def.tex).setDepth(6).setScale(0.8);
+      // Turbo shows 0-100, so that number sits further inside the box than a single digit.
+      const count = T(def.kind === 'turbo' ? x + 14 : x + 26, y - 20, def.kind === 'turbo' ? 16 : 22, '#ffffff', 0.5, 0.5).setDepth(7);
+      const lab = T(x, y + 26, 13, '#e8e0d0', 0.5, 0.5).setDepth(7).setText(`[${def.hotkey}] ${def.label}`);
+      this.invItems.push({ ...def, icon, count, lab });
     });
 
     // drag-launch christmas tree
@@ -202,15 +208,19 @@ export default class UIScene extends Phaser.Scene {
     let left = false, right = false, hb = false, tb = false, any = false;
     const pointers = this.input.manager.pointers.slice(1); // 0 = mouse
     const inBtn = (p, b) => (p.x - b.x) ** 2 + (p.y - b.y) ** 2 <= (b.r + 14) ** 2;
-    const gear = { useOil: false, useSpikes: false, useSmoke: false, shoot: false };
-    const gearKeys = ['useOil', 'useSpikes', 'useSmoke', 'shoot'];
+    const gear = { useOil: false, useSpikes: false, shoot: false };
     for (const p of pointers) {
       if (!p.isDown) continue;
       any = true;
       touchState.used = true;
-      // inventory boxes double as touch buttons (oil, spikes, smoke, gun)
+      // inventory boxes are touch buttons (oil, spikes, turbo hold, gun)
       const gi = (this.invItems || []).findIndex((it) => Math.abs(p.x - it.icon.x) < 48 && p.y > it.icon.y - 40 && p.y < it.icon.y + 50);
-      if (gi >= 0) { gear[gearKeys[gi]] = true; continue; }
+      if (gi >= 0) {
+        const it = this.invItems[gi];
+        if (it.kind === 'turbo') tb = true;
+        else gear[it.action] = true;
+        continue;
+      }
       if (inBtn(p, BTN_DRIFT)) hb = true;
       else if (inBtn(p, BTN_TURBO)) tb = true;
       else if (p.x < W / 2) left = true;
@@ -484,12 +494,29 @@ UIScene.prototype.drawInventory = function (s) {
   g.clear();
   const inv = s.inventory || {};
   for (const it of this.invItems) {
-    const n = inv[it.key] ?? 0;
     const x = it.icon.x, y = it.icon.y;
+    if (it.kind === 'turbo') {
+      const frac = clamp(s.turbo || 0, 0, 1);
+      const ready = frac >= TURBO.minToStart;
+      const active = !!s.turboActive;
+      const hot = active || ready;
+      g.fillStyle(0x0d0a12, 0.55); g.fillRoundedRect(x - 44, y - 32, 88, 74, 10);
+      g.lineStyle(2, active ? 0xffffff : ready ? 0x4fc3ff : 0x6a6070, hot ? 0.95 : 0.5);
+      g.strokeRoundedRect(x - 44, y - 32, 88, 74, 10);
+      // meter along the top of the slot: full and bright when turbo can fire
+      const bx = x - 34, by = y - 28, bw = 68, bh = 5;
+      g.fillStyle(0x1a2430, 1).fillRoundedRect(bx, by, bw, bh, 2);
+      if (frac > 0.01) g.fillStyle(active ? 0xffffff : ready ? 0x4fc3ff : 0x2b6f8c, 1).fillRoundedRect(bx, by, Math.max(2, bw * frac), bh, 2);
+      it.icon.setAlpha(hot ? 1 : 0.45);
+      it.count.setText(String(Math.round(frac * 100))).setColor(active ? '#ffffff' : ready ? '#9be7ff' : '#9aa0a8').setAlpha(1);
+      it.lab.setAlpha(hot ? 1 : 0.55);
+      continue;
+    }
+    const n = inv[it.key] ?? 0;
     g.fillStyle(0x0d0a12, 0.55); g.fillRoundedRect(x - 44, y - 32, 88, 74, 10);
     g.lineStyle(2, n > 0 ? 0xffd84a : 0x6a6070, n > 0 ? 0.9 : 0.5); g.strokeRoundedRect(x - 44, y - 32, 88, 74, 10);
     it.icon.setAlpha(n > 0 ? 1 : 0.45);
-    it.count.setText(String(n)).setAlpha(n > 0 ? 1 : 0.5);
+    it.count.setText(String(n)).setColor('#ffffff').setAlpha(n > 0 ? 1 : 0.5);
     it.lab.setAlpha(n > 0 ? 1 : 0.55);
   }
 };
