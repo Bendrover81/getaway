@@ -1,0 +1,20 @@
+{
+  "name": "getaway",
+  "version": "1.0.0",
+  "description": "GETAWAY - widescreen top-down endless getaway driver (Phaser 3 + Vite)",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "phaser": "^3.90.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.2"
+  }
+}

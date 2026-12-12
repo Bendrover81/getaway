@@ -1,0 +1,221 @@
+// ---------------------------------------------------------------------------
+// Road.js  -  Draws the curving outback road (every frame) with one Graphics.
+//
+// The whole screen is dirt (red pindan in the Red Centre, darker and greener
+// in the Top End). The bitumen is a band of lilac-grey asphalt in the middle
+// with faded yellow edge lines, off-white lane dashes and a double off-white
+// centre line. There is NO wall or fence.
+//
+// The road is cut into thin horizontal STRIPS (ROAD.stripLen px tall). Each
+// strip is drawn as a few trapezoids (quads). Because each strip uses the road
+// centre at its own distance, the edges follow the curve smoothly. Strips are
+// anchored to the world (strip number i always covers the same distance), so
+// the pattern scrolls with the road.
+//
+// In the Top End, RIVERS cross the dirt on both sides; the bitumen crosses
+// them on a bridge. `this.rivers` is a list of river centre distances.
+// ---------------------------------------------------------------------------
+import { ROAD, ROAD_HALF, OFFROAD_HALF, COLORS, FX, RIVER, TOPEND_COLORS } from '../config.js';
+import { centerX } from './RoadPath.js';
+import { hash } from '../utils/math.js';
+import { topEndMix, mixColor } from './Zones.js';
+
+export default class Road {
+  constructor(scene) {
+    this.g = scene.add.graphics().setDepth(0);
+    this.centers = [];
+    this.rivers = []; // distances of river centres (set by the Spawner)
+  }
+
+  /** Distance to the nearest river edge (negative = inside the water). */
+  riverOffset(d) {
+    let best = Infinity;
+    for (const r of this.rivers) {
+      const dist = Math.abs(d - r) - RIVER.waterWidth / 2;
+      if (dist < best) best = dist;
+    }
+    return best;
+  }
+
+  inWater(d) {
+    return this.riverOffset(d) < 0;
+  }
+
+  /**
+   * @param {{cx:number, cy:number, halfW:number, halfH:number}} view  visible world rectangle
+   * @param {number} speed01  0..1, how fast we're going (stretches dashes)
+   */
+  draw(view, speed01) {
+    const g = this.g;
+    const S = ROAD.stripLen;
+    g.clear();
+
+    const left = view.cx - view.halfW - 40;
+    const width = view.halfW * 2 + 80;
+
+    // Dirt behind everything (the whole outback is drivable).
+    const mixMid = topEndMix(-(view.cy));
+    g.fillStyle(mixColor(COLORS.ground, TOPEND_COLORS.ground, mixMid), 1);
+    g.fillRect(left, view.cy - view.halfH - 40, width, view.halfH * 2 + 80);
+
+    // Which strips are visible? world y = -distance, so top of screen = bigger d.
+    const dTop = -(view.cy - view.halfH) + S * 2;
+    const dBot = -(view.cy + view.halfH) - S * 2;
+    const i0 = Math.floor(dBot / S);
+    const i1 = Math.ceil(dTop / S);
+
+    const c = this.centers;
+    c.length = 0;
+    for (let i = i0; i <= i1 + 1; i++) c.push(centerX(i * S));
+
+    // Dashes get longer with speed (a cheap motion-blur effect).
+    // shorter, denser dashes so the motion reads strongly; they stretch a little with speed
+    const dashCell = FX.dashCell;
+    const dashOn = FX.dashOn + (speed01 > 0.75 ? 1 : 0);
+    const laneW = ROAD.laneWidth;
+
+    for (let i = i0; i <= i1; i++) {
+      const dB = i * S;
+      const dMid = dB + S / 2;
+      const cB = c[i - i0];
+      const cT = c[i - i0 + 1];
+      const yT = -(dB + S);
+      const yB = -dB + 1;
+      const mix = topEndMix(dMid);
+
+      const band = (a, b, color, alpha = 1) => {
+        g.fillStyle(color, alpha);
+        g.fillTriangle(cT + a, yT, cT + b, yT, cB + b, yB);
+        g.fillTriangle(cT + a, yT, cB + b, yB, cB + a, yB);
+      };
+
+      // Dirt tone variation (big blocks) so the dirt isn't one flat colour.
+      if ((i >> 3) & 1) {
+        g.fillStyle(mixColor(COLORS.groundAlt, TOPEND_COLORS.groundAlt, mix), 0.55);
+        g.fillRect(left, yT, width, S + 1);
+      }
+
+      // Top End: green grass patches scattered on the dirt (deterministic).
+      if (mix > 0.05) {
+        for (let k = 0; k < 2; k++) {
+          const r = hash(i * 2.9 + k * 5.1);
+          if (r > 0.55) continue;
+          const side = hash(i * 1.3 + k * 9.7) < 0.5 ? -1 : 1;
+          const off = ROAD_HALF + 30 + hash(i * 6.1 + k) * 1000;
+          const sx = cB + side * off;
+          if (Math.abs(sx - view.cx) > view.halfW + 60) continue;
+          g.fillStyle(TOPEND_COLORS.grassPatch, 0.55 * mix);
+          g.fillEllipse(sx, (yT + yB) / 2, 90 + r * 160, 60 + r * 80);
+        }
+      }
+
+      // Near shoulder: slightly richer red.
+      const shoulder = ((i >> 2) & 1) ? COLORS.dirtA : COLORS.dirtB;
+      const shoulderT = ((i >> 2) & 1) ? TOPEND_COLORS.dirtA : TOPEND_COLORS.dirtB;
+      const shoulderCol = mixColor(shoulder, shoulderT, mix);
+      band(-OFFROAD_HALF, -ROAD_HALF, shoulderCol, 0.5);
+      band(ROAD_HALF, OFFROAD_HALF, shoulderCol, 0.5);
+
+      // Deterministic dirt speckle (pebbles/clumps).
+      for (let k = 0; k < 3; k++) {
+        const r = hash(i * 7.3 + k * 1.7);
+        const side = hash(i * 3.1 + k) < 0.5 ? -1 : 1;
+        const off = ROAD_HALF + 14 + r * 1100;
+        const sx = cB + side * off;
+        if (Math.abs(sx - view.cx) > view.halfW + 20) continue;
+        g.fillStyle(k === 1 ? 0x9a4a26 : 0xdd7a45, 0.5 * (1 - 0.4 * mix));
+        g.fillRect(sx, yB - 4 - r * 8, 3 + r * 5, 2 + r * 3);
+      }
+
+      // ---- RIVER: muddy water across the dirt on both sides of the road ----
+      const waterHere = this.inWater(dMid);
+      if (waterHere) {
+        const waterCol = mixColor(TOPEND_COLORS.river, TOPEND_COLORS.riverDeep, ((i >> 1) & 1) ? 0.5 : 0);
+        g.fillStyle(waterCol, 1);
+        g.fillRect(left, yT, cT - ROAD_HALF - left, S + 1);                    // left of road
+        g.fillRect(cT + ROAD_HALF, yT, left + width - (cT + ROAD_HALF), S + 1); // right of road
+        // muddy streaks
+        for (let k = 0; k < 3; k++) {
+          const r = hash(i * 4.7 + k * 3.3);
+          const side = k % 2 ? -1 : 1;
+          const off = ROAD_HALF + 40 + r * 900;
+          const sx = cB + side * off;
+          if (Math.abs(sx - view.cx) > view.halfW + 20) continue;
+          g.fillStyle(0x8a7a48, 0.28);
+          g.fillEllipse(sx, (yT + yB) / 2, 60 + r * 80, 8);
+        }
+      } else {
+        // muddy banks just before/after the water
+        const ro = this.riverOffset(dMid);
+        if (ro < 26) {
+          g.fillStyle(TOPEND_COLORS.riverBank, 0.55);
+          g.fillRect(left, yT, cT - ROAD_HALF - left, S + 1);
+          g.fillRect(cT + ROAD_HALF, yT, left + width - (cT + ROAD_HALF), S + 1);
+        }
+      }
+
+      // ---- BITUMEN (lilac-grey) ----
+      band(-ROAD_HALF, ROAD_HALF, mixColor(((i >> 2) & 1) ? COLORS.asphaltA : COLORS.asphaltB, ((i >> 2) & 1) ? TOPEND_COLORS.asphaltA : TOPEND_COLORS.asphaltB, mix));
+
+      // Tyre-wear bands: two darker tracks per lane.
+      for (let k = 0; k < ROAD.laneCount; k++) {
+        const lc = -ROAD_HALF + (k + 0.5) * laneW;
+        band(lc - 20, lc - 11, COLORS.tireWear, 0.22);
+        band(lc + 11, lc + 20, COLORS.tireWear, 0.22);
+      }
+
+      // Aggregate speckle on the bitumen (deterministic).
+      for (let k = 0; k < 4; k++) {
+        const r1 = hash(i * 11.1 + k * 2.3), r2 = hash(i * 5.7 + k * 3.9);
+        const off = (r1 - 0.5) * (ROAD_HALF * 2 - 24);
+        g.fillStyle(r2 < 0.5 ? COLORS.speckleDark : COLORS.speckleLight, 0.35);
+        g.fillRect(cB + off, yB - 3 - r2 * 9, 2 + r2 * 2, 2 + r1 * 2);
+      }
+
+      // Faded yellow edge lines.
+      band(-ROAD_HALF + 5, -ROAD_HALF + 10, COLORS.edgeLine);
+      band(ROAD_HALF - 10, ROAD_HALF - 5, COLORS.edgeLine);
+
+      // Lane dividers: dashed off-white, double off-white in the middle.
+      const dashPhase = ((i % dashCell) + dashCell) % dashCell;
+      const dashVisible = dashPhase < dashOn;
+      for (let k = 1; k < ROAD.laneCount; k++) {
+        const x = -ROAD_HALF + k * laneW;
+        if (k === ROAD.laneCount / 2) {
+          band(x - 5, x - 2, COLORS.centerLine);
+          band(x + 2, x + 5, COLORS.centerLine);
+        } else if (dashVisible) {
+          band(x - 2.5, x + 2.5, COLORS.laneDash);
+        }
+      }
+
+      // ---- GUIDE POSTS / REFLECTOR MARKERS every ~50 px along both road edges ----
+      // (visual only: they whip past and sell the speed)
+      const gp = FX.guidePostSpacing;
+      const gpIdx = Math.floor(dMid / gp);
+      if (Math.abs(dMid - (gpIdx * gp + gp / 2)) < S / 2 && !this.onBridge(dMid) && !this.inWater(dMid)) {
+        for (const side of [-1, 1]) {
+          const px = cB + side * (ROAD_HALF + FX.guidePostOffset);
+          g.fillStyle(0x000000, 0.25); g.fillRect(px - 2, yB - 20 + 3, 7, 22);
+          g.fillStyle(0xf4f1ea, 1); g.fillRect(px - 3, yB - 22, 6, 22);          // white post
+          g.fillStyle(side < 0 ? 0xff3b30 : 0xffffff, 1); g.fillRect(px - 3, yB - 19, 6, 5); // reflector
+        }
+      }
+
+      // ---- BRIDGE: the bitumen crosses the river; concrete deck + railings ----
+      if (this.onBridge(dMid)) {
+        // deck is slightly lighter concrete at the edges
+        band(-ROAD_HALF, -ROAD_HALF + 12, 0x9a9188, 0.9);
+        band(ROAD_HALF - 12, ROAD_HALF, 0x9a9188, 0.9);
+      }
+    }
+  }
+
+  /** Is distance d on the bridge deck (water plus a little each side)? */
+  onBridge(d) {
+    for (const r of this.rivers) {
+      if (Math.abs(d - r) < RIVER.waterWidth / 2 + RIVER.bridgeExtend) return true;
+    }
+    return false;
+  }
+}

@@ -1,0 +1,59 @@
+// ---------------------------------------------------------------------------
+// Pickup.js  -  Floating, spinning pickups you collect by driving through them
+// (also while airborne, as long as you're not too high).
+//
+//   health  repairs the van (rarer)
+//   turbo   fills the turbo meter
+//   oil / spikes / smoke / ammo   inventory items (deploy / shoot comes next phase)
+//
+// Collecting NEVER slows you down: pickups are not solid, they just vanish
+// with a little pop. Uses GROUPS.PICKUP.
+// ---------------------------------------------------------------------------
+import Entity, { GROUPS } from './Entity.js';
+import { PICKUP } from '../config.js';
+
+export const PICKUP_TYPES = {
+  health: { tex: 'pk-health', label: 'HEALTH',  color: '#7cf29a' },
+  turbo:  { tex: 'pk-turbo',  label: 'TURBO',   color: '#7fdcff' },
+  oil:    { tex: 'pk-oil',    label: 'OIL',     color: '#c9b6ff' },
+  spikes: { tex: 'pk-spikes', label: 'SPIKES',  color: '#e0e0e0' },
+  smoke:  { tex: 'pk-smoke',  label: 'SMOKE',   color: '#d8d8d8' },
+  ammo:   { tex: 'pk-ammo',   label: 'AMMO',    color: '#ffd84a' },
+};
+
+export default class Pickup extends Entity {
+  constructor(scene, o) {
+    super(scene, {
+      group: GROUPS.PICKUP, x: o.x, d: o.d, tex: PICKUP_TYPES[o.type].tex,
+      hitW: PICKUP.radius * 2, hitH: PICKUP.radius * 2, depth: 7,
+    });
+    this.type = o.type;
+    this.solid = false;
+    this.t = Math.random() * 6;
+    this.shadow = scene.add.image(o.x, -o.d, 'puff').setTint(0x000000).setAlpha(0.25).setDepth(1).setScale(0.7, 0.35);
+  }
+
+  update(dt) {
+    // bob + "spin" (fake 3D spin by squashing horizontally)
+    this.t += dt;
+    const bob = Math.sin(this.t * 3) * 5;
+    const spin = Math.abs(Math.cos(this.t * 2.4));
+    this.sprite.setPosition(this.x, this.y - 10 - bob).setScale((0.35 + 0.65 * spin) * PICKUP.drawScale, PICKUP.drawScale);
+    this.shadow.setPosition(this.x, this.y + 8);
+  }
+
+  onPlayerHit(player, game) {
+    if (!this.alive || player.dead) return;
+    if (player.airborne && player.air.height > PICKUP.maxCollectHeight) return; // too high to grab
+    this.alive = false;
+    game.onPickup(this);
+    this.sprite.destroy();
+    this.shadow.destroy();
+  }
+
+  destroy() {
+    this.alive = false;
+    this.sprite.destroy();
+    if (this.shadow) this.shadow.destroy();
+  }
+}

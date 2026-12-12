@@ -1,0 +1,524 @@
+// ---------------------------------------------------------------------------
+// UIScene.js  -  Everything drawn ON TOP of the game, in screen space:
+//   * speed lines, turbo streaks, damage flash, red "they're catching you" glow
+//   * speedometer dial, health / turbo / pursuit-gap bars, score
+//   * popups (DRIFT x3 +420, AIR 1.2s +500 ...) and the roadblock warning
+//   * touch buttons (DRIFT, TURBO) and the game-over screen
+// It runs in parallel with GameScene and asks it for `hudState()` each frame.
+// ---------------------------------------------------------------------------
+import Phaser from 'phaser';
+import { GAME_WIDTH as W, GAME_HEIGHT as H, FX, HUD, CAR, TURBO, PURSUIT, RIVER } from '../config.js';
+import { bus } from '../systems/bus.js';
+import { createPlate } from '../art/plate.js';
+import { touchState } from '../input/touchState.js';
+import { clamp, lerp, rand } from '../utils/math.js';
+
+const FONT = 'Arial, Helvetica, sans-serif';
+
+// Touch buttons (screen coords)
+const BTN_DRIFT = { x: W - 380, y: H - 100, r: 66 };
+const BTN_TURBO = { x: 120, y: H - 110, r: 72 };
+
+// Speedometer dial
+const DIAL = { x: W - 150, y: H - 130, r: 100 };
+
+export default class UIScene extends Phaser.Scene {
+  constructor() {
+    super('UI');
+  }
+
+  create() {
+    this.game_ = this.scene.get('Game');
+    this.lines = [];
+    for (let i = 0; i < 70; i++) this.lines.push(this.newLine(true));
+    this.edgeLines = [];
+    for (let i = 0; i < FX.edgeStreakCount; i++) {
+      this.edgeLines.push({ x: Math.random() < 0.5 ? rand(0, W * 0.16) : rand(W * 0.84, W), y: rand(-400, H), len: rand(160, 420), v: rand(1.8, 3.2), w: rand(3, 7) });
+    }
+    this.turboBurst = 0;
+    bus.on('turboStart', () => { this.turboBurst = 1; });
+
+    // ---- graphics layers
+    this.fxG = this.add.graphics().setDepth(0);      // speed lines / glows
+    this.barG = this.add.graphics().setDepth(5);     // bars and dial
+    this.btnG = this.add.graphics().setDepth(6);     // touch buttons
+    this.flash = this.add.rectangle(W / 2, H / 2, W, H, 0xff2020, 0).setDepth(2);
+
+    // ---- text
+    const T = (x, y, size, color, ox = 0, oy = 0, bold = true) =>
+      this.add.text(x, y, '', {
+        fontFamily: FONT, fontSize: size + 'px', fontStyle: bold ? 'bold' : 'normal', color,
+        stroke: '#000000', strokeThickness: Math.max(3, Math.round(size / 7)),
+      }).setOrigin(ox, oy).setDepth(10);
+
+    this.speedText = T(DIAL.x, DIAL.y + 4, 56, '#ffffff', 0.5, 0.5);
+    this.unitText = T(DIAL.x, DIAL.y + 42, 16, '#9fd3e8', 0.5, 0.5);
+    this.paceLabel = T(DIAL.x, DIAL.y - 78, 15, '#ff8a80', 0.5, 0.5);
+
+    this.hpLabel = T(24, 14, 14, '#ffffff', 0, 0).setText('DAMAGE');
+    this.turboLabel = T(24, 56, 14, '#9be7ff', 0, 0).setText('TURBO  [SHIFT]');
+
+    this.gapLabel = T(W / 2, 12, 15, '#ffffff', 0.5, 0).setText('PURSUIT GAP');
+    this.gapNote = T(W / 2, 54, 15, '#ffffff', 0.5, 0);
+
+    this.scoreText = T(W - 24, 12, 34, '#ffffff', 1, 0);
+    this.distText = T(W - 24, 54, 20, '#d0e8ff', 1, 0);
+    this.bestText = T(W - 24, 80, 16, '#ffd84a', 1, 0);
+    this.killText = T(W - 24, 102, 16, '#7fb6ff', 1, 0);
+    // BOXED IN meter (fills while cops sit on both sides of you)
+    this.boxG = this.add.graphics().setDepth(8);
+    this.boxText = T(W / 2, 96, 28, '#ff5a5a', 0.5, 0.5).setDepth(9).setVisible(false);
+
+    this.driftText = T(W / 2, 128, 46, '#ffb02e', 0.5, 0.5);
+    this.driftSub = T(W / 2, 168, 24, '#ffe3a8', 0.5, 0.5);
+    this.warnText = T(W / 2, 214, 30, '#ff4040', 0.5, 0.5);
+    this.warnArrow = this.add.image(W / 2, 270, 'warn').setDepth(10).setVisible(false);
+    this.gapMark = T(W / 2, 306, 18, '#ffd21a', 0.5, 0.5);
+    this.behindText = T(W / 2, 96, 26, '#ff3030', 0.5, 0.5);
+
+    this.hint = T(W / 2, H - 22, 15, '#ffffff', 0.5, 0.5, false)
+      .setText('W/UP gas   S/DOWN brake   A D / LEFT RIGHT steer   SPACE handbrake-DRIFT   SHIFT turbo   1 oil  2 spikes  3 smoke  4 gun   R restart');
+    this.tweens.add({ targets: this.hint, alpha: 0, delay: 9000, duration: 1500 });
+
+    // zone banner ("ENTERING THE TOP END")
+    // inventory strip (bottom centre): OIL / SPIKES / SMOKE / AMMO counts. On touch screens the boxes are buttons.
+    this.invG = this.add.graphics().setDepth(5);
+    this.invItems = [];
+    const invDefs = [['oil', 'OIL', '1', 'pk-oil'], ['spikes', 'SPIKES', '2', 'pk-spikes'], ['smoke', 'SMOKE', '3', 'pk-smoke'], ['ammo', 'GUN', '4', 'pk-ammo']];
+    invDefs.forEach(([key, label, hotkey, tex], i) => {
+      const x = W / 2 - 150 + i * 100, y = H - 80;
+      const icon = this.add.image(x, y - 8, tex).setDepth(6).setScale(0.8);
+      const count = T(x + 26, y - 20, 22, '#ffffff', 0.5, 0.5).setDepth(7);
+      const lab = T(x, y + 26, 13, '#e8e0d0', 0.5, 0.5).setDepth(7).setText(`${label} [${hotkey}]`);
+      this.invItems.push({ key, icon, count, lab });
+    });
+
+    // drag-launch christmas tree
+    this.treeG = this.add.graphics().setDepth(25);
+    this.treeText = T(W / 2, 128, 64, '#ffffff', 0.5, 0.5).setDepth(26).setVisible(false);
+    this.treeStage = null;
+    bus.on('launch', (o) => this.onLaunch(o));
+
+    this.banner = T(W / 2, 520, 64, '#ffe08a', 0.5, 0.5).setDepth(30).setVisible(false);
+    this.bannerSub = T(W / 2, 570, 22, '#ffffff', 0.5, 0.5, false).setDepth(30).setVisible(false);
+
+    // croc river warning
+    this.crocText = T(W / 2, 214, 30, '#ffffff', 0.5, 0.5);
+    this.crocSub = T(W / 2, 250, 20, '#ffffff', 0.5, 0.5);
+
+    // ---- game-over overlay
+    this.overlay = this.add.container(0, 0).setDepth(50).setVisible(false);
+    const dim = this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.62);
+    this.goTitle = T(W / 2, H / 2 - 150, 84, '#ff4b3e', 0.5, 0.5);
+    this.goSub = T(W / 2, H / 2 - 84, 22, '#ffd0cc', 0.5, 0.5, false);
+    this.goStats = T(W / 2, H / 2 + 10, 30, '#ffffff', 0.5, 0.5);
+    this.goBest = T(W / 2, H / 2 + 98, 28, '#ffd84a', 0.5, 0.5);
+    this.goRestart = T(W / 2, H / 2 + 160, 26, '#ffffff', 0.5, 0.5);
+    this.goPlate = createPlate(this, W / 2, H / 2 + 238, 0.9);
+    this.overlay.add([dim, this.goTitle, this.goSub, this.goStats, this.goBest, this.goRestart, this.goPlate]);
+    this.overShownAt = 0;
+
+    // ---- popups
+    this.popups = [];
+    this.popupSlot = 0;
+
+    // ---- events from the game
+    this.onPopup = (o) => this.addPopup(o);
+    this.onHit = ({ damage }) => { this.flash.setFillStyle(0xff2020, 1).setAlpha(clamp(0.18 + damage * 0.012, 0.2, 0.55)); };
+    this.onOver = () => { this.pendingOver = this.time.now + 900; };
+    this.onReset = () => this.resetUi();
+    this.onBanner = (o) => this.showBanner(o.text);
+    bus.on('popup', this.onPopup);
+    bus.on('hit', this.onHit);
+    bus.on('gameover', this.onOver);
+    bus.on('reset', this.onReset);
+    bus.on('banner', this.onBanner);
+    this.events.once('shutdown', () => {
+      bus.off('popup', this.onPopup); bus.off('hit', this.onHit);
+      bus.off('gameover', this.onOver); bus.off('reset', this.onReset);
+    });
+
+    // tap/click anywhere to restart once the game-over screen is up
+    this.input.on('pointerdown', () => {
+      if (this.overlay.visible && this.time.now - this.overShownAt > 600) this.restart();
+    });
+
+    this.showTouch = !!(this.sys.game.device.input.touch) || /[?&]touch/.test(location.search);
+    this.pendingOver = 0;
+  }
+
+  restart() {
+    this.scene.get('Game').scene.restart();
+  }
+
+  resetUi() {
+    if (!this.overlay) return;
+    this.overlay.setVisible(false);
+    if (this.banner) { this.tweens.killTweensOf(this.banner); this.banner.setVisible(false); }
+    this.pendingOver = 0;
+    this.treeStage = null; if (this.treeText) this.treeText.setVisible(false);
+    for (const p of this.popups) p.t.destroy();
+    this.popups = [];
+  }
+
+  newLine(randomY) {
+    const edge = Math.random() < 0.8;
+    const x = edge
+      ? (Math.random() < 0.5 ? rand(0, W * 0.3) : rand(W * 0.7, W))
+      : rand(0, W);
+    return { x, y: randomY ? rand(-200, H) : rand(-300, -20), len: rand(60, 220), v: rand(1.6, 3.4), a: rand(0.12, 0.4) };
+  }
+
+  // -------------------------------------------------------------------------
+  update(time, delta) {
+    const dt = Math.min(delta, 50) / 1000;
+    this.readTouch();
+
+    const g = this.game_;
+    if (!g || !g.ready || !g.player) return;
+    const s = g.hudState();
+    this.vanScreenY = s.vanScreenY;
+
+    this.drawFx(dt, s);
+    // the tree only exists during the countdown (+ a moment for GO)
+    if (!s.launchActive && this.treeStage !== null && this.treeStage !== 'go') { this.treeStage = null; this.treeText.setVisible(false); }
+    this.drawTree();
+    this.drawBars(s);
+    this.drawInventory(s);
+    this.updateTexts(s, dt);
+    this.drawTouchButtons();
+    this.updatePopups(dt);
+
+    // game over overlay
+    if (this.pendingOver && time > this.pendingOver && !this.overlay.visible) {
+      this.showGameOver(s);
+      this.pendingOver = 0;
+    }
+    if (this.flash.alpha > 0) this.flash.setAlpha(Math.max(0, this.flash.alpha - dt * 1.4));
+  }
+
+  // ---- touch ---------------------------------------------------------------
+  readTouch() {
+    let left = false, right = false, hb = false, tb = false, any = false;
+    const pointers = this.input.manager.pointers.slice(1); // 0 = mouse
+    const inBtn = (p, b) => (p.x - b.x) ** 2 + (p.y - b.y) ** 2 <= (b.r + 14) ** 2;
+    const gear = { useOil: false, useSpikes: false, useSmoke: false, shoot: false };
+    const gearKeys = ['useOil', 'useSpikes', 'useSmoke', 'shoot'];
+    for (const p of pointers) {
+      if (!p.isDown) continue;
+      any = true;
+      touchState.used = true;
+      // inventory boxes double as touch buttons (oil, spikes, smoke, gun)
+      const gi = (this.invItems || []).findIndex((it) => Math.abs(p.x - it.icon.x) < 48 && p.y > it.icon.y - 40 && p.y < it.icon.y + 50);
+      if (gi >= 0) { gear[gearKeys[gi]] = true; continue; }
+      if (inBtn(p, BTN_DRIFT)) hb = true;
+      else if (inBtn(p, BTN_TURBO)) tb = true;
+      else if (p.x < W / 2) left = true;
+      else right = true;
+    }
+    touchState.left = left; touchState.right = right;
+    touchState.handbrake = hb; touchState.turbo = tb; touchState.any = any;
+    Object.assign(touchState, gear);
+  }
+
+  drawTouchButtons() {
+    const g = this.btnG;
+    g.clear();
+    if (!(this.showTouch || touchState.used)) return;
+    const draw = (b, color, label, down) => {
+      g.fillStyle(color, down ? 0.55 : 0.25).fillCircle(b.x, b.y, b.r);
+      g.lineStyle(4, color, 0.9).strokeCircle(b.x, b.y, b.r);
+      if (!b.text) b.text = this.add.text(b.x, b.y, label, { fontFamily: FONT, fontSize: '24px', fontStyle: 'bold', color: '#fff', stroke: '#000', strokeThickness: 4 }).setOrigin(0.5).setDepth(7);
+      b.text.setVisible(true);
+    };
+    draw(BTN_DRIFT, 0xffb02e, 'DRIFT', touchState.handbrake);
+    draw(BTN_TURBO, 0x4fc3ff, 'TURBO', touchState.turbo);
+  }
+
+  // ---- speed lines, turbo streaks, danger glow ------------------------------
+  drawFx(dt, s) {
+    const g = this.fxG;
+    g.clear();
+
+    // intensity of speed lines rises with speed; turbo maxes it out
+    const sp = clamp(s.speed01, 0, 1.5);
+    let k = clamp((sp - FX.speedLineStart) / (1 - FX.speedLineStart), 0, 1);
+    if (s.turboActive) k = 1.3;
+    if (s.boosting) k = Math.max(k, 0.8);
+    const count = Math.round(FX.speedLineCount * Math.min(1, k) * 1.4);
+    for (let i = 0; i < count && i < this.lines.length; i++) {
+      const l = this.lines[i];
+      l.y += l.v * (700 + sp * 2800) * dt;
+      if (l.y > H + 40) Object.assign(l, this.newLine(false));
+      const len = l.len * (0.5 + k * 1.6);
+      g.lineStyle(2 + k * 2, 0xffffff, Math.min(FX.speedLineAlpha, l.a * 1.6 * clamp(k * 1.3, 0.15, 1)));
+      g.lineBetween(l.x, l.y, l.x, l.y - len);
+    }
+
+    // edge motion streaks: thicker, longer streaks hugging the left/right edges
+    const ek = clamp((sp - 0.5) / 0.5, 0, 1) + (s.turboActive ? 0.5 : 0) + this.turboBurst * 0.6;
+    if (ek > 0) {
+      for (let i = 0; i < FX.edgeStreakCount; i++) {
+        const e = this.edgeLines[i];
+        e.y += e.v * (900 + sp * 3200) * (1 + this.turboBurst) * dt;
+        if (e.y > H + 200) { e.y = rand(-600, -50); e.x = Math.random() < 0.5 ? rand(0, W * 0.16) : rand(W * 0.84, W); }
+        const len = e.len * (0.6 + ek);
+        g.lineStyle(e.w, 0xfff4e0, Math.min(0.6, 0.35 * ek));
+        g.lineBetween(e.x, e.y, e.x, e.y - len);
+      }
+    }
+
+    // vignette: darkened edges that deepen with speed (radial feel)
+    const vk = clamp((sp - 0.4) / 0.6, 0, 1) * FX.vignetteMax + this.turboBurst * 0.15;
+    if (vk > 0.01) {
+      for (let i = 0; i < 10; i++) {
+        const t = (10 - i) / 10;
+        g.fillStyle(0x1a0a04, vk * 0.12 * t);
+        const m = i * 14;
+        g.fillRect(0, 0, m + 14, H).fillRect(W - m - 14, 0, m + 14, H);
+        g.fillRect(0, 0, W, m + 14).fillRect(0, H - m - 14, W, m + 14);
+      }
+    }
+
+    // turbo burst: quick white/blue flash + radial streak burst that decays fast
+    if (this.turboBurst > 0) {
+      this.turboBurst = Math.max(0, this.turboBurst - dt * 2.6);
+      g.fillStyle(0xdff6ff, 0.22 * this.turboBurst);
+      g.fillRect(0, 0, W, H);
+      for (let i = 0; i < 60; i++) {
+        const a = (i / 60) * Math.PI * 2 + 0.05;
+        const r0 = 140 + (1 - this.turboBurst) * 500, r1 = r0 + 200 + 500 * this.turboBurst;
+        g.lineStyle(rand(2, 5), i % 2 ? 0xffffff : 0x8fe3ff, 0.55 * this.turboBurst);
+        g.lineBetween(W / 2 + Math.cos(a) * r0 * 1.6, H * 0.62 + Math.sin(a) * r0, W / 2 + Math.cos(a) * r1 * 1.6, H * 0.62 + Math.sin(a) * r1);
+      }
+    }
+
+    // turbo: radial streaks from the screen centre + coloured edges
+    if (s.turboActive) {
+      for (let i = 0; i < 34; i++) {
+        const a = rand(0, Math.PI * 2);
+        const r0 = rand(220, 420), r1 = r0 + rand(120, 360);
+        g.lineStyle(rand(1.5, 4), i % 3 ? 0x7fdcff : 0xffd27a, rand(0.15, 0.5));
+        g.lineBetween(W / 2 + Math.cos(a) * r0 * 1.5, H / 2 + Math.sin(a) * r0, W / 2 + Math.cos(a) * r1 * 1.5, H / 2 + Math.sin(a) * r1);
+      }
+      for (let i = 0; i < 8; i++) {
+        g.fillStyle(0x4fc3ff, 0.035);
+        g.fillRect(0, 0, 40 + i * 22, H).fillRect(W - 40 - i * 22, 0, 40 + i * 22, H);
+      }
+    } else if (s.boosting) {
+      g.fillStyle(0xffb02e, 0.04).fillRect(0, 0, W, H);
+    }
+
+    // danger glow at the REAR (bottom) edge: stronger as the gap closes
+    const danger = clamp((s.danger - 0.3) / 0.7, 0, 1);
+    if (danger > 0) {
+      const pulse = 0.65 + 0.35 * Math.sin(this.time.now / (260 - danger * 150));
+      for (let i = 0; i < 14; i++) {
+        g.fillStyle(0xff1a1a, danger * pulse * 0.1);
+        g.fillRect(0, H - 40 - i * 17, W, 40 + i * 17);
+      }
+    }
+  }
+
+  // ---- bars and dial --------------------------------------------------------
+  drawBars(s) {
+    const g = this.barG;
+    g.clear();
+
+    // health (top-left)
+    this.bar(g, 24, 32, 300, 16, s.hp / s.maxHp, s.hp / s.maxHp > 0.5 ? 0x4cd964 : s.hp / s.maxHp > 0.25 ? 0xffb02e : 0xff3b30,
+      s.hp / s.maxHp < 0.25 && Math.floor(this.time.now / 180) % 2);
+
+    // turbo (below it)
+    const ready = s.turbo >= TURBO.minToStart;
+    this.bar(g, 24, 74, 300, 12, s.turbo, s.turboActive ? 0xffffff : ready ? 0x4fc3ff : 0x2b6f8c);
+    // mark the minimum needed to start
+    g.lineStyle(2, 0xffffff, 0.7).lineBetween(24 + 300 * TURBO.minToStart, 72, 24 + 300 * TURBO.minToStart, 88);
+
+    // pursuit gap (top centre)
+    const frac = s.gap / s.maxGap;
+    const low = s.gap < PURSUIT.warnBelow;
+    const col = frac > 0.55 ? 0x4cd964 : frac > 0.3 ? 0xffb02e : 0xff3b30;
+    this.bar(g, W / 2 - 230, 32, 460, 18, frac, col, low && Math.floor(this.time.now / 160) % 2);
+
+    // speedometer dial
+    const a0 = Math.PI * 0.75, sweep = Math.PI * 1.5;
+    const frac2 = clamp(s.speedKmh / HUD.speedToKmh / HUD.dialMaxSpeed, 0, 1);
+    g.lineStyle(16, 0x000000, 0.55).beginPath().arc(DIAL.x, DIAL.y, DIAL.r, a0, a0 + sweep, false).strokePath();
+    // red zone above normal top speed
+    const redStart = CAR.maxSpeed / HUD.dialMaxSpeed;
+    g.lineStyle(6, 0xff3b30, 0.5).beginPath().arc(DIAL.x, DIAL.y, DIAL.r + 10, a0 + sweep * redStart, a0 + sweep, false).strokePath();
+    const vcol = s.turboActive ? 0xffffff : s.boosting ? 0xffb02e : frac2 > redStart ? 0xff8a4c : 0x4fc3ff;
+    if (frac2 > 0.005) {
+      g.lineStyle(14, vcol, 1).beginPath().arc(DIAL.x, DIAL.y, DIAL.r, a0, a0 + sweep * frac2, false).strokePath();
+    }
+    // pace marker: speed you must hold to keep the gap
+    const pf = clamp(s.paceSpeed / HUD.dialMaxSpeed, 0, 1);
+    const pa = a0 + sweep * pf;
+    g.lineStyle(5, s.belowPace ? 0xff3b30 : 0xffffff, 1)
+      .lineBetween(DIAL.x + Math.cos(pa) * (DIAL.r - 14), DIAL.y + Math.sin(pa) * (DIAL.r - 14),
+        DIAL.x + Math.cos(pa) * (DIAL.r + 16), DIAL.y + Math.sin(pa) * (DIAL.r + 16));
+  }
+
+  bar(g, x, y, w, h, frac, color, flashWhite = false) {
+    g.fillStyle(0x000000, 0.6).fillRect(x - 3, y - 3, w + 6, h + 6);
+    g.fillStyle(0x333333, 1).fillRect(x, y, w, h);
+    g.fillStyle(flashWhite ? 0xffffff : color, 1).fillRect(x, y, w * clamp(frac, 0, 1), h);
+  }
+
+  // ---- texts ----------------------------------------------------------------
+  updateTexts(s, dt) {
+    this.speedText.setText(String(s.speedKmh));
+    this.speedText.setColor(s.turboActive ? '#ffffff' : s.belowPace ? '#ff8a80' : '#ffffff');
+    this.unitText.setText('KM/H');
+    this.paceLabel.setText(`PACE ${s.paceKmh}`).setColor(s.belowPace ? '#ff5a4d' : '#9be7a8');
+
+    this.scoreText.setText(String(s.score));
+    this.distText.setText(`${s.distM} m`);
+    this.bestText.setText(`BEST ${s.best}`);
+    this.killText.setText(s.copKills ? `COPS DOWN ${s.copKills}` : '');
+    const bg = this.boxG; bg.clear();
+    if (s.boxT > 0.05 && !s.gameOver) {
+      const f = clamp(s.boxT / s.bustTime, 0, 1);
+      const blink = Math.floor(this.time.now / 160) % 2 === 0;
+      this.boxText.setText(s.boxed ? 'BOXED IN!  BREAK FREE!' : 'BROKE FREE').setColor(s.boxed ? (blink ? '#ff4040' : '#ffffff') : '#9be7a8').setVisible(true);
+      bg.fillStyle(0x000000, 0.6).fillRect(W / 2 - 160, 116, 320, 14);
+      bg.fillStyle(f > 0.7 ? 0xff2d2d : 0x4fa3ff, 1).fillRect(W / 2 - 158, 118, 316 * f, 10);
+    } else this.boxText.setVisible(false);
+
+    const low = s.gap < PURSUIT.warnBelow;
+    this.gapNote.setText(s.launchActive ? 'get ready...' : s.belowPace ? 'TOO SLOW - speed up!' : 'holding the gap')
+      .setColor(s.belowPace ? '#ff8a80' : '#9be7a8');
+    this.behindText.setText(low && !(s.boxT > 0.05) ? 'THEY\'RE CLOSING IN!' : '')
+      .setAlpha(0.55 + 0.45 * Math.sin(this.time.now / 90));
+
+    // drift multiplier / points readout
+    if (s.drifting && s.driftPoints > 0) {
+      this.driftText.setText(`DRIFT x${s.driftMult}`).setVisible(true);
+      this.driftSub.setText(`+${s.driftPoints}`).setVisible(true);
+      this.driftText.setScale(1 + 0.04 * Math.sin(this.time.now / 70));
+    } else {
+      this.driftText.setVisible(false);
+      this.driftSub.setVisible(false);
+    }
+
+    // croc river warning: only prominent (red, blinking) when you're OFF-ROAD
+    if (s.riverWarn && !s.warn && !s.gameOver) {
+      const off = s.riverWarn.offRoad;
+      const blink = Math.floor(this.time.now / 200) % 2;
+      this.crocText.setText(`CROC CROSSING  ${s.riverWarn.distM} m`).setVisible(true)
+        .setColor(off ? '#ff4040' : '#cfe8b0').setFontSize(off ? 34 : 24).setAlpha(off && blink ? 0.5 : 1);
+      this.crocSub.setText((off ? 'OFF-ROAD: HIT A RAMP ON THE BANK AND JUMP!' : 'Bridge on the road is safe') + (off ? `   -   recommended ${RIVER.recommendedKmh} km/h` : '')).setVisible(true)
+        .setColor(off ? '#ffd0c0' : '#cfe8b0');
+    } else {
+      this.crocText.setVisible(false);
+      this.crocSub.setVisible(false);
+    }
+
+    // roadblock warning + gap marker
+    if (s.warn) {
+      const blink = Math.floor(this.time.now / (s.warn.urgent ? 130 : 260)) % 2;
+      this.warnText.setText(`ROADBLOCK AHEAD  ${s.warn.distM} m`).setVisible(true).setAlpha(blink ? 1 : 0.45);
+      const gx = clamp(s.warn.gapScreenX, 40, W - 40);
+      const off = s.warn.gapScreenX < 40 ? '<' : s.warn.gapScreenX > W - 40 ? '>' : '';
+      this.warnArrow.setVisible(true).setPosition(gx, 268).setAlpha(blink ? 1 : 0.5);
+      this.gapMark.setText((off === '<' ? '< ' : '') + 'GAP' + (off === '>' ? ' >' : '') + '  v').setPosition(gx, 306).setVisible(true);
+    } else {
+      this.warnText.setVisible(false);
+      this.warnArrow.setVisible(false);
+      this.gapMark.setVisible(false);
+    }
+  }
+
+  // ---- popups ---------------------------------------------------------------
+  addPopup({ text, color = '#ffffff', size = 28 }) {
+    const slot = this.popupSlot++ % 3;
+    // just above the van (it eases up the screen when cops are close)
+    const vy = this.vanScreenY ?? 446;
+    const t = this.add.text(W / 2, vy - 150 + slot * 36, text, {
+      fontFamily: FONT, fontSize: size + 'px', fontStyle: 'bold', color, stroke: '#000000', strokeThickness: 5,
+    }).setOrigin(0.5).setDepth(20);
+    this.popups.push({ t, age: 0 });
+  }
+
+  updatePopups(dt) {
+    for (const p of this.popups) {
+      p.age += dt;
+      p.t.y -= 38 * dt;
+      p.t.setAlpha(clamp(2.2 - p.age, 0, 1));
+      p.t.setScale(1 + Math.max(0, 0.35 - p.age * 1.2));
+    }
+    this.popups = this.popups.filter((p) => {
+      if (p.age > 2.2) { p.t.destroy(); return false; }
+      return true;
+    });
+  }
+
+  // ---- game over ------------------------------------------------------------
+  showGameOver(s) {
+    const busted = s.endReason === 'busted';
+    const crocs = s.endReason === 'crocs';
+    this.goTitle.setText(crocs ? 'TAKEN BY CROCS' : busted ? 'BUSTED' : 'WRECKED').setColor(crocs ? '#9ad14b' : busted ? '#4fa3ff' : '#ff4b3e');
+    this.goTitle.setFontSize(crocs ? 72 : 84);
+    this.goSub.setText(crocs ? 'You went into the croc-infested water. Take the bridge, or hit a ramp and jump it!' : busted ? 'The cops boxed you in - keep your speed up, drop gear or shoot your way out!' : 'Your car is totalled.');
+    this.goStats.setText(`${s.distM} m   -   SCORE ${s.score}${s.copKills ? `   -   COPS DOWN ${s.copKills}` : ''}`);
+    this.goBest.setText(s.newBest ? `NEW BEST!  ${s.best}` : `BEST ${s.best}`);
+    this.goRestart.setText('Press R or tap to restart');
+    this.tweens.add({ targets: this.goRestart, alpha: { from: 1, to: 0.35 }, duration: 600, yoyo: true, repeat: -1 });
+    this.overlay.setVisible(true);
+    this.overShownAt = this.time.now;
+  }
+
+  // ---- zone banner ------------------------------------------------------------
+  showBanner(text) {
+    this.banner.setText(text).setVisible(true).setAlpha(0).setScale(0.8);
+    this.tweens.killTweensOf(this.banner);
+    this.tweens.add({ targets: this.banner, alpha: 1, scale: 1, duration: 350, ease: 'Back.easeOut' });
+    this.tweens.add({ targets: this.banner, alpha: 0, delay: 2200, duration: 500, onComplete: () => this.banner.setVisible(false) });
+  }
+}
+
+// ---- drag-launch christmas tree ------------------------------------------
+UIScene.prototype.drawInventory = function (s) {
+  const g = this.invG;
+  g.clear();
+  const inv = s.inventory || {};
+  for (const it of this.invItems) {
+    const n = inv[it.key] ?? 0;
+    const x = it.icon.x, y = it.icon.y;
+    g.fillStyle(0x0d0a12, 0.55); g.fillRoundedRect(x - 44, y - 32, 88, 74, 10);
+    g.lineStyle(2, n > 0 ? 0xffd84a : 0x6a6070, n > 0 ? 0.9 : 0.5); g.strokeRoundedRect(x - 44, y - 32, 88, 74, 10);
+    it.icon.setAlpha(n > 0 ? 1 : 0.45);
+    it.count.setText(String(n)).setAlpha(n > 0 ? 1 : 0.5);
+    it.lab.setAlpha(n > 0 ? 1 : 0.55);
+  }
+};
+
+UIScene.prototype.onLaunch = function ({ stage }) {
+  if (stage === 'hide') { this.treeStage = null; this.treeText.setVisible(false); return; }
+  this.treeStage = stage;
+  if (stage === 'go') {
+    this.treeText.setText('GO!').setColor('#5cff5c').setFontSize(72).setVisible(true);
+    if (this.treeHideTimer) this.treeHideTimer.remove(false);
+    this.treeHideTimer = this.time.delayedCall(700, () => { this.treeText.setVisible(false); this.treeStage = null; });
+  } else {
+    this.treeText.setText(String(3 - stage)).setColor('#ffb02e').setFontSize(56).setVisible(true);
+  }
+};
+
+UIScene.prototype.drawTree = function () {
+  const g = this.treeG;
+  g.clear();
+  if (this.treeStage === null || this.treeStage === undefined) return;
+  const x = 56, y0 = 140; // far left, under the bars: well clear of the van
+  g.fillStyle(0x111111, 0.85); g.fillRoundedRect(x - 26, y0 - 20, 52, 250, 10);
+  // pre-stage / stage small lights
+  g.fillStyle(0xfff1a8, 0.9); g.fillCircle(x - 10, y0, 7); g.fillCircle(x + 10, y0, 7);
+  for (let i = 0; i < 3; i++) {
+    const lit = this.treeStage !== 'go' && this.treeStage >= i;
+    g.fillStyle(lit ? 0xffb000 : 0x3a2a10, 1);
+    g.fillCircle(x, y0 + 40 + i * 44, 17);
+  }
+  const go = this.treeStage === 'go';
+  g.fillStyle(go ? 0x3cff3c : 0x103a10, 1); g.fillCircle(x, y0 + 172, 17);
+};

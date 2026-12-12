@@ -1,0 +1,354 @@
+// ---------------------------------------------------------------------------
+// CopCar.js  -  One pursuing police car.
+//
+// The chase gap (PursuitPressure) decides WHERE a cop wants to be:
+//   big gap      -> far behind (off screen)
+//   small gap    -> on your bumper
+//   gap < boxGap -> alongside, boxing you in from both sides, ramming + shooting
+// The cop then drives toward that spot, but its top speed (COPS.maxSpeed) is
+// always BELOW yours, so at top speed it can never catch you.
+//
+// States:  chase | spin (hit your oil) | wreck | croc (taken by crocs) | gone
+// Cops can botch ramps and river jumps, hit obstacles and roos, eat your
+// spikes, lose you in smoke, and get shot.
+// ---------------------------------------------------------------------------
+import Phaser from 'phaser';
+import { COPS, ROAD_HALF, RIVER, RAMP, AIR } from '../config.js';
+import Airborne, { airTimeFor, peakHeightFor } from '../systems/Airborne.js';
+import { GROUPS } from './Entity.js';
+import Kangaroo from './Kangaroo.js';
+import { centerX, roadAngle } from '../world/RoadPath.js';
+import { clamp, rand, chance } from '../utils/math.js';
+
+const DEG = 180 / Math.PI;
+const HIT_W = 40, HIT_H = 78;
+
+export default class CopCar {
+  constructor(scene, o) {
+    this.scene = scene;
+    this.x = o.x;
+    this.d = o.d;
+    this.slot = o.slot;                  // 0 = left, 1 = right, 2 = behind
+    this.vel = { x: 0, f: o.speed ?? 0 };
+    this.air = new Airborne();
+    this.rampCooldown = 0;
+    this.state = 'chase';
+    this.hp = COPS.hp;
+    this.timer = 0;
+    this.spinRate = 0;
+    this.angleOff = 0;                   // extra rotation (spins, wrecks)
+    this.lost = 0;                       // > 0 = lost you in the smoke
+    this.lostX = 0;
+    this.ramTimer = rand(...COPS.ramEvery);
+    this.ramSwing = 0;                   // > 0 while swinging in for a ram
+    this.ramCooldown = 0;
+    this.shootTimer = rand(...COPS.shootEvery);
+    this.avoid = null;                   // { e, x } obstacle being dodged
+    this.decided = new WeakSet();        // obstacles already rolled for
+    this.jumpFail = false;
+    this.flashT = 0;                     // white flash when shot
+    this.inDrop = new WeakSet();         // drops already applied
+
+    this.shadow = scene.add.image(this.x, this.y, 'police_a').setTint(0x000000).setAlpha(0.35).setDepth(12);
+    this.sprite = scene.add.image(this.x, this.y, 'police_a').setDepth(14);
+    this.glowR = scene.add.image(this.x, this.y, 'puff').setDepth(15).setBlendMode(Phaser.BlendModes.ADD).setTint(0xff2020).setScale(1.6);
+    this.glowB = scene.add.image(this.x, this.y, 'puff').setDepth(15).setBlendMode(Phaser.BlendModes.ADD).setTint(0x2a6bff).setScale(1.6);
+    this.sync(0);
+  }
+
+  get y() { return -this.d; }
+  get airborne() { return this.air.active; }
+  get active() { return this.state === 'chase'; }     // still chasing you
+  get alive() { return this.state !== 'gone'; }
+
+  rect() {
+    return { l: this.x - HIT_W / 2, r: this.x + HIT_W / 2, t: this.y - HIT_H / 2, b: this.y + HIT_H / 2 };
+  }
+
+  // =========================================================================
+  update(dt, game, mgr) {
+    this.timer += dt;
+    this.rampCooldown = Math.max(0, this.rampCooldown - dt);
+    this.ramCooldown = Math.max(0, this.ramCooldown - dt);
+    this.flashT = Math.max(0, this.flashT - dt);
+    const landed = this.air.update(dt);
+
+    if (this.state === 'chase') this.drive(dt, game, mgr);
+    else if (this.state === 'spin') this.updateSpin(dt, game);
+    else if (this.state === 'wreck') this.updateWreck(dt, game);
+    else if (this.state === 'croc') this.updateCroc(dt);
+
+    this.d += this.vel.f * dt;
+    this.x += this.vel.x * dt;
+
+    if (landed) this.onLand(game, mgr);
+    if (this.state === 'chase' || this.state === 'spin') this.checkWorld(game, mgr);
+    this.sync(dt);
+  }
+
+  /** Where the chase gap says this cop should be, relative to the player. */
+  target(game, mgr) {
+    const p = game.player;
+    const gap = game.pursuit.gap;
+    let dd, dx;
+    if (gap < COPS.boxGap && !p.dead) {
+      if (this.slot === 2) { dd = -120; dx = 0; }
+      else {
+        const side = this.slot === 0 ? -1 : 1;
+        // swing in now and then to ram
+        const off = this.ramSwing > 0 ? COPS.boxRamOffset : COPS.boxOffset;
+        dd = 0; dx = side * off;
+      }
+    } else {
+      const follow = COPS.followBase + gap * COPS.followPerGap + this.slot * COPS.slotSpacing;
+      dd = -follow;
+      dx = this.slot === 0 ? -70 : this.slot === 1 ? 70 : 0;
+    }
+    // follow your line relative to the road (the road curves between you and them)
+    const td = p.d + dd;
+    const lane = p.x - centerX(p.d);
+    const at = Math.abs(this.d - p.d) < 140 ? p.x : centerX(this.d) + lane; // close up: track you directly
+    return { d: td, x: at + dx };
+  }
+
+  drive(dt, game, mgr) {
+    const p = game.player;
+    const t = this.target(game, mgr);
+    const roadOff = this.x - centerX(this.d);
+    const offroad = Math.abs(roadOff) > ROAD_HALF - 4;
+    const cap = COPS.maxSpeed * (offroad ? COPS.offroadMult : 1);
+
+    // --- forward speed: chase the target spot (but never faster than cap)
+    let want = Math.max(0, p.vel.f) + (t.d - this.d) * COPS.gain;
+    if (this.lost > 0) { this.lost -= dt; want = Math.min(want, Math.max(0, p.vel.f) * COPS.smokeSlow); }
+    want = clamp(want, 0, cap);
+    if (!this.airborne) {
+      const a = want > this.vel.f ? COPS.accel : COPS.brake;
+      this.vel.f += clamp(want - this.vel.f, -a * dt, a * dt);
+      if (this.vel.f > cap) this.vel.f = Math.max(cap, this.vel.f - COPS.brake * dt);
+    }
+
+    // --- sideways: steer to the target, dodge obstacles, aim for river ramps
+    let wantX = t.x;
+    if (this.lost > 0) wantX = this.lostX;
+    // ram swings
+    this.ramTimer -= dt;
+    if (this.ramSwing > 0) this.ramSwing -= dt;
+    if (this.ramTimer <= 0) { this.ramSwing = 0.45; this.ramTimer = rand(...COPS.ramEvery); }
+
+    const river = this.riverAhead(game);
+    if (river) {
+      const cx = centerX(river.d);
+      if (Math.abs(this.x - cx) > ROAD_HALF - 4 || Math.abs(t.x - cx) > ROAD_HALF + 20) {
+        // off-road: go for the nearest bank ramp on this side (and try the jump)
+        const ramp = this.nearestRamp(game, river);
+        if (ramp) wantX = ramp.x;
+      } else {
+        // on the bitumen: stay between the bridge railings
+        const lim = ROAD_HALF - RIVER.bridgeNarrow - 26;
+        wantX = clamp(wantX, cx - lim, cx + lim);
+      }
+    }
+    this.updateAvoid(game);
+    if (this.avoid) wantX = this.avoid.x;
+
+    // keep apart from the other cops
+    for (const o of mgr.cops) {
+      if (o === this || !o.active) continue;
+      if (Math.abs(o.d - this.d) < 95 && Math.abs(o.x - this.x) < 52) wantX += (this.x <= o.x ? -1 : 1) * 40;
+    }
+
+    if (!this.airborne) {
+      const vx = clamp((wantX - this.x) * 4, -460, 460);
+      this.vel.x += clamp(vx - this.vel.x, -1800 * dt, 1800 * dt);
+    } else {
+      this.vel.x *= Math.exp(-1 * dt);
+    }
+
+    // --- shooting when alongside
+    this.shootTimer -= dt;
+    const dd = this.d - p.d, dx = p.x - this.x;
+    if (this.shootTimer <= 0 && !p.dead && !game.gameOver && Math.abs(dd) < COPS.shootRangeD && Math.abs(dx) < COPS.shootRangeX && Math.abs(dx) > 30 && this.lost <= 0 && !this.airborne) {
+      this.shootTimer = rand(...COPS.shootEvery);
+      mgr.copShoots(this, game);
+    }
+  }
+
+  updateAvoid(game) {
+    if (this.avoid && (this.avoid.e.d < this.d - 60 || !this.avoid.e.alive)) this.avoid = null;
+    if (this.avoid) return;
+    const look = { l: this.x - 34, r: this.x + 34, t: this.y - 70 - Math.max(160, this.vel.f * 0.32), b: this.y - 30 };
+    for (const e of game.entities.query(GROUPS.SOLID, look)) {
+      if (!e.solid || this.decided.has(e)) continue;
+      this.decided.add(e);
+      if (chance(COPS.avoidSkill)) {
+        const side = this.x >= e.x ? 1 : -1;
+        this.avoid = { e, x: e.x + side * (e.hitW / 2 + 42) };
+        return;
+      }
+    }
+  }
+
+  riverAhead(game) {
+    for (const r of game.spawner.rivers) {
+      const ahead = r.d - this.d;
+      if (ahead > -RIVER.waterWidth / 2 && ahead < 700) return r;
+    }
+    return null;
+  }
+
+  nearestRamp(game, river) {
+    let best = null, bd = Infinity;
+    const side = Math.sign(this.x - centerX(river.d)) || 1;
+    for (const r of river.ramps) {
+      if (Math.sign(r.x - centerX(r.d)) !== side) continue;
+      const dist = Math.abs(r.x - this.x);
+      if (dist < bd) { bd = dist; best = r; }
+    }
+    return best;
+  }
+
+  // =========================================================================
+  // World collisions: obstacles, roos, ramps, croc water, your drops
+  checkWorld(game, mgr) {
+    if (this.airborne) return;
+    const r = this.rect();
+    // croc water (dirt part of a river) - the bridge is safe
+    for (const rv of game.rivers) {
+      if (rv.contains(this.x, this.d)) { mgr.kill(this, 'crocs', game, rv); return; }
+    }
+    if (this.state !== 'chase') return;
+    // ramps
+    if (this.rampCooldown <= 0) {
+      for (const ramp of game.entities.query(GROUPS.RAMP, r)) { this.hitRamp(ramp, game, mgr); if (this.airborne) return; }
+    }
+    // obstacles + roos
+    for (const e of game.entities.query(GROUPS.SOLID, r)) {
+      const hittable = e.hittable !== undefined ? e.hittable : e.solid;
+      if (!hittable) continue;
+      const kind = e.def?.kind;
+      if (e instanceof Kangaroo) {
+        e.solid = false; e.hit = true; e.state = 'done'; e.fadeOut?.();
+        mgr.kill(this, 'roo', game);
+        return;
+      }
+      if (kind === 'knock') {
+        e.knockAway?.(this);
+        this.vel.f *= 0.85;
+        continue;
+      }
+      mgr.kill(this, 'crash', game);
+      return;
+    }
+  }
+
+  hitRamp(ramp, game, mgr) {
+    this.rampCooldown = 0.8;
+    if (this.vel.f < RAMP.minLaunchSpeed) { this.air.start(AIR.hopTime, 10); return; }
+    let t = airTimeFor(this.vel.f * RAMP.launchSpeedBoost);
+    if (ramp.big) t = Math.min(AIR.maxTime, t * RAMP.bigAirMult);
+    this.jumpFail = chance(ramp.big ? COPS.riverJumpFailChance : COPS.jumpFailChance) || mgr.forceJumpFail;
+    if (this.jumpFail && ramp.big) {
+      // falls short: lands right in the croc water
+      const river = this.riverAhead(game);
+      if (river) t = Math.max(0.25, (river.d - this.d) / Math.max(200, this.vel.f));
+    }
+    this.vel.f *= RAMP.launchSpeedBoost;
+    this.air.start(t, peakHeightFor(t) * (this.jumpFail ? 0.7 : 1));
+    this.spinRate = this.jumpFail ? rand(-200, 200) : 0;
+  }
+
+  onLand(game, mgr) {
+    if (this.state !== 'chase') return;
+    for (const rv of game.rivers) if (rv.contains(this.x, this.d)) { mgr.kill(this, 'crocs', game, rv); return; }
+    if (this.jumpFail) { this.jumpFail = false; mgr.kill(this, 'jump', game); return; }
+    for (let i = 0; i < 6; i++) game.particles.emit({ x: this.x + rand(-20, 20), y: this.y + 30, vx: rand(-60, 60), vy: rand(20, 90), life: 0.6, s0: 0.6, s1: 2, a0: 0.5, a1: 0, tint: 0xc9a27a });
+  }
+
+  // =========================================================================
+  // Taken out
+  spinOut() {
+    this.state = 'spin';
+    this.timer = 0;
+    this.spinRate = (Math.random() < 0.5 ? -1 : 1) * rand(520, 760);
+    this.vel.x += rand(-160, 160);
+  }
+
+  wreck(game, kind) {
+    this.state = 'wreck';
+    this.timer = 0;
+    this.spinRate = this.spinRate || (Math.random() < 0.5 ? -1 : 1) * rand(260, 520);
+    this.vel.x += rand(-120, 120);
+    this.sprite.setTint(0x7a7a7a);
+    for (let i = 0; i < 14; i++) game.spark(this.x + rand(-16, 16), this.y + rand(-30, 30));
+    if (kind === 'spikes' || kind === 'crash' || kind === 'jump' || kind === 'roo') game.camRig.kick(3);
+  }
+
+  sinkInCrocs(game, river) {
+    this.state = 'croc';
+    this.timer = 0;
+    river.lunge(this.x, this.d);
+    for (let i = 0; i < 22; i++) {
+      const a = Math.random() * Math.PI * 2, sp = rand(60, 220);
+      game.particles.emit({ x: this.x, y: this.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rand(0.5, 1), s0: 0.5, s1: rand(1.2, 2.2), a0: 0.8, a1: 0, tint: 0xb9c9a0 });
+    }
+  }
+
+  updateSpin(dt, game) {
+    this.vel.f *= Math.exp(-1.1 * dt);
+    this.vel.x *= Math.exp(-0.8 * dt);
+    this.angleOff += this.spinRate * dt;
+    if (Math.random() < 0.6) game.particles.emit({ x: this.x + rand(-14, 14), y: this.y + rand(-20, 20), vx: rand(-30, 30), vy: rand(-30, 30), life: 0.8, s0: 0.5, s1: 1.8, a0: 0.45, a1: 0, tint: 0xd9d4cc });
+    if (this.timer > COPS.oilSpinTime) this.wreck(game, 'oil');
+  }
+
+  updateWreck(dt, game) {
+    this.vel.f *= Math.exp(-2.4 * dt);
+    this.vel.x *= Math.exp(-2.4 * dt);
+    this.spinRate *= Math.exp(-1.6 * dt);
+    this.angleOff += this.spinRate * dt;
+    if (Math.random() < 0.5) game.particles.emit({ x: this.x + rand(-10, 10), y: this.y + rand(-10, 10), vx: rand(-20, 20), vy: rand(-60, -20), life: 1.2, s0: 0.6, s1: 2.4, a0: 0.55, a1: 0, tint: 0x3a3a3a });
+    const fade = clamp(1 - (this.timer - COPS.wreckTime * 0.7) / (COPS.wreckTime * 0.3), 0, 1);
+    this.sprite.setAlpha(fade); this.shadow.setAlpha(0.35 * fade);
+    if (this.timer > COPS.wreckTime) this.remove();
+  }
+
+  updateCroc(dt) {
+    this.vel.f *= Math.exp(-4 * dt);
+    this.vel.x *= Math.exp(-4 * dt);
+    this.angleOff += 120 * dt;
+    const k = clamp(1 - this.timer / 1.1, 0, 1);
+    this.sprite.setAlpha(k).setScale(0.6 + 0.4 * k);
+    this.shadow.setAlpha(0);
+    if (this.timer > 1.2) this.remove();
+  }
+
+  remove() {
+    this.state = 'gone';
+    this.sprite.destroy(); this.shadow.destroy(); this.glowR.destroy(); this.glowB.destroy();
+  }
+
+  // =========================================================================
+  sync(dt) {
+    if (this.state === 'gone') return;
+    const h = this.air.height;
+    if (this.airborne && this.spinRate) this.angleOff += this.spinRate * dt;
+    const steer = this.state === 'chase' ? Math.atan2(this.vel.x, Math.max(200, this.vel.f)) * DEG * 0.8 : 0;
+    const ang = roadAngle(this.d) * DEG + steer + this.angleOff;
+    const sc = (this.state === 'croc' ? this.sprite.scale : 1 + h * AIR.scalePerPx);
+    this.sprite.setPosition(this.x, this.y - h * 0.3).setAngle(ang);
+    if (this.state !== 'croc') this.sprite.setScale(sc);
+    this.shadow.setPosition(this.x + h * AIR.shadowOffsetX, this.y + h * AIR.shadowOffsetY).setAngle(ang).setScale(1 - h * 0.002);
+    const on = this.state === 'chase' || this.state === 'spin';
+    if (on) {
+      const flash = Math.floor(this.scene.time.now / 120 + this.slot) % 2;
+      this.sprite.setTexture(flash ? 'police_a' : 'police_b');
+      if (this.flashT > 0) this.sprite.setTintFill(0xffffff); else this.sprite.clearTint();
+    }
+    const rad = ang / DEG;
+    const lx = Math.cos(rad) * 12, ly = Math.sin(rad) * 12;
+    const fl = Math.floor(this.scene.time.now / 120 + this.slot) % 2;
+    this.glowR.setPosition(this.sprite.x - lx, this.sprite.y - ly).setAlpha(on ? (fl ? 0.85 : 0.25) : 0);
+    this.glowB.setPosition(this.sprite.x + lx, this.sprite.y + ly).setAlpha(on ? (fl ? 0.25 : 0.85) : 0);
+  }
+}

@@ -1,0 +1,797 @@
+// ---------------------------------------------------------------------------
+// GameScene.js  -  The world. It wires everything together each frame:
+//
+//   input -> player physics -> entities (traffic, obstacles) -> collisions
+//         -> effects (skids, smoke, dust) -> camera -> draw road + scenery
+//
+// The HUD lives in UIScene (it asks us for `hudState()` every frame).
+// ---------------------------------------------------------------------------
+import Phaser from 'phaser';
+import { GAME_WIDTH, GAME_HEIGHT, CAR, DRIFT, OFFROAD, AIR, SPAWN, HUD, SCORE, COLORS, TURBO, PURSUIT, OUTBACK, RIVER, ZONES, ROAD_HALF, LIGHT, POTHOLE, LAUNCH, PICKUP, COPS } from '../config.js';
+import CopManager from '../systems/CopManager.js';
+import River from '../objects/River.js';
+import { zoneName } from '../world/Zones.js';
+import { centerX as cx2 } from '../world/RoadPath.js';
+import { centerX, roadAngle } from '../world/RoadPath.js';
+import Road from '../world/Road.js';
+import Scenery from '../world/Scenery.js';
+import Spawner from '../world/Spawner.js';
+import GetawayVehicle from '../objects/GetawayVehicle.js';
+import { PICKUP_TYPES } from '../objects/Pickup.js';
+import EntityManager from '../objects/EntityManager.js';
+import { GROUPS } from '../objects/Entity.js';
+import Particles from '../systems/Particles.js';
+import SkidMarks from '../systems/SkidMarks.js';
+import PursuitPressure from '../systems/PursuitPressure.js';
+import CameraRig from '../systems/CameraRig.js';
+import { bus } from '../systems/bus.js';
+import { touchState } from '../input/touchState.js';
+import { clamp, rand } from '../utils/math.js';
+
+const NEAR_MISS_MARGIN = 26; // px: pass this close to something without touching = close call
+
+const DEG = 180 / Math.PI;
+
+export default class GameScene extends Phaser.Scene {
+  constructor() {
+    super('Game');
+  }
+
+  create() {
+    this.ready = false;
+    this.cameras.main.setBackgroundColor(COLORS.ground);
+
+    // --- world ---
+    this.entities = new EntityManager();       // everything that can be hit
+    this.player = new GetawayVehicle(this, centerX(0), 0);
+    this.launchActive = true;      // drag-style start: countdown, then GO
+    this.launchT = 0;
+    this.launchHeldEarly = false;  // throttle held before GO (jump start) -> no perfect bonus
+    this.runTime = 0;              // time since GO (for the quarter-mile time)
+    this.quarterMileDone = false;
+    this.inventory = { oil: 0, spikes: 0, smoke: 0, ammo: 0 };
+    this.road = new Road(this);
+    this.scenery = new Scenery(this);
+    this.particles = new Particles(this);
+    this.skids = new SkidMarks(this);
+    this.spawner = new Spawner(this, this.entities);
+    this.camRig = new CameraRig(this, this.player);
+    this.pursuit = new PursuitPressure();       // the chase gap (keep your speed up!)
+    this.cops = new CopManager(this);           // cop cars, your drops and the gun
+
+    // --- rivers / zones ---
+    this.rivers = [];            // River objects (crocs) keyed by distance
+    this.zone = zoneName(0);
+    this.warm = this.add.rectangle(0, 0, 10, 10, COLORS.warmLight, LIGHT.warmAlpha)
+      .setScrollFactor(0).setDepth(60).setBlendMode(Phaser.BlendModes.MULTIPLY).setOrigin(0);
+    this.warm.setSize(GAME_WIDTH, GAME_HEIGHT);
+
+    // --- run state ---
+    this.gameOver = false;
+    this.driftBank = 0;      // points from finished drifts
+    this.airBank = 0;        // points from jumps
+    this.awardedRoadblocks = new Set();
+    this.awardedNear = new Set();
+    this.bonusBank = 0;      // close-call points
+    this.endReason = null;   // 'wrecked' | 'busted'
+    this.finalScore = undefined;
+    this.newBest = false;
+    this.best = this.loadBest();
+    this.lastSkid = { x: this.player.x, y: this.player.y };
+    this.smokeAcc = 0;
+    this.dustAcc = 0;
+    this.flameAcc = 0;
+
+    this.setupKeyboard();
+    this.setupPlayerEvents();
+
+    // Start the HUD scene once; it stays on top and survives restarts.
+    if (!this.scene.isActive('UI')) this.scene.launch('UI');
+    this.scene.bringToTop('UI');
+    bus.emit('reset');
+    this.time.delayedCall(0, () => { if (this.launchActive) bus.emit('launch', { stage: 0 }); });
+
+    // Prime the world so the first frame isn't empty.
+    this.spawner.update(this.player.d);
+    this.drawWorld(0);
+    this.ready = true;
+  }
+
+  // =========================================================================
+  update(time, delta) {
+    const dt = Math.min(delta, 50) / 1000; // cap so a lag spike can't teleport the car
+    const p = this.player;
+    const input = this.readInput();
+
+    // ---- drag-style launch: hold the van on the line during the countdown ----
+    if (this.launchActive) {
+      this.updateLaunch(dt, input);
+      input.throttle = false; input.brake = false; input.turbo = false; input.steer = 0;
+    }
+
+    if (this.launchActive) {
+      p.vel.f = 0; p.vel.x = 0; // held on the line until GO (no creeping)
+    } else {
+      p.update(dt, input);
+    }
+    this.updateRunTiming(dt, input);
+    this.updateGear();
+    this.entities.update(dt, this);
+    if (!this.launchActive) this.spawner.update(p.d);
+    this.road.rivers = this.spawner.rivers.map((r) => r.d);
+    this.updateRivers(dt);
+    this.updateZones();
+
+    this.handleCollisions();
+    this.cops.update(dt, this);
+    this.checkNearMisses();
+
+    // Chase gap: speed vs. pace decides whether the chasers close in.
+    if (!this.gameOver && !this.launchActive) { // chase doesn't start until GO
+      this.pursuit.update(dt, p.vel.f, p.d);
+      // Far out in the dirt the chase gap drains faster (soft limit).
+      if (p.gapDrain > 0) this.pursuit.penalize(OUTBACK.gapDrainRate * p.gapDrain * dt);
+      // BUSTED comes from the cops boxing you in (CopManager), not the gap itself
+    }
+    this.entities.cull(p.d - SPAWN.cullBehind);
+
+    this.effects(dt, input);
+    this.camRig.update(dt);
+    this.drawWorld(dt);
+  }
+
+  drawWorld(dt) {
+    const speed01 = clamp(this.player.vel.f / CAR.maxSpeed, 0, 1);
+    this.road.draw(this.camRig.view, speed01);
+    this.scenery.update(this.camRig.view);
+    this.particles.update(dt);
+    this.skids.update(dt);
+  }
+
+  // =========================================================================
+  // INPUT
+  setupKeyboard() {
+    const kb = this.input.keyboard;
+    this.keys = {
+      up: [kb.addKey('UP'), kb.addKey('W')],
+      down: [kb.addKey('DOWN'), kb.addKey('S')],
+      left: [kb.addKey('LEFT'), kb.addKey('A')],
+      right: [kb.addKey('RIGHT'), kb.addKey('D')],
+      handbrake: [kb.addKey('SPACE')],
+      // inventory: 1 oil, 2 spikes, 3 smoke, 4 side gun (see updateGear)
+      useOil: [kb.addKey('ONE')], useSpikes: [kb.addKey('TWO')], useSmoke: [kb.addKey('THREE')], shoot: [kb.addKey('FOUR')],
+      turbo: [kb.addKey('SHIFT')],
+    };
+    // An event (not polling) so even a very quick tap of R restarts.
+    this.onRestartKey = () => this.scene.restart();
+    kb.on('keydown-R', this.onRestartKey);
+    this.events.once('shutdown', () => kb.off('keydown-R', this.onRestartKey));
+  }
+
+  /** Combine keyboard + touch into one simple input object for the car. */
+  readInput() {
+    if (this.gameOver) return { throttle: false, brake: false, steer: 0, handbrake: false, turbo: false };
+    const down = (keys) => keys.some((k) => k.isDown);
+    let steer = 0;
+    if (down(this.keys.left) || touchState.left) steer -= 1;
+    if (down(this.keys.right) || touchState.right) steer += 1;
+    const brake = down(this.keys.down);
+    return {
+      steer,
+      brake,
+      throttle: down(this.keys.up) || (touchState.any && !brake), // touching = gas pedal
+      handbrake: down(this.keys.handbrake) || touchState.handbrake,
+      turbo: down(this.keys.turbo) || touchState.turbo,
+    };
+  }
+
+
+  /**
+   * Inventory keys 1-4 (and the touch inventory buttons):
+   *   1 oil (cops behind spin out)   2 spikes (cops crash)
+   *   3 smoke (cops lose you)        4 side gun (shoots a cop alongside)
+   */
+  updateGear() {
+    const map = [['useOil', 'oil', 'OIL'], ['useSpikes', 'spikes', 'SPIKES'], ['useSmoke', 'smoke', 'SMOKE'], ['shoot', 'ammo', 'AMMO']];
+    for (const [k, item, label] of map) {
+      const down = this.keys[k].some((key) => key.isDown) || !!touchState[k];
+      const pressed = down && !this.gearWasDown?.[k];
+      (this.gearWasDown ??= {})[k] = down;
+      // the gun auto-repeats while held (cooldown limits it)
+      const fire = k === 'shoot' ? down : pressed;
+      if (!fire || this.gameOver || this.launchActive || this.player.dead) continue;
+      if (this.inventory[item] <= 0) {
+        if (pressed) bus.emit('popup', { text: `NO ${label}`, color: '#d8d8d8', size: 18 });
+        continue;
+      }
+      this.useGear(item);
+    }
+  }
+
+  useGear(item) {
+    if (item === 'ammo') {
+      if (this.cops.fire(this)) this.inventory.ammo--;
+      return;
+    }
+    this.inventory[item]--;
+    if (item === 'oil') { this.cops.dropOil(this); bus.emit('popup', { text: 'OIL SLICK!', color: '#c08cff', size: 20 }); }
+    if (item === 'spikes') { this.cops.dropSpikes(this); bus.emit('popup', { text: 'SPIKE STRIP!', color: '#e8e8e8', size: 20 }); }
+    if (item === 'smoke') { this.cops.dropSmoke(this); bus.emit('popup', { text: 'SMOKE SCREEN!', color: '#cfd6dc', size: 20 }); }
+  }
+
+  // =========================================================================
+  // DRAG-STYLE LAUNCH: christmas-tree countdown, burnout smoke, GO, perfect launch
+  // =========================================================================
+  updateLaunch(dt, input) {
+    const p = this.player;
+    p.vel.f = 0; p.vel.x = 0;
+    this.launchT += dt;
+    if (input.throttle && this.launchT < LAUNCH.countdown) this.launchHeldEarly = true;
+
+    // burnout / rev smoke from the rear wheels while waiting
+    this.burnoutAcc = (this.burnoutAcc ?? 0) + dt * LAUNCH.burnoutSmoke * (0.5 + 0.5 * Math.sin(this.launchT * 9));
+    while (this.burnoutAcc >= 1) {
+      this.burnoutAcc -= 1;
+      for (const side of [-1, 1]) {
+        this.particles.emit({
+          x: p.x + side * 20 + rand(-6, 6), y: p.y + 40, vx: side * rand(10, 60), vy: rand(60, 180),
+          life: rand(0.6, 1.2), s0: 0.5, s1: rand(1.8, 3), a0: 0.55, a1: 0, tint: 0xd9d4cc,
+        });
+      }
+    }
+    // rev rumble
+    if (Math.random() < 0.3) this.camRig.kick(1.2);
+
+    const stage = Math.floor(this.launchT / (LAUNCH.countdown / 3)); // 0,1,2 = amber lights
+    if (this.launchT >= LAUNCH.countdown) {
+      this.launchActive = false;
+      this.launchGoAt = this.launchT;
+      bus.emit('launch', { stage: 'go' });
+      this.pursuit.gap = PURSUIT.maxGap; // the chase always starts with a full gap
+      this.camRig.kick(4);
+      // perfect launch: throttle pressed right on GO (and not held before)
+      this.awaitPerfect = !this.launchHeldEarly;
+      this.perfectT = 0;
+    } else if (stage !== this.launchStage) {
+      this.launchStage = stage;
+      bus.emit('launch', { stage });
+    }
+  }
+
+  updateRunTiming(dt, input) {
+    if (this.launchActive) return;
+    this.runTime += dt;
+    // perfect launch window after GO
+    if (this.awaitPerfect) {
+      this.perfectT += dt;
+      if (input.throttle && this.perfectT <= LAUNCH.perfectWindow) {
+        this.awaitPerfect = false;
+        this.player.addTurbo(LAUNCH.perfectTurbo);
+        bus.emit('popup', { text: 'PERFECT LAUNCH!', color: '#7cf29a', size: 32 });
+      } else if (this.perfectT > LAUNCH.perfectWindow) {
+        this.awaitPerfect = false;
+      }
+    }
+    if (!this.quarterMileDone && this.player.d / HUD.pixelsPerMeter >= LAUNCH.quarterMileM) {
+      this.quarterMileDone = true;
+      bus.emit('popup', { text: `QUARTER MILE: ${this.runTime.toFixed(1)}s`, color: '#ffd84a', size: 30 });
+    }
+  }
+
+  // =========================================================================
+  // RIVERS (Top End croc crossings)
+  // =========================================================================
+  updateRivers(dt) {
+    const p = this.player;
+    // create River objects for new rivers from the spawner
+    for (const r of this.spawner.rivers) {
+      if (!this.rivers.some((x) => x.d === r.d)) this.rivers.push(new River(this, r.d));
+    }
+    this.rivers = this.rivers.filter((r) => {
+      if (r.d < p.d - 1500) { r.destroy(); return false; }
+      r.update(dt, p);
+      return true;
+    });
+
+    if (p.dead || this.gameOver) return;
+
+    // Is the player in the water (on the dirt side) and not airborne?
+    for (const r of this.rivers) {
+      if (r.contains(p.x, p.d) && !p.airborne) {
+        this.onCrocDeath(r);
+        return;
+      }
+    }
+  }
+
+  onCrocDeath(river) {
+    const p = this.player;
+    river.lunge(p.x, p.d);
+    // splash
+    for (let i = 0; i < 26; i++) {
+      const a = Math.random() * Math.PI * 2, sp = rand(60, 220);
+      this.particles.emit({
+        x: p.x, y: p.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rand(0.5, 1.0),
+        s0: 0.5, s1: rand(1.2, 2.2), a0: 0.8, a1: 0, tint: 0xb9c9a0,
+      });
+    }
+    p.bust();
+    this.camRig.kick(16);
+    this.endRun('crocs');
+  }
+
+  /** Called when a ramp launches the player. Remember which river (if any) it guards. */
+  // =========================================================================
+  // ZONES: banner when the landscape changes (Red Centre <-> Top End)
+  // =========================================================================
+  updateZones() {
+    const name = zoneName(this.player.d);
+    if (name !== this.zone) {
+      this.zone = name;
+      bus.emit('banner', { text: `ENTERING THE ${name}` });
+    }
+  }
+
+  // =========================================================================
+  // COLLISIONS (grounded car vs entity groups)
+  handleCollisions() {
+    const p = this.player;
+    p.onRough = false;
+    // pickups can be collected on the ground AND while airborne if low
+    if (!p.dead) {
+      const pr = p.hitRect();
+      const pad = PICKUP.radius;
+      for (const k of this.entities.query(GROUPS.PICKUP, { l: pr.l - pad, r: pr.r + pad, t: pr.t - pad, b: pr.b + pad })) k.onPlayerHit(p, this);
+    }
+    if (p.dead || p.airborne) return; // airborne = flies over everything
+    for (const z of this.entities.query(GROUPS.ZONE, p.hitRect())) z.onPlayerHit(p, this);
+    for (const r of this.entities.query(GROUPS.RAMP, p.hitRect())) r.onPlayerHit(p, this);
+    if (p.airborne) return; // a ramp just launched us
+    for (const e of this.entities.query(GROUPS.SOLID, p.hitRect())) e.onPlayerHit(p, this);
+    for (const h of this.entities.query(GROUPS.HAZARD, p.hitRect())) h.onPlayerHit(p, this); // potholes etc.
+  }
+
+  /** Collected a pickup. Never slows the player. */
+  onPickup(pk) {
+    const p = this.player;
+    const info = PICKUP_TYPES[pk.type];
+    let text = info.label;
+    if (pk.type === 'health') {
+      const before = p.hp;
+      p.hp = Math.min(CAR.maxHp, p.hp + PICKUP.healthAmount);
+      text = `HEALTH +${Math.round(p.hp - before)}`;
+    } else if (pk.type === 'turbo') {
+      p.addTurbo(PICKUP.turboAmount);
+      text = 'TURBO CANISTER';
+    } else {
+      if (pk.type === 'ammo') {
+        this.inventory.ammo = Math.min(COPS.ammoMax, this.inventory.ammo + COPS.ammoPerPickup);
+        text = `AMMO +${COPS.ammoPerPickup}`;
+      } else {
+        this.inventory[pk.type] = Math.min(PICKUP.inventoryMax, this.inventory[pk.type] + 1);
+        text = `${info.label} +1`;
+      }
+    }
+    for (let i = 0; i < 10; i++) {
+      const a = Math.random() * Math.PI * 2, sp = rand(60, 200);
+      this.particles.emit({
+        x: pk.x, y: pk.y - 10, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rand(0.3, 0.6),
+        s0: 0.5, s1: 0.2, a0: 1, a1: 0, tint: parseInt(info.color.slice(1), 16),
+      });
+    }
+    bus.emit('popup', { text, color: info.color, size: 24 });
+    bus.emit('pickup', { type: pk.type });
+  }
+
+  /** Drove over a pothole: jolt + shake + popup. */
+  onPothole(hole, { big }) {
+    this.camRig.kick(big ? POTHOLE.bigShake : POTHOLE.shake);
+    for (let i = 0; i < (big ? 12 : 6); i++) {
+      const a = Math.random() * Math.PI * 2, sp = rand(40, 160);
+      this.particles.emit({
+        x: hole.x, y: hole.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, life: rand(0.3, 0.6),
+        s0: 0.4, s1: 0.9, a0: 0.9, a1: 0, tint: 0x2a2433,
+      });
+    }
+    bus.emit('popup', { text: 'POTHOLE!', color: '#ffd0a0', size: 20 });
+  }
+
+  /**
+   * CLOSE CALLS: passing within a few px of a solid obstacle without touching it
+   * pays a little score and refills the turbo meter.
+   */
+  checkNearMisses() {
+    const p = this.player;
+    if (p.dead || p.airborne) return;
+    const m = NEAR_MISS_MARGIN;
+    const pr = p.hitRect();
+    for (const e of this.entities.all) {
+      if (e.group !== GROUPS.SOLID || !e.solid || e.nearDone) continue;
+      if (e.hittable === false) continue; // roo high in a hop: you pass under it
+      if (Math.abs(e.d - p.d) > 160) continue;
+      const er = e.rect();
+      const overlapsWide = er.l < pr.r + m && er.r > pr.l - m && er.t < pr.b + m && er.b > pr.t - m;
+      if (overlapsWide) e.nearFlag = true;
+      // award once we have driven past it
+      if (e.nearFlag && p.d > e.d + e.hitH / 2 + 20) {
+        e.nearDone = true;
+        const key = e.rbId ? 'rb' + e.rbId : e;
+        if (this.awardedNear.has(key)) continue;
+        this.awardedNear.add(key);
+        this.bonusBank += 50;
+        p.addTurbo(TURBO.fromNearMiss);
+        bus.emit('popup', { text: 'CLOSE CALL  +50', color: '#9be7ff', size: 22 });
+      }
+    }
+  }
+
+  /** Hit a kangaroo (called by Kangaroo). Dust + fur puffs and a popup. */
+  onRooHit(roo) {
+    for (let i = 0; i < 12; i++) {
+      this.particles.emit({
+        x: roo.x + rand(-14, 14), y: roo.y + rand(-20, 20), vx: rand(-140, 140), vy: rand(-160, 40), life: rand(0.4, 0.8),
+        s0: 0.5, s1: rand(1, 1.8), a0: 0.7, a1: 0, tint: i % 2 ? 0xb07a4a : 0xd9b48a,
+      });
+    }
+    bus.emit('popup', { text: 'ROO STRIKE!', color: '#ffb86b', size: 24 });
+  }
+
+  /** An obstacle hurt the player (called by Obstacle). Spawns debris sparks. */
+  onCollision(entity, scale) {
+    const n = Math.round(6 + scale * 6);
+    for (let i = 0; i < n; i++) this.spark(entity.x, entity.y);
+  }
+
+  /** The player touched a ramp: 'launch' | 'clip' | 'hop'. */
+  onRamp(ramp, result) {
+    if (result === 'clip') {
+      bus.emit('popup', { text: 'CLIPPED THE RAMP EDGE!', color: '#ff6b5e', size: 24 });
+      for (let i = 0; i < 8; i++) this.spark(this.player.x, this.player.y);
+    } else if (result === 'launch') {
+      this.camRig.kick(3);
+    }
+  }
+
+  // =========================================================================
+  // PLAYER EVENTS -> score, popups, effects
+  setupPlayerEvents() {
+    const ev = this.player.events;
+
+    ev.on('turboStart', () => {
+      this.camRig.turboKick();
+      bus.emit('turboStart');
+    });
+
+    ev.on('hit', ({ damage, x, y, pothole, cop }) => {
+      if (pothole) {
+        // potholes barely touch the chase gap (speed should keep flowing)
+        this.pursuit.penalize(POTHOLE.gapPenalty);
+        return;
+      }
+      this.camRig.kick(7 + Math.min(14, damage * 0.55));
+      for (let i = 0; i < 6; i++) this.spark(x, y);
+      // cop rams/shots don't shrink the gap (no snowballing) - they already have you
+      if (!cop) this.pursuit.penalize(PURSUIT.hitPenaltyBase + damage * PURSUIT.hitPenaltyPerDamage);
+      bus.emit('hit', { damage });
+    });
+
+    ev.on('wall', ({ side }) => {
+      for (let i = 0; i < 10; i++) this.spark(this.player.x + side * 18, this.player.y + rand(-20, 20));
+    });
+
+    ev.on('driftEnd', ({ points, mult, boost }) => {
+      this.driftBank += points;
+      bus.emit('popup', { text: `DRIFT x${mult}  +${points}`, color: '#ffb02e', size: 30 });
+      if (boost > 0) {
+        bus.emit('popup', { text: 'DRIFT BOOST!', color: '#5ee7ff', size: 26 });
+        this.camRig.kick(5);
+        for (let i = 0; i < 14; i++) this.flame(true);
+      }
+    });
+
+    ev.on('driftLost', ({ points }) => {
+      bus.emit('popup', { text: `DRIFT LOST  -${points}`, color: '#ff6b5e', size: 24 });
+    });
+
+    ev.on('land', (info) => this.onLand(info));
+
+    ev.on('dead', () => this.onDead());
+  }
+
+  onLand({ time, hop, startD, endD }) {
+    const p = this.player;
+    if (p.dead) return;
+    if (hop) { this.landingDust(0.4); return; }
+
+    // Did we come down ON something?
+    const under = this.entities.query(GROUPS.SOLID, p.hitRect());
+    if (under.length) {
+      p.invuln = 0; // landing on an obstacle always hurts
+      p.takeHit({ damage: AIR.landDamageOnObstacle, speedLoss: AIR.landSpeedLossOnObstacle, x: under[0].x, y: under[0].y });
+      for (const e of under) {
+        if (!e.def) { /* roos and other entities: just get knocked out of the way */ e.solid = false; }
+        else if (e.def.kind === 'static' || e.def.kind === 'heavy') e.pushPlayerOut(p);
+        else e.knockAway(p);
+      }
+      this.camRig.kick(18);
+      bus.emit('popup', { text: 'BAD LANDING!', color: '#ff6b5e', size: 30 });
+      this.landingDust(1);
+      return;
+    }
+
+    // Clean landing: bump + shake + dust + points.
+    const pts = Math.round((time * AIR.pointsPerSec) / 10) * 10;
+    this.airBank += pts;
+    p.addTurbo(time * TURBO.fromAirPerSec);
+    bus.emit('popup', { text: `AIR ${time.toFixed(1)}s  +${pts}`, color: '#7cf29a', size: 30 });
+
+    // Bonus for every roadblock we flew over.
+    const over = new Set();
+    for (const e of this.entities.all) {
+      if (e.rbId && !this.awardedRoadblocks.has(e.rbId) && e.d > startD && e.d < endD) over.add(e.rbId);
+    }
+    for (const id of over) {
+      this.awardedRoadblocks.add(id);
+      this.airBank += AIR.overRoadblockBonus;
+      bus.emit('popup', { text: `ROADBLOCK CLEARED  +${AIR.overRoadblockBonus}`, color: '#ffd84a', size: 24 });
+    }
+
+    // Croc river jump: took off before the water and came down past it, on the dirt side?
+    for (const r of this.rivers) {
+      if (r.cleared) continue;
+      const wNear = r.d - RIVER.waterWidth / 2, wFar = r.d + RIVER.waterWidth / 2;
+      const offRoad = Math.abs(p.x - cx2(p.d)) > ROAD_HALF - 2;
+      if (offRoad && startD < wNear && endD > wFar) {
+        r.cleared = true;
+        this.airBank += RIVER.clearBonus;
+        p.addTurbo(RIVER.clearTurbo);
+        bus.emit('popup', { text: `CROC JUMP  +${RIVER.clearBonus}`, color: '#ffd84a', size: 34 });
+      }
+    }
+
+    const power = clamp(time / 1.2, 0.4, 1.6);
+    this.camRig.kick(AIR.bumpShake * power);
+    p.vel.x *= 0.98; p.vel.f *= 0.97;
+    this.landingDust(power);
+  }
+
+  onDead() {
+    this.endRun('wrecked');
+  }
+
+  /** Chasers caught up: boxed in. */
+  onBusted() {
+    this.player.bust();
+    this.endRun('busted');
+  }
+
+  endRun(reason) {
+    if (this.gameOver) return;
+    this.gameOver = true;
+    this.endReason = reason;
+    const score = this.score;
+    this.finalScore = score; // freeze the score (the wreck keeps sliding a bit)
+    if (score > this.best) {
+      this.best = score;
+      this.newBest = true;
+      this.saveBest(score);
+    }
+    this.camRig.kick(reason === 'busted' ? 10 : 22);
+    for (let i = 0; i < (reason === 'busted' ? 10 : 40); i++) this.spark(this.player.x, this.player.y);
+    for (let i = 0; i < 14; i++) {
+      this.particles.emit({
+        x: this.player.x + rand(-20, 20), y: this.player.y + rand(-30, 30), vx: rand(-60, 60), vy: rand(-80, -10),
+        life: 1.6, s0: 1, s1: 3, a0: 0.7, a1: 0, tint: 0x333333,
+      });
+    }
+    bus.emit('gameover');
+  }
+
+  // =========================================================================
+  // EFFECTS: skid marks, tyre smoke / dust, turbo flames, damage smoke
+  effects(dt, input) {
+    const p = this.player;
+    if (p.dead && p.vel.f < 5) return;
+
+    // Rear wheel positions in world space (nose vector n, right vector r).
+    const nx = Math.sin(p.heading), ny = -Math.cos(p.heading);
+    const rx = Math.cos(p.heading), ry = Math.sin(p.heading);
+    const rear = { x: p.x - nx * 34, y: p.y - ny * 34 };
+    const wheels = [
+      { x: rear.x - rx * 16, y: rear.y - ry * 16 },
+      { x: rear.x + rx * 16, y: rear.y + ry * 16 },
+    ];
+    const grounded = !p.airborne && !p.dead;
+    const onAsphalt = p.offroad < 0.6;
+
+    // --- skid marks
+    const braking = input.brake && p.vel.f > 250;
+    const skidding = grounded && onAsphalt && ((p.drifting && Math.abs(p.slip) > 0.1) || braking);
+    if (skidding) {
+      const dx = p.x - this.lastSkid.x, dy = p.y - this.lastSkid.y;
+      if (dx * dx + dy * dy > DRIFT.skidSpacing * DRIFT.skidSpacing) {
+        const ang = Math.atan2(p.vel.x, p.vel.f) * DEG;
+        const a = p.drifting ? clamp(0.35 + Math.abs(p.slip), 0.35, 0.9) : 0.35;
+        for (const w of wheels) this.skids.add(w.x, w.y, ang, a);
+        this.lastSkid.x = p.x; this.lastSkid.y = p.y;
+      }
+    } else {
+      this.lastSkid.x = p.x; this.lastSkid.y = p.y;
+    }
+
+    // --- tyre smoke (asphalt) or dust (dirt) while sliding
+    if (grounded && p.drifting && Math.abs(p.slip) > 0.08) {
+      this.smokeAcc += dt * 70 * clamp(Math.abs(p.slip) / 0.4, 0.4, 1.5);
+      while (this.smokeAcc >= 1) {
+        this.smokeAcc -= 1;
+        const w = wheels[Math.random() < 0.5 ? 0 : 1];
+        if (p.offroad > 0.5) this.dust(w.x, w.y, 1.3);
+        else this.smoke(w.x, w.y);
+      }
+    }
+
+    // --- dust kicked up while driving on dirt
+    if (grounded && p.offroad > 0.3 && p.vel.f > 120) {
+      this.dustAcc += dt * OFFROAD.dustRate * clamp(p.vel.f / 500, 0.3, 1.3) * p.offroad;
+      while (this.dustAcc >= 1) {
+        this.dustAcc -= 1;
+        const w = wheels[Math.random() < 0.5 ? 0 : 1];
+        this.dust(w.x, w.y, 1);
+      }
+    }
+
+    // --- turbo flames
+    if (p.turboActive) {
+      this.flameAcc += dt * 90;
+      while (this.flameAcc >= 1) { this.flameAcc -= 1; this.flame(false); }
+    }
+
+    // --- damaged car smokes
+    if (!p.dead && p.hp < 35 && Math.random() < dt * 14) {
+      this.particles.emit({
+        x: p.x + nx * 36 + rand(-6, 6), y: p.y + ny * 36 + rand(-6, 6), vx: rand(-12, 12), vy: rand(-50, -20),
+        life: 0.9, s0: 0.4, s1: 1.3, a0: 0.55, a1: 0, tint: 0x222222,
+      });
+    }
+  }
+
+  smoke(x, y) {
+    const p = this.player;
+    this.particles.emit({
+      x: x + rand(-4, 4), y: y + rand(-4, 4),
+      vx: -p.vel.x * 0.15 + rand(-25, 25), vy: p.vel.f * 0.1 + rand(-25, 25),
+      life: rand(0.5, 0.9), s0: 0.45, s1: rand(1.3, 2.1), a0: 0.55, a1: 0, tint: 0xe6e6e6, rot: rand(-60, 60),
+    });
+  }
+
+  dust(x, y, size) {
+    const p = this.player;
+    this.particles.emit({
+      x: x + rand(-5, 5), y: y + rand(-5, 5),
+      vx: -p.vel.x * 0.1 + rand(-35, 35), vy: p.vel.f * 0.12 + rand(-30, 30),
+      life: rand(0.5, 1.0), s0: 0.4 * size, s1: rand(1.4, 2.2) * size, a0: 0.55, a1: 0, tint: COLORS.dust, rot: rand(-40, 40),
+    });
+  }
+
+  spark(x, y) {
+    this.particles.emit({
+      x, y, vx: rand(-220, 220), vy: rand(-220, 220), life: rand(0.2, 0.5), drag: 3,
+      s0: rand(0.5, 1), s1: 0.1, a0: 1, a1: 0, tex: 'spark', tint: 0xffc24a, add: true, depth: 31,
+    });
+  }
+
+  flame(burst) {
+    const p = this.player;
+    const nx = Math.sin(p.heading), ny = -Math.cos(p.heading);
+    const bx = p.x - nx * 54, by = p.y - ny * 54;
+    this.particles.emit({
+      x: bx + rand(-5, 5), y: by + rand(-3, 3),
+      vx: -nx * (burst ? 260 : 160) + rand(-30, 30), vy: -ny * (burst ? 260 : 160) + rand(-30, 30),
+      life: rand(0.15, 0.3), s0: 0.6, s1: 0.1, a0: 1, a1: 0, tex: 'puff',
+      tint: Math.random() < 0.5 ? 0xff8a1f : 0x4fc3ff, add: true, depth: 18,
+    });
+  }
+
+  landingDust(power) {
+    const p = this.player;
+    const n = Math.round(10 + 10 * power);
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, s = rand(60, 180) * power;
+      this.particles.emit({
+        x: p.x + Math.cos(a) * 14, y: p.y + Math.sin(a) * 14, vx: Math.cos(a) * s, vy: Math.sin(a) * s,
+        life: rand(0.5, 1.0), s0: 0.6, s1: rand(1.6, 2.6), a0: 0.6, a1: 0, tint: COLORS.dust, rot: rand(-50, 50),
+      });
+    }
+  }
+
+  // =========================================================================
+  // SCORE
+  get score() {
+    if (this.finalScore !== undefined) return this.finalScore;
+    return Math.floor(this.player.d / HUD.pixelsPerMeter) + Math.round(this.driftBank + this.airBank + this.bonusBank);
+  }
+
+  loadBest() {
+    try { return parseInt(localStorage.getItem(SCORE.storageKey) || '0', 10) || 0; } catch (e) { return 0; }
+  }
+
+  saveBest(v) {
+    try { localStorage.setItem(SCORE.storageKey, String(v)); } catch (e) { /* private mode etc. */ }
+  }
+
+  // =========================================================================
+  // DEBUG helpers (used by the automated play-tests; handy in the console too:
+  //   game.scene.keys.Game.debugTeleport(8000))
+  debugTeleport(d) {
+    const p = this.player;
+    p.d = d;
+    p.x = centerX(d);
+    p.heading = roadAngle(d);
+    this.spawner.skipTo(d + 300);
+    this.spawner.nextRoadblockD = Math.max(this.spawner.nextRoadblockD, d + 4000);
+    this.entities.cull(d - 100);
+    this.pursuit.gap = PURSUIT.maxGap;
+    this.quarterMileDone = true; // debug jumps shouldn't trigger the quarter-mile popup
+    this.launchActive = false;
+    if (this.treeStage !== undefined) {}
+    bus.emit('launch', { stage: 'hide' });
+  }
+
+  debugCenter(d) { return centerX(d); }
+
+  // =========================================================================
+  // HUD DATA (read by UIScene every frame)
+  hudState() {
+    const p = this.player;
+    const rb = this.spawner.nextRoadblockAhead(p.d);
+    let warn = null;
+    if (rb) {
+      const ahead = rb.d - p.d;
+      if (ahead < SPAWN.roadblockWarnDistance && ahead > -30) {
+        const v = this.camRig.view;
+        warn = {
+          distM: Math.max(0, Math.round(ahead / HUD.pixelsPerMeter)),
+          gapScreenX: (rb.gapX - v.cx) * this.camRig.zoom + GAME_WIDTH / 2,
+          urgent: ahead < 900,
+        };
+      }
+    }
+    // croc river warning
+    let riverWarn = null;
+    const rv = this.spawner.nextRiverAhead(p.d);
+    if (rv) {
+      const ahead = rv.d - RIVER.waterWidth / 2 - p.d;
+      if (ahead < RIVER.warnDistance && ahead > -RIVER.waterWidth) {
+        const offRoad = Math.abs(p.x - cx2(p.d)) > ROAD_HALF - 2;
+        riverWarn = { distM: Math.max(0, Math.round(ahead / HUD.pixelsPerMeter)), offRoad };
+      }
+    }
+    return {
+      riverWarn,
+      zone: this.zone,
+      speedKmh: Math.round(p.speed * HUD.speedToKmh),
+      distM: Math.floor(p.d / HUD.pixelsPerMeter),
+      score: this.score,
+      best: Math.max(this.best, this.score),
+      newBest: !!this.newBest,
+      hp: p.hp, maxHp: CAR.maxHp,
+      gap: this.pursuit.gap, maxGap: PURSUIT.maxGap, danger: this.pursuit.danger,
+      launchActive: this.launchActive,
+      vanScreenY: (p.y - this.cameras.main.midPoint.y) * this.cameras.main.zoom + GAME_HEIGHT / 2,
+      boxT: this.cops.boxT, bustTime: COPS.bustTime, boxed: this.cops.boxed,
+      copKills: this.cops.kills, copCount: this.cops.activeCount,
+      paceKmh: Math.round(this.pursuit.paceAt(p.d) * HUD.speedToKmh), paceSpeed: this.pursuit.paceAt(p.d),
+      belowPace: p.vel.f < this.pursuit.paceAt(p.d),
+      endReason: this.endReason,
+      turbo: p.turbo, turboActive: p.turboActive,
+      inventory: this.inventory,
+      boosting: p.boostTimer > 0,
+      drifting: p.drifting, sliding: p.sliding,
+      driftMult: p.driftMult, driftPoints: Math.round(p.driftPoints),
+      speed01: clamp(p.speed / CAR.maxSpeed, 0, 1.5),
+      airborne: p.airborne,
+      gameOver: this.gameOver,
+      warn,
+    };
+  }
+}
