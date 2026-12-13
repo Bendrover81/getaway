@@ -963,9 +963,11 @@ export default class GameScene extends Phaser.Scene {
   }
 
   /**
-   * Vehicles still above the viewport. Each marker is the lane the vehicle
-   * occupies, in screen pixels, plus how close it is to entering (0 far .. 1 now).
-   * A road train is one marker, cleared when its nearest trailer reaches the screen.
+   * Things still above the viewport. Each marker is the lane it will cross,
+   * in screen pixels, plus how close it is (0 far .. 1 now).
+   *   car / solid  red chevron (a solid obstacle near the road)
+   *   train        wider double chevron, one per road train
+   *   pickup       green diamond
    */
   trafficWarnings() {
     const cam = this.cameras.main;
@@ -977,13 +979,12 @@ export default class GameScene extends Phaser.Scene {
     const midX = cam.scrollX + width / 2;
     const pending = [];
     for (const e of this.entities.all) {
-      if (!e.alive || e.knocked || !e.def) continue;
-      let kind = null;
+      if (!e.alive || e.knocked) continue;
+      const kind = this.laneWarnKind(e);
+      if (!kind) continue;
       let nearD = e.d;
-      let nearH = e.hitH;
-      if (e.def.kind === 'traffic') kind = 'car';
-      else if (e.defKey === 'rtcab') {
-        kind = 'train';
+      let nearH = e.hitH || 40;
+      if (kind === 'train') {
         for (const t of this.entities.all) {
           if (!t.alive || t.knocked || t.defKey !== 'rttrailer') continue;
           if (Math.abs((t.offset ?? 0) - (e.offset ?? 0)) > 24) continue;
@@ -993,12 +994,13 @@ export default class GameScene extends Phaser.Scene {
           }
         }
       }
-      if (!kind) continue;
       // Near edge (closer to the player, larger world y) is still above the screen?
       const gap = worldTop - (-nearD + nearH / 2);
       if (gap <= 0 || gap > TRAFFIC_WARN.range) continue;
-      // Lane where this vehicle will cross the top edge, in screen pixels.
-      const laneX = cx2(-worldTop) + (e.offset ?? 0);
+      const off = e.offset != null ? e.offset : (e.x - cx2(e.d));
+      if (kind === 'solid' && Math.abs(off) > ROAD_HALF + TRAFFIC_WARN.nearRoad) continue;
+      // Lane where this will cross the top edge, in screen pixels.
+      const laneX = cx2(-worldTop) + off;
       pending.push({
         kind,
         x: (laneX - midX) * zoom + width / 2,
@@ -1008,9 +1010,20 @@ export default class GameScene extends Phaser.Scene {
     pending.sort((a, b) => b.closeness - a.closeness);
     const kept = [];
     for (const w of pending) {
-      if (kept.some((k) => k.kind === w.kind && Math.abs(k.x - w.x) < 14)) continue;
+      if (kept.some((k) => k.kind === w.kind && Math.abs(k.x - w.x) < 16)) continue;
       kept.push(w);
     }
     return kept;
+  }
+
+  /** 'car' | 'train' | 'solid' | 'pickup' | null */
+  laneWarnKind(e) {
+    if (e.group === 'pickup' && e.type) return 'pickup';
+    if (!e.def || e.solid === false) return null;
+    if (e.def.kind === 'zone' || e.defKey === 'rttrailer' || e.defKey === 'roosign') return null;
+    if (e.def.kind === 'traffic') return 'car';
+    if (e.defKey === 'rtcab') return 'train';
+    if (e.def.kind === 'static' || e.def.kind === 'knock' || e.def.kind === 'heavy') return 'solid';
+    return null;
   }
 }

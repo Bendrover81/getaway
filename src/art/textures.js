@@ -546,11 +546,9 @@ function pickupTextures(scene) {
   g.fillStyle(0xf0f0f0, 1);
   for (let i = -2; i <= 2; i++) g.fillTriangle(c + i * 7 - 3, c + 5, c + i * 7, c - 11, c + i * 7 + 3, c + 5);
   bake(g, 'pk-spikes', S, S);
-  // ammo: bullet
+  // ammo: sidearm silhouette (also the HUD gun slot)
   g = gfx(scene); base(g, 0xffd84a, 0x5a4a1a);
-  g.fillStyle(0xd9a441, 1); g.fillRect(c - 6, c - 4, 12, 17);
-  g.fillStyle(0xf2c766, 1); g.fillTriangle(c - 6, c - 4, c, c - 15, c + 6, c - 4);
-  g.fillStyle(0x8a6520, 1); g.fillRect(c - 7, c + 11, 14, 3);
+  paintGunIcon(g, c);
   bake(g, 'pk-ammo', S, S);
 
   paintColourblindPickups(scene);
@@ -662,14 +660,56 @@ function paintColourblindPickups(scene) {
     }
     letter(ctx, 'S');
   });
-  // ammo: vermilion circle + A
+  // ammo: vermilion disc, the same sidearm, plus an A so it isn't hue-only
   make('pk-ammo-cb', (ctx) => {
     disc(ctx, '#D55E00');
+    paintGunCanvas(ctx, 30, 26, 1.05);
     ctx.fillStyle = '#F0E442';
-    ctx.fillRect(22, 24, 12, 16);
-    ctx.beginPath(); ctx.moveTo(22, 24); ctx.lineTo(28, 12); ctx.lineTo(34, 24); ctx.closePath(); ctx.fill();
-    letter(ctx, 'A');
+    ctx.font = 'bold 13px Arial, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('A', 16, 16);
   });
+}
+
+/** Classic sidearm, barrel to the right. Thick shapes so it reads in the HUD. */
+function paintGunIcon(g, c) {
+  g.fillStyle(0x141414, 1);
+  g.fillRoundedRect(c - 1, c - 15, 20, 7, 1);          // slide
+  g.fillRect(c + 17, c - 14, 5, 5);                    // muzzle
+  g.fillRoundedRect(c - 8, c - 9, 14, 8, 2);           // frame
+  g.fillTriangle(c - 9, c - 2, c - 1, c - 2, c - 12, c + 15); // grip
+  g.fillTriangle(c - 1, c - 2, c + 3, c - 1, c - 5, c + 13);
+  g.fillStyle(0xf4f4f4, 0.9);
+  g.fillRect(c + 1, c - 14, 12, 2);                    // slide highlight
+  g.lineStyle(2.2, 0x141414, 1);
+  g.beginPath();
+  g.moveTo(c - 1, c - 1);
+  g.lineTo(c + 7, c - 1);
+  g.lineTo(c + 7, c + 6);
+  g.lineTo(c + 1, c + 6);
+  g.strokePath();
+}
+
+function paintGunCanvas(ctx, x, y, scale) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  ctx.fillStyle = '#141414';
+  ctx.fillRect(-1, -15, 20, 7);
+  ctx.fillRect(17, -14, 5, 5);
+  ctx.fillRect(-8, -9, 14, 8);
+  ctx.beginPath();
+  ctx.moveTo(-9, -2); ctx.lineTo(-1, -2); ctx.lineTo(-12, 15); ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(-1, -2); ctx.lineTo(3, -1); ctx.lineTo(-5, 13); ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#f4f4f4';
+  ctx.fillRect(1, -14, 12, 2);
+  ctx.strokeStyle = '#141414';
+  ctx.lineWidth = 2.2;
+  ctx.strokeRect(-1, -1, 8, 7);
+  ctx.restore();
 }
 
 function roundRect(ctx, x, y, w, h, r) {

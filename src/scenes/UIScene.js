@@ -489,9 +489,11 @@ export default class UIScene extends Phaser.Scene {
     }
   }
 
-  // ---- traffic still off the top of the screen --------------------------------
-  // Cars: one compact light chevron. Road trains: a wider amber double chevron.
-  // Both sit on the vehicle's lane at the top edge, and grow / pulse as it closes.
+  // ---- lane markers for anything still off the top of the screen -------------
+  // Obstacles (cars and solids): one crisp red chevron. Road trains: a wider
+  // double red chevron. Pickups: a green diamond. Colourblind mode swaps the
+  // inks and adds a triangle (danger) or a plus (pickup) so hue is never the
+  // only difference.
   drawTrafficWarn(s) {
     const g = this.trafficG;
     g.clear();
@@ -502,42 +504,61 @@ export default class UIScene extends Phaser.Scene {
       const c = clamp(w.closeness, 0, 1);
       const pulse = 0.5 + 0.5 * Math.sin(now * lerp(2.4, 7.2, c) * Math.PI * 2);
       const scale = lerp(0.78, 1.2, c) * (1 + pulse * lerp(0.04, 0.16, c));
-      const alpha = clamp(lerp(0.5, 1, c) * (0.78 + 0.22 * pulse), 0, 1);
+      const alpha = clamp(lerp(0.55, 1, c) * (0.82 + 0.18 * pulse), 0, 1);
       const x = clamp(w.x, 20, W - 20);
-      if (w.kind === 'train') this.trainMark(g, x, 4, scale, alpha);
-      else this.carMark(g, x, 4, scale, alpha);
+      if (w.kind === 'train') this.trainMark(g, x, 2, scale, alpha);
+      else if (w.kind === 'pickup') this.pickupMark(g, x, 2, scale, alpha);
+      else this.carMark(g, x, 2, scale, alpha);
     }
   }
 
   carMark(g, x, y, s, a) {
-    const w = 9 * s, h = 8 * s, t = 3.1 * s;
+    const w = 9 * s, h = 8 * s, t = 3.2 * s;
     const cb = isColourblind();
-    const fill = cb ? CB.sky : 0xfff4c4;
-    this.paintChevron(g, x, y, w, h, t + 2.4, 0x000000, a * 0.92);
+    const fill = cb ? CB.vermilion : 0xff2430;
+    this.paintChevron(g, x, y, w, h, t + 2.6, 0x000000, a * 0.95);
     this.paintChevron(g, x, y, w, h, t, fill, a);
-    if (cb) {
-      g.fillStyle(0x000000, a);
-      g.fillCircle(x, y + h + 7 * s, 5.2 * s);
-      g.fillStyle(CB.yellow, a);
-      g.fillCircle(x, y + h + 7 * s, 3.2 * s);
-    }
+    if (cb) this.warnTriangle(g, x, y + h + 2 * s, s, a);
   }
 
   trainMark(g, x, y, s, a) {
-    const w = 17 * s, h = 7 * s, t = 3.3 * s, gap = 6.2 * s;
+    const w = 18 * s, h = 7 * s, t = 3.4 * s, gap = 6.4 * s;
     const cb = isColourblind();
-    const fill = cb ? CB.vermilion : 0xff8c14;
-    const fill2 = cb ? CB.orange : 0xffc14a;
-    this.paintChevron(g, x, y, w, h, t + 2.6, 0x000000, a * 0.92);
-    this.paintChevron(g, x, y + gap, w, h, t + 2.6, 0x000000, a * 0.92);
+    const fill = cb ? CB.vermilion : 0xff2430;
+    const fill2 = cb ? CB.orange : 0xff5a4a;
+    this.paintChevron(g, x, y, w, h, t + 2.8, 0x000000, a * 0.95);
+    this.paintChevron(g, x, y + gap, w, h, t + 2.8, 0x000000, a * 0.95);
     this.paintChevron(g, x, y, w, h, t, fill, a);
     this.paintChevron(g, x, y + gap, w, h, t, fill2, a);
+    if (cb) this.warnTriangle(g, x, y + h + gap + 2 * s, s * 1.25, a);
+  }
+
+  pickupMark(g, x, y, s, a) {
+    const cb = isColourblind();
+    const r = 7.2 * s;
+    const cy = y + r + 1;
+    const fill = cb ? CB.sky : 0x2ee86a;
+    this.diamond(g, x, cy, r + 2.4, 0x000000, a * 0.95);
+    this.diamond(g, x, cy, r, fill, a);
     if (cb) {
-      g.fillStyle(0x000000, a);
-      g.fillRect(x - 10 * s, y + h + gap + 3 * s, 20 * s, 5 * s);
-      g.fillStyle(CB.white, a);
-      g.fillRect(x - 8 * s, y + h + gap + 4 * s, 16 * s, 3 * s);
+      g.fillStyle(0x102028, a);
+      g.fillRect(x - 1.4 * s, cy - 4.2 * s, 2.8 * s, 8.4 * s);
+      g.fillRect(x - 4.2 * s, cy - 1.4 * s, 8.4 * s, 2.8 * s);
     }
+  }
+
+  diamond(g, x, y, r, color, alpha) {
+    g.fillStyle(color, alpha);
+    g.fillTriangle(x, y - r, x + r, y, x, y + r);
+    g.fillTriangle(x, y - r, x - r, y, x, y + r);
+  }
+
+  warnTriangle(g, x, y, s, a) {
+    const w = 6.2 * s, h = 6.4 * s;
+    g.fillStyle(0x000000, a * 0.95);
+    g.fillTriangle(x, y - 1.2, x - w - 1.6, y + h + 2, x + w + 1.6, y + h + 2);
+    g.fillStyle(CB.yellow, a);
+    g.fillTriangle(x, y, x - w, y + h, x + w, y + h);
   }
 
   paintChevron(g, x, y, w, h, thick, color, alpha) {

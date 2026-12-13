@@ -274,10 +274,13 @@ export const SPAWN = {
   roadblockRampLead: 300,    // ramp this far before the roadblock
 };
 
-// Lane warnings for traffic that is still off the top of the screen.
-// `range` is how far (world px) past the viewport a vehicle can be and still show a marker.
+// Lane warnings for anything still off the top of the screen.
+// `range` is how far (world px) past the viewport a marker can sit.
+// `nearRoad` is how far past the asphalt edge a solid obstacle still earns a marker
+// (far outback scrub must not paint the whole top edge red).
 export const TRAFFIC_WARN = {
   range: 2700,
+  nearRoad: 200,
 };
 
 // ---------------------------------------------------------------------------
