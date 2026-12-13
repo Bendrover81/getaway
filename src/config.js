@@ -111,23 +111,23 @@ export const TURBO = {
 // DRIFTING (Space / on-screen DRIFT button)  <- the star of the game
 // ---------------------------------------------------------------------------
 export const DRIFT = {
-  minSpeed: 240,        // need this speed to start/keep a drift
-  grip: 1.1,            // grip while drifting (low = long slide)
-  turnMult: 1.7,        // nose swings faster while drifting
-  maxHeading: 0.95,     // nose can angle further from the road while drifting
-  kick: 0.38,           // rad the rear "steps out" when you pull the handbrake
-  alignRate: 0.5,       // nose re-centring while drifting with no steer input
-  handbrakeDrag: 60,    // px/s^2 lost while the handbrake is held
-  minSlip: 0.16,        // slip angle (rad) needed to count as a "real" drift for score
-  pointsPerSec: 220,    // base points per second of sliding (x multiplier)
-  multEvery: 1.0,       // seconds of sliding per +1 multiplier
+  minSpeed: 220,        // need this speed to start/keep a drift
+  grip: 0.95,           // loose enough for a long stylish slide; extreme angles firm up in the car
+  turnMult: 2.15,       // nose swings faster while drifting (snappy initiation)
+  maxHeading: 1.18,     // wide angle you can hold without it becoming a spin
+  kick: 0.72,           // rad the rear steps out the moment you pull the handbrake
+  alignRate: 0.28,      // nose stays hung out when you hold the slide; counter-steer catches it
+  handbrakeDrag: 18,    // very little speed lost while the handbrake is held
+  minSlip: 0.12,        // slip angle (rad) needed to count as a "real" drift for score
+  pointsPerSec: 260,    // base points per second of sliding (x multiplier)
+  multEvery: 0.85,      // seconds of sliding per +1 multiplier
   maxMult: 6,
-  minBoostTime: 0.9,    // slide at least this long for a boost on exit
-  boostPerSec: 90,      // boost strength per second of slide
-  boostMax: 240,        // cap on the boost (extra top speed)
-  boostDuration: 1.4,   // seconds the boost lasts
-  boostImpulse: 0.5,    // fraction of the boost applied instantly as a kick
-  skidSpacing: 9,       // px of travel between skid mark stamps
+  minBoostTime: 0.7,    // slide at least this long for a boost on exit
+  boostPerSec: 140,     // juicy boost per second of slide
+  boostMax: 340,        // cap on the boost (extra top speed)
+  boostDuration: 1.7,   // seconds the boost lasts
+  boostImpulse: 0.78,   // fraction of the boost applied instantly as a kick
+  skidSpacing: 6,       // px of travel between skid mark stamps (denser = thicker trail)
 };
 
 // ---------------------------------------------------------------------------
@@ -320,7 +320,11 @@ export const HUD = {
   pixelsPerMeter: 14.4, // = 3.6 / speedToKmh, so distance and speed readouts agree
 };
 
-export const SCORE = { storageKey: 'getaway.best' };
+export const SCORE = {
+  storageKey: 'getaway.best',   // legacy single best; still written so older reads keep working
+  boardKey: 'getaway.records',  // top-score board (score, distance, vehicle, date)
+  boardSize: 10,
+};
 
 // ---------------------------------------------------------------------------
 // COLOURS for placeholder graphics (0xRRGGBB)
@@ -447,12 +451,11 @@ export const RIVER = {
   spacing: 16000,             // px between rivers within a Top End zone
   waterWidth: 250,            // width of the water (along the road), px
 
-  bridgeNarrow: 66,           // how far each bridge railing sits INSIDE the asphalt edge (0 = road width). 66 = 1 lane each side
+  // No guard rails. The deck is the full road width, with shallow water on it.
   bridgeExtend: 40,           // bridge deck extends this far past the water each way
-  railingThickness: 12,
 
   rampLead: 80,              // ramp on the near bank, this far before the water
-  rampChanceSecond: 0.5,      // chance of a second ramp on the bank
+  rampChanceSecond: 0.55,     // chance of a second ramp on the bank, still aimed back at the road
 
   warnDistance: 2600,         // warning shows when the river is this far ahead
   recommendedKmh: 165,        // shown in the warning; dirt caps you ~167 km/h, turbo gives margin
@@ -461,6 +464,13 @@ export const RIVER = {
   clearTurbo: 0.35,
 
   crocCount: 3,               // crocs per side
+};
+
+// Shallow flood on the croc-bridge roadway (the deck, not the croc water).
+// 0.93 = a 7% slowdown that eases off as soon as the tyres leave it.
+export const SHALLOW = {
+  speedMult: 0.93,
+  blendRate: 5.5,
 };
 
 // ---------------------------------------------------------------------------

@@ -22,6 +22,7 @@ import { topEndMix, mixColor } from './Zones.js';
 
 export default class Road {
   constructor(scene) {
+    this.scene = scene;
     this.g = scene.add.graphics().setDepth(0);
     this.centers = [];
     this.rivers = []; // distances of river centres (set by the Spawner)
@@ -202,11 +203,23 @@ export default class Road {
         }
       }
 
-      // ---- BRIDGE: the bitumen crosses the river; concrete deck + railings ----
+      // ---- BRIDGE: full-width deck, no rails. Concrete only marks the lip. ----
       if (this.onBridge(dMid)) {
-        // deck is slightly lighter concrete at the edges
-        band(-ROAD_HALF, -ROAD_HALF + 12, 0x9a9188, 0.9);
-        band(ROAD_HALF - 12, ROAD_HALF, 0x9a9188, 0.9);
+        band(-ROAD_HALF, -ROAD_HALF + 8, 0x9a9188, 0.85);
+        band(ROAD_HALF - 8, ROAD_HALF, 0x9a9188, 0.85);
+      }
+
+      // Shallow flood sitting ON the roadway (the croc water off the edges is separate).
+      if (waterHere) {
+        const t = this.scene?.time?.now || 0;
+        const wave = 0.5 + 0.5 * Math.sin(dMid * 0.09 + t * 0.004);
+        const col = mixColor(0x6e8f55, 0xd7eeb4, 0.35 + 0.45 * wave);
+        band(-ROAD_HALF + 2, ROAD_HALF - 2, col, 0.4 + 0.1 * wave);
+        const rip = Math.sin(dMid * 0.16 + t * 0.006);
+        g.fillStyle(0xf4ffe8, 0.16 + 0.16 * wave);
+        g.fillEllipse(cB + rip * ROAD_HALF * 0.42, (yT + yB) / 2, 48 + wave * 36, 3.5);
+        g.fillStyle(0xffffff, 0.14);
+        g.fillEllipse(cB - rip * 36, yB - 3, 26, 2.5);
       }
     }
   }

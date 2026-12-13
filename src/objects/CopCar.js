@@ -14,6 +14,7 @@
 // ---------------------------------------------------------------------------
 import Phaser from 'phaser';
 import { COPS, ROAD_HALF, RIVER, RAMP, AIR } from '../config.js';
+import { copVariant } from '../vehicles.js';
 import Airborne, { airTimeFor, peakHeightFor } from '../systems/Airborne.js';
 import { GROUPS } from './Entity.js';
 import Kangaroo from './Kangaroo.js';
@@ -46,11 +47,14 @@ export default class CopCar {
     this.jumpFail = false;
     this.flashT = 0;                     // white flash when shot
     this.lightT = 0;                     // siren phase (seconds). Frozen while paused.
+    this.variant = o.variant || copVariant('highway');
+    this.hp = this.variant.hp ?? COPS.hp;
 
-    this.shadow = scene.add.image(this.x, this.y, 'police_a').setTint(0x000000).setAlpha(0.35).setDepth(12);
-    this.sprite = scene.add.image(this.x, this.y, 'police_a').setDepth(14);
-    this.glowR = scene.add.image(this.x, this.y, 'puff').setDepth(15).setBlendMode(Phaser.BlendModes.ADD).setTint(0xff2020).setScale(1.6);
-    this.glowB = scene.add.image(this.x, this.y, 'puff').setDepth(15).setBlendMode(Phaser.BlendModes.ADD).setTint(0x2a6bff).setScale(1.6);
+    const tex = this.variant.texA;
+    this.shadow = scene.add.image(this.x, this.y, tex).setTint(0x000000).setAlpha(0.35).setDepth(12);
+    this.sprite = scene.add.image(this.x, this.y, tex).setDepth(14).setScale(this.variant.scale || 1);
+    this.glowR = scene.add.image(this.x, this.y, 'puff').setDepth(15).setBlendMode(Phaser.BlendModes.ADD).setTint(this.variant.glowR).setScale(1.6);
+    this.glowB = scene.add.image(this.x, this.y, 'puff').setDepth(15).setBlendMode(Phaser.BlendModes.ADD).setTint(this.variant.glowB).setScale(1.6);
     this.sync(0);
   }
 
@@ -60,7 +64,9 @@ export default class CopCar {
   get alive() { return this.state !== 'gone'; }
 
   rect() {
-    return { l: this.x - HIT_W / 2, r: this.x + HIT_W / 2, t: this.y - HIT_H / 2, b: this.y + HIT_H / 2 };
+    const w = (this.variant?.hitW || HIT_W) / 2;
+    const h = (this.variant?.hitH || HIT_H) / 2;
+    return { l: this.x - w, r: this.x + w, t: this.y - h, b: this.y + h };
   }
 
   // =========================================================================
@@ -94,7 +100,8 @@ export default class CopCar {
       else {
         const side = this.slot === 0 ? -1 : 1;
         // swing in now and then to ram
-        const off = this.ramSwing > 0 ? COPS.boxRamOffset : COPS.boxOffset;
+        const flank = this.variant.flank || 1;
+        const off = (this.ramSwing > 0 ? COPS.boxRamOffset : COPS.boxOffset) / flank;
         dd = 0; dx = side * off;
       }
     } else {
@@ -114,13 +121,14 @@ export default class CopCar {
     const t = this.target(game, mgr);
     const roadOff = this.x - centerX(this.d);
     const offroad = Math.abs(roadOff) > ROAD_HALF - 4;
-    const cap = COPS.maxSpeed * (offroad ? COPS.offroadMult : 1);
+    const dirt = offroad ? COPS.offroadMult + (1 - COPS.offroadMult) * (this.variant.dirt || 0) : 1;
+    const cap = COPS.maxSpeed * (this.variant.speed || 1) * dirt;
 
     // --- forward speed: chase the target spot (but never faster than cap)
     let want = Math.max(0, p.vel.f) + (t.d - this.d) * COPS.gain;
     want = clamp(want, 0, cap);
     if (!this.airborne) {
-      const a = want > this.vel.f ? COPS.accel : COPS.brake;
+      const a = (want > this.vel.f ? COPS.accel : COPS.brake) * (want > this.vel.f ? (this.variant.accel || 1) : 1);
       this.vel.f += clamp(want - this.vel.f, -a * dt, a * dt);
       if (this.vel.f > cap) this.vel.f = Math.max(cap, this.vel.f - COPS.brake * dt);
     }
@@ -130,7 +138,11 @@ export default class CopCar {
     // ram swings
     this.ramTimer -= dt;
     if (this.ramSwing > 0) this.ramSwing -= dt;
-    if (this.ramTimer <= 0) { this.ramSwing = 0.45; this.ramTimer = rand(...COPS.ramEvery); }
+    if (this.ramTimer <= 0) {
+      const flank = this.variant.flank || 1;
+      this.ramSwing = 0.36 + 0.08 * Math.min(flank, 1.6);
+      this.ramTimer = rand(COPS.ramEvery[0], COPS.ramEvery[1]) / flank;
+    }
 
     const river = this.riverAhead(game);
     if (river) {
@@ -140,8 +152,8 @@ export default class CopCar {
         const ramp = this.nearestRamp(game, river);
         if (ramp) wantX = ramp.x;
       } else {
-        // on the bitumen: stay between the bridge railings
-        const lim = ROAD_HALF - RIVER.bridgeNarrow - 26;
+        // flooded deck, no rails: use the full road so nothing snags the chase
+        const lim = ROAD_HALF - 28;
         wantX = clamp(wantX, cx - lim, cx + lim);
       }
     }
@@ -331,15 +343,16 @@ export default class CopCar {
     if (this.airborne && this.spinRate) this.angleOff += this.spinRate * dt;
     const steer = this.state === 'chase' ? Math.atan2(this.vel.x, Math.max(200, this.vel.f)) * DEG * 0.8 : 0;
     const ang = roadAngle(this.d) * DEG + steer + this.angleOff;
-    const sc = (this.state === 'croc' ? this.sprite.scale : 1 + h * AIR.scalePerPx);
+    const base = this.variant.scale || 1;
+    const sc = (this.state === 'croc' ? this.sprite.scaleX : base * (1 + h * AIR.scalePerPx));
     this.sprite.setPosition(this.x, this.y - h * 0.3).setAngle(ang);
     if (this.state !== 'croc') this.sprite.setScale(sc);
-    this.shadow.setPosition(this.x + h * AIR.shadowOffsetX, this.y + h * AIR.shadowOffsetY).setAngle(ang).setScale(1 - h * 0.002);
+    this.shadow.setPosition(this.x + h * AIR.shadowOffsetX, this.y + h * AIR.shadowOffsetY).setAngle(ang).setScale(base * (1 - h * 0.002));
     const on = this.state === 'chase' || this.state === 'spin';
     this.lightT += dt;
     const fl = Math.floor(this.lightT / 0.12 + this.slot) % 2;
     if (on) {
-      this.sprite.setTexture(fl ? 'police_a' : 'police_b');
+      this.sprite.setTexture(fl ? this.variant.texB : this.variant.texA);
       if (this.flashT > 0) this.sprite.setTintFill(0xffffff); else this.sprite.clearTint();
     }
     const rad = ang / DEG;

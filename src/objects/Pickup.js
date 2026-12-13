@@ -11,6 +11,12 @@
 // ---------------------------------------------------------------------------
 import Entity, { GROUPS } from './Entity.js';
 import { PICKUP } from '../config.js';
+import { isColourblind } from '../systems/settings.js';
+
+export function pickupTex(type) {
+  const base = PICKUP_TYPES[type].tex;
+  return isColourblind() ? `${base}-cb` : base;
+}
 
 export const PICKUP_TYPES = {
   health: { tex: 'pk-health', label: 'HEALTH',  color: '#7cf29a' },
@@ -23,7 +29,7 @@ export const PICKUP_TYPES = {
 export default class Pickup extends Entity {
   constructor(scene, o) {
     super(scene, {
-      group: GROUPS.PICKUP, x: o.x, d: o.d, tex: PICKUP_TYPES[o.type].tex,
+      group: GROUPS.PICKUP, x: o.x, d: o.d, tex: pickupTex(o.type),
       hitW: PICKUP.radius * 2, hitH: PICKUP.radius * 2, depth: 7,
     });
     this.type = o.type;
@@ -35,6 +41,8 @@ export default class Pickup extends Entity {
   update(dt) {
     // bob + "spin" (fake 3D spin by squashing horizontally)
     this.t += dt;
+    const tex = pickupTex(this.type);
+    if (this.sprite.texture.key !== tex) this.sprite.setTexture(tex);
     const bob = Math.sin(this.t * 3) * 5;
     const spin = Math.abs(Math.cos(this.t * 2.4));
     this.sprite.setPosition(this.x, this.y - 10 - bob).setScale((0.35 + 0.65 * spin) * PICKUP.drawScale, PICKUP.drawScale);

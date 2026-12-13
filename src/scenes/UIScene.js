@@ -12,6 +12,8 @@ import Phaser from 'phaser';
 import { GAME_WIDTH as W, GAME_HEIGHT as H, FX, HUD, CAR, TURBO, PURSUIT, RIVER } from '../config.js';
 import { bus } from '../systems/bus.js';
 import { audio } from '../systems/Audio.js';
+import { isColourblind, toggleColourblind, CB, formatScore, formatRow } from '../systems/settings.js';
+import { pickupTex } from '../objects/Pickup.js';
 import { createPlate } from '../art/plate.js';
 import { clearDrivingTouch, touchState } from '../input/touchState.js';
 import { clamp, lerp, rand } from '../utils/math.js';
@@ -123,13 +125,20 @@ export default class UIScene extends Phaser.Scene {
     // ---- game-over overlay
     this.overlay = this.add.container(0, 0).setDepth(50).setVisible(false);
     const dim = this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.62);
-    this.goTitle = T(W / 2, H / 2 - 150, 84, '#ff4b3e', 0.5, 0.5);
-    this.goSub = T(W / 2, H / 2 - 84, 22, '#ffd0cc', 0.5, 0.5, false);
-    this.goStats = T(W / 2, H / 2 + 10, 30, '#ffffff', 0.5, 0.5);
-    this.goBest = T(W / 2, H / 2 + 98, 28, '#ffd84a', 0.5, 0.5);
-    this.goRestart = T(W / 2, H / 2 + 160, 26, '#ffffff', 0.5, 0.5);
-    this.goPlate = createPlate(this, W / 2, H / 2 + 238, 0.9);
-    this.overlay.add([dim, this.goTitle, this.goSub, this.goStats, this.goBest, this.goRestart, this.goPlate]);
+    this.goTitle = T(W / 2, 52, 64, '#ff4b3e', 0.5, 0.5);
+    this.goSub = T(W / 2, 108, 18, '#ffd0cc', 0.5, 0.5, false);
+    this.goSub.setWordWrapWidth(920).setAlign('center');
+    this.goStats = T(W / 2, 162, 24, '#ffffff', 0.5, 0.5);
+    this.goBest = T(W / 2, 198, 26, '#ffd84a', 0.5, 0.5);
+    this.goBoardTitle = T(W / 2, 232, 15, '#ffe08a', 0.5, 0).setText('HIGH SCORES');
+    this.goRows = [];
+    for (let i = 0; i < 10; i++) this.goRows.push(T(W / 2, 256 + i * 22, 16, '#ffffff', 0.5, 0));
+    this.goRestart = T(W / 2, 500, 24, '#ffffff', 0.5, 0.5);
+    this.goPlate = createPlate(this, W / 2, 575, 0.72);
+    this.overlay.add([
+      dim, this.goTitle, this.goSub, this.goStats, this.goBest, this.goBoardTitle,
+      ...this.goRows, this.goRestart, this.goPlate,
+    ]);
     this.overShownAt = 0;
 
     // ---- popups
@@ -365,20 +374,29 @@ export default class UIScene extends Phaser.Scene {
     const g = this.barG;
     g.clear();
 
-    // health (top-left)
-    this.bar(g, 24, 32, 300, 16, s.hp / s.maxHp, s.hp / s.maxHp > 0.5 ? 0x4cd964 : s.hp / s.maxHp > 0.25 ? 0xffb02e : 0xff3b30,
-      s.hp / s.maxHp < 0.25 && Math.floor(this.time.now / 180) % 2);
+    const cb = isColourblind();
+    const hpFrac = s.hp / s.maxHp;
+    // health (top-left). Colourblind: sky / yellow / vermilion, never green vs red.
+    const hpCol = cb
+      ? (hpFrac > 0.5 ? CB.sky : hpFrac > 0.25 ? CB.yellow : CB.vermilion)
+      : (hpFrac > 0.5 ? 0x4cd964 : hpFrac > 0.25 ? 0xffb02e : 0xff3b30);
+    this.bar(g, 24, 32, 300, 16, hpFrac, hpCol, hpFrac < 0.25 && Math.floor(this.time.now / 180) % 2);
 
     // turbo (below it)
     const ready = s.turbo >= TURBO.minToStart;
-    this.bar(g, 24, 74, 300, 12, s.turbo, s.turboActive ? 0xffffff : ready ? 0x4fc3ff : 0x2b6f8c);
+    const turboCol = s.turboActive ? CB.white : cb
+      ? (ready ? CB.magenta : 0x7a4e78)
+      : (ready ? 0x4fc3ff : 0x2b6f8c);
+    this.bar(g, 24, 74, 300, 12, s.turbo, turboCol);
     // mark the minimum needed to start
     g.lineStyle(2, 0xffffff, 0.7).lineBetween(24 + 300 * TURBO.minToStart, 72, 24 + 300 * TURBO.minToStart, 88);
 
     // pursuit gap (top centre)
     const frac = s.gap / s.maxGap;
     const low = s.gap < PURSUIT.warnBelow;
-    const col = frac > 0.55 ? 0x4cd964 : frac > 0.3 ? 0xffb02e : 0xff3b30;
+    const col = cb
+      ? (frac > 0.55 ? CB.sky : frac > 0.3 ? CB.yellow : CB.vermilion)
+      : (frac > 0.55 ? 0x4cd964 : frac > 0.3 ? 0xffb02e : 0xff3b30);
     this.bar(g, W / 2 - 230, 32, 460, 18, frac, col, low && Math.floor(this.time.now / 160) % 2);
 
     // speedometer dial
@@ -413,9 +431,9 @@ export default class UIScene extends Phaser.Scene {
     this.unitText.setText('KM/H');
     this.paceLabel.setText(`PACE ${s.paceKmh}`).setColor(s.belowPace ? '#ff5a4d' : '#9be7a8');
 
-    this.scoreText.setText(String(s.score));
+    this.scoreText.setText(formatScore(s.score));
     this.distText.setText(`${s.distM} m`);
-    this.bestText.setText(`BEST ${s.best}`);
+    this.bestText.setText(`BEST ${formatScore(s.best)}`);
     this.killText.setText(s.copKills ? `COPS DOWN ${s.copKills}` : '');
     const bg = this.boxG; bg.clear();
     if (s.boxT > 0.05 && !s.gameOver) {
@@ -450,6 +468,7 @@ export default class UIScene extends Phaser.Scene {
         .setColor(off ? '#ff4040' : '#cfe8b0').setFontSize(off ? 34 : 24).setAlpha(off && blink ? 0.5 : 1);
       this.crocSub.setText((off ? 'OFF-ROAD: HIT A RAMP ON THE BANK AND JUMP!' : 'Bridge on the road is safe') + (off ? `   -   recommended ${RIVER.recommendedKmh} km/h` : '')).setVisible(true)
         .setColor(off ? '#ffd0c0' : '#cfe8b0');
+      if (!off) this.crocSub.setText('Shallow water on the bridge slows you a little — still safe from crocs');
     } else {
       this.crocText.setVisible(false);
       this.crocSub.setVisible(false);
@@ -492,16 +511,33 @@ export default class UIScene extends Phaser.Scene {
 
   carMark(g, x, y, s, a) {
     const w = 9 * s, h = 8 * s, t = 3.1 * s;
+    const cb = isColourblind();
+    const fill = cb ? CB.sky : 0xfff4c4;
     this.paintChevron(g, x, y, w, h, t + 2.4, 0x000000, a * 0.92);
-    this.paintChevron(g, x, y, w, h, t, 0xfff4c4, a);
+    this.paintChevron(g, x, y, w, h, t, fill, a);
+    if (cb) {
+      g.fillStyle(0x000000, a);
+      g.fillCircle(x, y + h + 7 * s, 5.2 * s);
+      g.fillStyle(CB.yellow, a);
+      g.fillCircle(x, y + h + 7 * s, 3.2 * s);
+    }
   }
 
   trainMark(g, x, y, s, a) {
     const w = 17 * s, h = 7 * s, t = 3.3 * s, gap = 6.2 * s;
+    const cb = isColourblind();
+    const fill = cb ? CB.vermilion : 0xff8c14;
+    const fill2 = cb ? CB.orange : 0xffc14a;
     this.paintChevron(g, x, y, w, h, t + 2.6, 0x000000, a * 0.92);
     this.paintChevron(g, x, y + gap, w, h, t + 2.6, 0x000000, a * 0.92);
-    this.paintChevron(g, x, y, w, h, t, 0xff8c14, a);
-    this.paintChevron(g, x, y + gap, w, h, t, 0xffc14a, a);
+    this.paintChevron(g, x, y, w, h, t, fill, a);
+    this.paintChevron(g, x, y + gap, w, h, t, fill2, a);
+    if (cb) {
+      g.fillStyle(0x000000, a);
+      g.fillRect(x - 10 * s, y + h + gap + 3 * s, 20 * s, 5 * s);
+      g.fillStyle(CB.white, a);
+      g.fillRect(x - 8 * s, y + h + gap + 4 * s, 16 * s, 3 * s);
+    }
   }
 
   paintChevron(g, x, y, w, h, thick, color, alpha) {
@@ -550,8 +586,22 @@ export default class UIScene extends Phaser.Scene {
     this.goTitle.setText(crocs ? 'TAKEN BY CROCS' : busted ? 'BUSTED' : 'WRECKED').setColor(crocs ? '#9ad14b' : busted ? '#4fa3ff' : '#ff4b3e');
     this.goTitle.setFontSize(crocs ? 72 : 84);
     this.goSub.setText(crocs ? 'You went into the croc-infested water. Take the bridge, or hit a ramp and jump it!' : busted ? 'The cops boxed you in - keep your speed up, drop gear or shoot your way out!' : 'Your car is totalled.');
-    this.goStats.setText(`${s.distM} m   -   SCORE ${s.score}${s.copKills ? `   -   COPS DOWN ${s.copKills}` : ''}`);
-    this.goBest.setText(s.newBest ? `NEW BEST!  ${s.best}` : `BEST ${s.best}`);
+    this.goStats.setText(`${s.distM} m   ·   SCORE ${formatScore(s.score)}   ·   ${s.vehicleName || ''}${s.copKills ? `   ·   COPS DOWN ${s.copKills}` : ''}`);
+    const rec = s.record;
+    if (rec?.isNew) {
+      this.goBest.setText(rec.isFirst ? 'NEW RECORD!    #1' : `NEW RECORD!    #${rec.rank}`).setColor('#ffd23f');
+    } else if (rec?.rank) {
+      this.goBest.setText(`RANK  #${rec.rank}`).setColor('#ffffff');
+    } else {
+      this.goBest.setText(`BEST  ${formatScore(s.best)}`).setColor('#ffd84a');
+    }
+    const board = rec?.board || [];
+    this.goRows.forEach((row, i) => {
+      const entry = board[i];
+      if (!entry) { row.setText('').setVisible(false); return; }
+      const mine = rec?.entryId && entry.id === rec.entryId;
+      row.setText(formatRow(entry, i + 1)).setVisible(true).setColor(mine ? '#ffd23f' : '#f4f1ea');
+    });
     this.goRestart.setText('Press Y or tap to restart');
     this.tweens.add({ targets: this.goRestart, alpha: { from: 1, to: 0.35 }, duration: 600, yoyo: true, repeat: -1 });
     this.overlay.setVisible(true);
@@ -576,7 +626,7 @@ export default class UIScene extends Phaser.Scene {
     const btnLabel = text(b.x + 66, b.y + b.h / 2 + 1, 14, '#ffe08a', 'PAUSE', 3);
     this.pauseBtn = this.add.container(0, 0, [btnG, btnLabel]).setDepth(18);
 
-    const cardW = 640, cardH = 292;
+    const cardW = 640, cardH = 392;
     const cardX = (W - cardW) / 2, cardY = (H - cardH) / 2;
     const card = this.add.graphics();
     card.fillStyle(0x000000, 0.35).fillRoundedRect(cardX + 4, cardY + 8, cardW, cardH, 18);
@@ -602,9 +652,16 @@ export default class UIScene extends Phaser.Scene {
     this.resumeBounds = resume.bounds;
     this.restartBounds = restart.bounds;
 
+    const cbW = 440, cbH = 52;
+    const cbX = (W - cbW) / 2, cbY = cardY + 248;
+    card.fillStyle(0x2c241c, 1).fillRoundedRect(cbX, cbY, cbW, cbH, 10);
+    card.lineStyle(2, 0xffd84a, 1).strokeRoundedRect(cbX + 1, cbY + 1, cbW - 2, cbH - 2, 9);
+    this.cbBounds = { x: cbX, y: cbY, w: cbW, h: cbH };
+    this.cbLabel = text(W / 2, cbY + cbH / 2, 18, '#ffe08a', 'COLOURBLIND MODE   OFF', 3);
+
     const dim = this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.5);
     this.pauseOverlay = this.add.container(0, 0, [
-      dim, card, title, ...resume.labels, ...restart.labels,
+      dim, card, title, ...resume.labels, ...restart.labels, this.cbLabel,
     ]).setDepth(58).setVisible(false);
   }
 
@@ -613,6 +670,7 @@ export default class UIScene extends Phaser.Scene {
     const paused = !!s?.paused && !s?.gameOver;
     if (this.pauseOverlay) this.pauseOverlay.setVisible(paused);
     if (this.pauseBtn) this.pauseBtn.setVisible(!s?.paused && !s?.gameOver);
+    if (this.cbLabel) this.cbLabel.setText(`COLOURBLIND MODE   ${isColourblind() ? 'ON' : 'OFF'}`);
   }
 
   /**
@@ -655,6 +713,12 @@ export default class UIScene extends Phaser.Scene {
       return;
     }
     if (this.pauseOverlay?.visible) {
+      if (this.hits(pointer, this.cbBounds, 6)) {
+        this.swallow(pointer);
+        toggleColourblind();
+        if (this.cbLabel) this.cbLabel.setText(`COLOURBLIND MODE   ${isColourblind() ? 'ON' : 'OFF'}`);
+        return;
+      }
       if (this.hits(pointer, this.resumeBounds, 6)) {
         this.swallow(pointer);
         game?.togglePause();
@@ -725,6 +789,8 @@ UIScene.prototype.drawInventory = function (s) {
   g.clear();
   const inv = s.inventory || {};
   for (const it of this.invItems) {
+    const tex = pickupTex(it.key === 'ammo' ? 'ammo' : it.key);
+    if (it.icon.texture.key !== tex) it.icon.setTexture(tex);
     const x = it.icon.x, y = it.icon.y;
     if (it.kind === 'turbo') {
       const frac = clamp(s.turbo || 0, 0, 1);
@@ -732,12 +798,18 @@ UIScene.prototype.drawInventory = function (s) {
       const active = !!s.turboActive;
       const hot = active || ready;
       g.fillStyle(0x0d0a12, 0.55); g.fillRoundedRect(x - 44, y - 32, 88, 74, 10);
-      g.lineStyle(2, active ? 0xffffff : ready ? 0x4fc3ff : 0x6a6070, hot ? 0.95 : 0.5);
+      const edge = isColourblind()
+        ? (active ? 0xffffff : ready ? CB.magenta : 0x6a6070)
+        : (active ? 0xffffff : ready ? 0x4fc3ff : 0x6a6070);
+      g.lineStyle(2, edge, hot ? 0.95 : 0.5);
       g.strokeRoundedRect(x - 44, y - 32, 88, 74, 10);
       // meter along the top of the slot: full and bright when turbo can fire
       const bx = x - 34, by = y - 28, bw = 68, bh = 5;
       g.fillStyle(0x1a2430, 1).fillRoundedRect(bx, by, bw, bh, 2);
-      if (frac > 0.01) g.fillStyle(active ? 0xffffff : ready ? 0x4fc3ff : 0x2b6f8c, 1).fillRoundedRect(bx, by, Math.max(2, bw * frac), bh, 2);
+      const meter = isColourblind()
+        ? (active ? 0xffffff : ready ? CB.yellow : 0x7a4e78)
+        : (active ? 0xffffff : ready ? 0x4fc3ff : 0x2b6f8c);
+      if (frac > 0.01) g.fillStyle(meter, 1).fillRoundedRect(bx, by, Math.max(2, bw * frac), bh, 2);
       it.icon.setAlpha(hot ? 1 : 0.45);
       it.count.setText(String(Math.round(frac * 100))).setColor(active ? '#ffffff' : ready ? '#9be7ff' : '#9aa0a8').setAlpha(1);
       it.lab.setAlpha(hot ? 1 : 0.55);

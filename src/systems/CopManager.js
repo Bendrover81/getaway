@@ -15,6 +15,7 @@
 import Phaser from 'phaser';
 import { COPS, CAR } from '../config.js';
 import CopCar from '../objects/CopCar.js';
+import { COP_ORDER, copVariant } from '../vehicles.js';
 import { roadAngle } from '../world/RoadPath.js';
 import { bus } from './bus.js';
 import { clamp, rand, chance } from '../utils/math.js';
@@ -43,6 +44,7 @@ export default class CopManager {
     this.killScore = 0;
     this.tracers = [];
     this.forceJumpFail = false; // debug/test: make every cop botch the jump
+    this.variantCursor = 0;
     this.g = scene.add.graphics().setDepth(30);
     this.noTargetT = 0;
   }
@@ -89,7 +91,14 @@ export default class CopManager {
   spawn(game, slot, dBehind = COPS.spawnBehind) {
     const p = game.player;
     const x = p.x + (slot === 0 ? -70 : slot === 1 ? 70 : 0);
-    const cop = new CopCar(this.scene, { x, d: p.d - dBehind, slot, speed: Math.min(COPS.maxSpeed, Math.max(p.vel.f, 400)) });
+    const activeIds = new Set(this.cops.filter((c) => c.active).map((c) => c.variant?.id));
+    let id = COP_ORDER.find((k) => !activeIds.has(k));
+    if (!id) id = COP_ORDER[this.variantCursor++ % COP_ORDER.length];
+    const cop = new CopCar(this.scene, {
+      x, d: p.d - dBehind, slot,
+      speed: Math.min(COPS.maxSpeed, Math.max(p.vel.f, 400)),
+      variant: copVariant(id),
+    });
     this.cops.push(cop);
     this.spawnTimer = COPS.spawnCooldown;
     return cop;

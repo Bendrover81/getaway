@@ -32,3 +32,11 @@ export function roadSlope(d) {
 export function roadAngle(d) {
   return Math.atan(roadSlope(d));
 }
+
+/**
+ * How hard the road is bending at d.
+ * Positive = turning right (the inside of the bend is on the right).
+ */
+export function roadCurvature(d) {
+  return roadSlope(d + 48) - roadSlope(d - 48);
+}

@@ -14,11 +14,11 @@ export default class SkidMarks {
   }
 
   /** Stamp one mark. alpha 0..1 = how dark. angle in degrees. */
-  add(x, y, angleDeg, alpha = 0.6) {
+  add(x, y, angleDeg, alpha = 0.6, scale = 1) {
     const p = this.items[this.cursor];
     this.cursor = (this.cursor + 1) % this.items.length; // oldest gets recycled
     p.active = true; p.age = 0; p.a = alpha;
-    p.img.setPosition(x, y).setAngle(angleDeg).setAlpha(alpha).setVisible(true);
+    p.img.setPosition(x, y).setAngle(angleDeg).setScale(scale).setAlpha(alpha).setVisible(true);
   }
 
   update(dt) {

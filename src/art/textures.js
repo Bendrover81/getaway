@@ -7,6 +7,8 @@
 // All cars/objects are drawn top-down with the nose pointing UP.
 // ---------------------------------------------------------------------------
 import { CAR, COLORS } from '../config.js';
+import { paintVehicles, paintBadges } from './rides.js';
+import { paintCops } from './cops.js';
 
 // Size of an ordinary car (traffic, police). The player's van is longer (see CAR).
 const CARSZ = { w: 44, h: 84 };
@@ -21,11 +23,14 @@ function bake(g, key, w, h) {
 }
 
 export function createTextures(scene) {
-  vanTexture(scene);
-  // Civilian car: light grey body so it can be tinted any colour in game.
-  carTexture(scene, 'civ-car', 0xd8d8d8, 0xa8a8a8, 0x7aa6bb, 0x4c7287);
+  paintVehicles(scene);
+  // Civilian car: pure white body so tints stay vivid, with a near-black outline
+  // that survives the tint multiply and keeps every car readable on the bitumen.
+  carTexture(scene, 'civ-car', 0xffffff, 0xf3f3f3, 0xb7d7e6, 0x6f93a6);
   policeTexture(scene, 'police_a', 0x2d6bff, 0xff2d2d);
   policeTexture(scene, 'police_b', 0xff2d2d, 0x2d6bff);
+  paintCops(scene);
+  paintBadges(scene);
   dropTextures(scene);
   cone(scene);
   barrel(scene);
@@ -61,8 +66,10 @@ function carTexture(scene, key, body, bodyDark, glass, glassDark) {
   g.fillRoundedRect(w - 8, 12, 8, 18, 2);
   g.fillRoundedRect(0, h - 30, 8, 18, 2);
   g.fillRoundedRect(w - 8, h - 30, 8, 18, 2);
+  g.fillStyle(0x121218, 1); // dark outline (stays dark under a tint)
+  g.fillRoundedRect(3, 0, w - 6, h, 11);
   g.fillStyle(body, 1);
-  g.fillRoundedRect(4, 0, w - 8, h, 10);
+  g.fillRoundedRect(5, 2, w - 10, h - 4, 9);
   g.fillStyle(bodyDark, 1);
   g.fillRoundedRect(8, h - 14, w - 16, 10, 3);
   g.fillStyle(glass, 1);
@@ -111,100 +118,7 @@ function policeTexture(scene, key, left, right) {
 }
 
 
-// ---- The player's GETAWAY VEHICLE: a 1970s-style Aussie panel van, top-down ----
-// Drawn with the 2D canvas API at 2x resolution (sprite is scaled by CAR.textureScale)
-// so the tiny rear number plate ("GETAWAY") stays readable.
-// Layout, nose at the top:  chrome bumper, short bonnet with twin stripes,
-// windscreen, front side windows ONLY, then a long solid roof (no rear windows),
-// tail lights, and the rear plate.
-const VAN = { w: 46, h: 96, scale: 2 };
-
-function rrect(ctx, x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-}
-
-function vanTexture(scene) {
-  const { w, h, scale } = VAN;
-  const tex = scene.textures.createCanvas('getaway-vehicle', w * scale, h * scale);
-  const ctx = tex.getContext();
-  ctx.scale(scale, scale);
-
-  const body = '#e2551f', bodyLight = '#f0702e', bodyDark = '#a93a0f';
-
-  // tyres (peek out from under the body)
-  ctx.fillStyle = '#111';
-  for (const [x, y] of [[0, 17], [w - 7, 17], [0, h - 36], [w - 7, h - 36]]) {
-    rrect(ctx, x, y, 7, 21, 2); ctx.fill();
-  }
-
-  // body: long, with a short rounded nose
-  ctx.fillStyle = body;
-  rrect(ctx, 3, 2, w - 6, h - 5, 9); ctx.fill();
-
-  // short bonnet (slightly lighter) + darker shut-line where the cab starts
-  ctx.fillStyle = bodyLight;
-  rrect(ctx, 6, 5, w - 12, 20, 6); ctx.fill();
-  ctx.fillStyle = bodyDark;
-  ctx.fillRect(6, 25, w - 12, 1.5);
-
-  // long solid panel-van roof with pressed ribs (NO rear side windows)
-  ctx.fillStyle = bodyLight;
-  rrect(ctx, 6, 38, w - 12, h - 48, 5); ctx.fill();
-  ctx.strokeStyle = bodyDark; ctx.lineWidth = 0.9;
-  for (let y = 48; y < h - 14; y += 12) { ctx.beginPath(); ctx.moveTo(8, y); ctx.lineTo(w - 8, y); ctx.stroke(); }
-  // rear doors seam
-  ctx.strokeStyle = bodyDark; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(w / 2, h - 28); ctx.lineTo(w / 2, h - 9); ctx.stroke();
-
-  // twin stripes over bonnet and roof
-  ctx.fillStyle = '#fbfbf4';
-  for (const dx of [-5.5, 2.5]) {
-    ctx.fillRect(w / 2 + dx, 5, 3, 20);       // bonnet
-    ctx.fillRect(w / 2 + dx, 39, 3, h - 52);  // roof
-  }
-
-  // windscreen (trapezoid) + front side windows only
-  ctx.fillStyle = '#7fb6cf';
-  ctx.beginPath();
-  ctx.moveTo(9, 27); ctx.lineTo(w - 9, 27); ctx.lineTo(w - 7, 37); ctx.lineTo(7, 37); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.45)';
-  ctx.beginPath(); ctx.moveTo(12, 28); ctx.lineTo(20, 28); ctx.lineTo(17, 36); ctx.lineTo(11, 36); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#5f93ac';
-  rrect(ctx, 3.5, 30, 3.5, 14, 1.5); ctx.fill();
-  rrect(ctx, w - 7, 30, 3.5, 14, 1.5); ctx.fill();
-
-  // headlights + grille + chrome front bumper
-  ctx.fillStyle = '#fff3b0';
-  ctx.beginPath(); ctx.arc(10, 6.5, 2.6, 0, 7); ctx.fill();
-  ctx.beginPath(); ctx.arc(w - 10, 6.5, 2.6, 0, 7); ctx.fill();
-  ctx.fillStyle = '#2a2a2a'; ctx.fillRect(15, 4.5, w - 30, 3);
-  ctx.fillStyle = '#e8ecef'; rrect(ctx, 4, 0, w - 8, 3.2, 1.5); ctx.fill();
-  ctx.fillStyle = '#9aa3aa'; ctx.fillRect(4, 2.6, w - 8, 0.8);
-
-  // tail lights
-  ctx.fillStyle = '#ff2f2f';
-  ctx.fillRect(4, h - 12, 6, 5); ctx.fillRect(w - 10, h - 12, 6, 5);
-
-  // chrome rear bumper
-  ctx.fillStyle = '#e8ecef'; rrect(ctx, 4, h - 5.5, w - 8, 3.5, 1.5); ctx.fill();
-  ctx.fillStyle = '#9aa3aa'; ctx.fillRect(4, h - 5.5, w - 8, 0.8);
-
-  // tiny rear number plate that reads GETAWAY
-  ctx.fillStyle = '#f6f1d8'; rrect(ctx, w / 2 - 11.5, h - 9, 23, 7, 1); ctx.fill();
-  ctx.strokeStyle = '#1b2a6b'; ctx.lineWidth = 0.5; rrect(ctx, w / 2 - 11.5, h - 9, 23, 7, 1); ctx.stroke();
-  ctx.fillStyle = '#1b2a6b';
-  ctx.font = 'bold 5px Arial, sans-serif';
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText('GETAWAY', w / 2, h - 5.3);
-
-  tex.refresh();
-}
+// Player rides live in art/rides.js (van, interceptor, ute, baja).
 
 // ---- Road objects ------------------------------------------------------------
 function cone(scene) {
@@ -313,8 +227,8 @@ function spark(scene) {
 }
 function skid(scene) {
   const g = gfx(scene);
-  g.fillStyle(0x111111, 1); g.fillRoundedRect(0, 0, 6, 16, 2);
-  bake(g, 'skid', 6, 16);
+  g.fillStyle(0x111111, 1); g.fillRoundedRect(0, 0, 8, 22, 2);
+  bake(g, 'skid', 8, 22);
 }
 
 // ---- Roadside scenery -------------------------------------------------------
@@ -495,8 +409,9 @@ function roadTrainTextures(scene) {
   let g = gfx(scene);
   g.fillStyle(0x111111, 1);
   for (const [x, y] of [[0, 14], [50, 14], [0, 60], [50, 60], [0, 84], [50, 84]]) g.fillRoundedRect(x, y, 8, 20, 2);
-  g.fillStyle(0xd8d2c4, 1); g.fillRoundedRect(4, 0, 50, 104, 8);       // body
-  g.fillStyle(0xa83a1f, 1); g.fillRoundedRect(6, 40, 46, 62, 6);       // sleeper/cab colour
+  g.fillStyle(0x111111, 1); g.fillRoundedRect(2, 0, 54, 104, 8);        // dark outline
+  g.fillStyle(0xffd000, 1); g.fillRoundedRect(4, 2, 50, 100, 8);       // bright yellow cab
+  g.fillStyle(0xd01212, 1); g.fillRoundedRect(6, 40, 46, 62, 6);       // crimson sleeper
   g.fillStyle(0x8fc3d8, 1); g.fillRoundedRect(10, 8, 38, 18, 4);       // windscreen
   g.fillStyle(0x2a2a2a, 1); g.fillRect(8, 30, 42, 8);                  // roof rack
   g.fillStyle(0xfff3b0, 1); g.fillRect(8, 1, 9, 4); g.fillRect(41, 1, 9, 4);
@@ -506,10 +421,11 @@ function roadTrainTextures(scene) {
   g = gfx(scene);
   g.fillStyle(0x111111, 1);
   for (const y of [18, 96]) { g.fillRoundedRect(0, y, 8, 22, 2); g.fillRoundedRect(50, y, 8, 22, 2); }
-  g.fillStyle(0xbfc4c8, 1); g.fillRoundedRect(4, 0, 50, 128, 5);       // trailer body
-  g.fillStyle(0x9aa0a6, 1);
-  for (let y = 10; y < 124; y += 14) g.fillRect(8, y, 42, 3);           // ribs
-  g.fillStyle(0xd23b2a, 1); g.fillRect(4, 0, 50, 5); g.fillRect(4, 123, 50, 5);
+  g.fillStyle(0x111111, 1); g.fillRoundedRect(2, 0, 54, 128, 6);        // dark outline
+  g.fillStyle(0xffffff, 1); g.fillRoundedRect(4, 2, 50, 124, 5);       // crisp white trailer
+  g.fillStyle(0x1565ff, 1);
+  for (let y = 10; y < 120; y += 14) g.fillRect(8, y, 42, 4);           // electric-blue ribs
+  g.fillStyle(0xff5a00, 1); g.fillRect(4, 2, 50, 6); g.fillRect(4, 120, 50, 6);
   bake(g, 'rt-trailer', 58, 128);
 }
 
@@ -620,11 +536,9 @@ function pickupTextures(scene) {
   g.fillStyle(0xffe14a, 1);
   g.fillPoints([{ x: c + 3, y: c - 14 }, { x: c - 9, y: c + 2 }, { x: c - 1, y: c + 2 }, { x: c - 4, y: c + 14 }, { x: c + 9, y: c - 3 }, { x: c + 1, y: c - 3 }], true);
   bake(g, 'pk-turbo', S, S);
-  // oil: purple-black oil drop
-  g = gfx(scene); base(g, 0xc9b6ff, 0x3a2a55);
-  g.fillStyle(0x0d0a12, 1); g.fillCircle(c, c + 4, 10);
-  g.fillTriangle(c - 9, c + 2, c, c - 14, c + 9, c + 2);
-  g.fillStyle(0x8a76c8, 0.8); g.fillCircle(c - 3, c + 2, 3);
+  // oil: bright emerald drum with metal bands and a black oil stripe
+  g = gfx(scene);
+  paintOilBarrel(g, S, 0x39e85a, 0x128a32);
   bake(g, 'pk-oil', S, S);
   // spikes: strip with spikes
   g = gfx(scene); base(g, 0xe0e0e0, 0x555560);
@@ -638,6 +552,134 @@ function pickupTextures(scene) {
   g.fillStyle(0xf2c766, 1); g.fillTriangle(c - 6, c - 4, c, c - 15, c + 6, c - 4);
   g.fillStyle(0x8a6520, 1); g.fillRect(c - 7, c + 11, 14, 3);
   bake(g, 'pk-ammo', S, S);
+
+  paintColourblindPickups(scene);
+}
+
+/** Emerald/lime oil drum. `body` is the barrel colour, `dark` the rim. */
+function paintOilBarrel(g, S, body, dark) {
+  const c = S / 2;
+  g.fillStyle(0x000000, 0.28);
+  g.fillEllipse(c + 2, 48, 32, 10);
+  g.fillStyle(dark, 1);
+  g.fillRoundedRect(12, 8, 32, 40, 8);
+  g.fillStyle(body, 1);
+  g.fillRoundedRect(14, 10, 28, 36, 7);
+  // drum top
+  g.fillStyle(0xd5dbe3, 1);
+  g.fillEllipse(c, 14, 26, 10);
+  g.fillStyle(body, 1);
+  g.fillEllipse(c, 13, 18, 6);
+  // metallic bands
+  g.fillStyle(0xd7dde6, 1);
+  g.fillRect(14, 22, 28, 5);
+  g.fillRect(14, 33, 28, 5);
+  g.fillStyle(0x6e7680, 1);
+  g.fillRect(14, 26, 28, 1);
+  g.fillRect(14, 37, 28, 1);
+  // oil stripe and drip so it reads as oil, not a random can
+  g.fillStyle(0x14120f, 1);
+  g.fillRect(30, 16, 5, 20);
+  g.fillTriangle(29, 34, 39, 34, 34, 46);
+  g.fillStyle(0xffffff, 0.45);
+  g.fillRect(17, 16, 3, 22);
+}
+
+/**
+ * Colourblind pickups: Okabe-Ito rings, a distinct shape, and a letter.
+ * No red-vs-green pair. Drawn on a canvas so the letter is real text.
+ */
+function paintColourblindPickups(scene) {
+  const S = 56;
+  const make = (key, draw) => {
+    const tex = scene.textures.createCanvas(key, S, S);
+    const ctx = tex.getContext();
+    draw(ctx);
+    tex.refresh();
+  };
+  const letter = (ctx, ch) => {
+    ctx.fillStyle = '#141414';
+    ctx.font = 'bold 16px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(ch, S / 2, S / 2 + 8);
+  };
+  const disc = (ctx, ring) => {
+    ctx.fillStyle = ring;
+    ctx.beginPath(); ctx.arc(28, 28, 26, 0, 7); ctx.fill();
+    ctx.fillStyle = '#141414';
+    ctx.beginPath(); ctx.arc(28, 28, 22, 0, 7); ctx.fill();
+  };
+  // health: sky-blue rounded square + white plus + H
+  make('pk-health-cb', (ctx) => {
+    ctx.fillStyle = '#56B4E9';
+    roundRect(ctx, 4, 4, 48, 48, 10); ctx.fill();
+    ctx.fillStyle = '#102028';
+    roundRect(ctx, 8, 8, 40, 40, 8); ctx.fill();
+    ctx.fillStyle = '#F7F7F2';
+    ctx.fillRect(24, 14, 8, 20);
+    ctx.fillRect(16, 20, 24, 8);
+    letter(ctx, 'H');
+  });
+  // turbo: yellow triangle + T
+  make('pk-turbo-cb', (ctx) => {
+    ctx.fillStyle = '#F0E442';
+    ctx.beginPath(); ctx.moveTo(28, 3); ctx.lineTo(53, 50); ctx.lineTo(3, 50); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#1a1608';
+    ctx.beginPath(); ctx.moveTo(28, 12); ctx.lineTo(44, 46); ctx.lineTo(12, 46); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#F0E442';
+    ctx.beginPath(); ctx.moveTo(28, 18); ctx.lineTo(24, 30); ctx.lineTo(30, 30); ctx.lineTo(22, 44); ctx.lineTo(36, 28); ctx.lineTo(29, 28); ctx.closePath(); ctx.fill();
+    letter(ctx, 'T');
+  });
+  // oil: yellow drum (not green) + O. Shape stays a barrel.
+  make('pk-oil-cb', (ctx) => {
+    ctx.fillStyle = '#E69F00';
+    roundRect(ctx, 14, 6, 28, 44, 8); ctx.fill();
+    ctx.fillStyle = '#F0E442';
+    roundRect(ctx, 16, 8, 24, 40, 7); ctx.fill();
+    ctx.fillStyle = '#d7dde6';
+    ctx.fillRect(16, 20, 24, 5);
+    ctx.fillRect(16, 32, 24, 5);
+    ctx.fillStyle = '#14120f';
+    ctx.fillRect(30, 14, 5, 18);
+    ctx.beginPath(); ctx.moveTo(29, 32); ctx.lineTo(39, 32); ctx.lineTo(34, 46); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#141414';
+    ctx.font = 'bold 18px Arial, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('O', 26, 28);
+  });
+  // spikes: magenta diamond + S
+  make('pk-spikes-cb', (ctx) => {
+    ctx.fillStyle = '#CC79A7';
+    ctx.beginPath(); ctx.moveTo(28, 2); ctx.lineTo(54, 28); ctx.lineTo(28, 54); ctx.lineTo(2, 28); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#1a1016';
+    ctx.beginPath(); ctx.moveTo(28, 10); ctx.lineTo(46, 28); ctx.lineTo(28, 46); ctx.lineTo(10, 28); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#F7F7F2';
+    for (let i = -2; i <= 2; i++) {
+      ctx.beginPath();
+      ctx.moveTo(28 + i * 6 - 3, 32); ctx.lineTo(28 + i * 6, 16); ctx.lineTo(28 + i * 6 + 3, 32);
+      ctx.closePath(); ctx.fill();
+    }
+    letter(ctx, 'S');
+  });
+  // ammo: vermilion circle + A
+  make('pk-ammo-cb', (ctx) => {
+    disc(ctx, '#D55E00');
+    ctx.fillStyle = '#F0E442';
+    ctx.fillRect(22, 24, 12, 16);
+    ctx.beginPath(); ctx.moveTo(22, 24); ctx.lineTo(28, 12); ctx.lineTo(34, 24); ctx.closePath(); ctx.fill();
+    letter(ctx, 'A');
+  });
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
 }
 
 // Your drops: an oil slick (black, glossy, rainbow sheen) and a spike strip.
