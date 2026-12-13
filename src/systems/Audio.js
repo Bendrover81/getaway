@@ -18,6 +18,39 @@ import { clamp, damp } from '../utils/math.js';
 const MUTE_KEY = 'getaway.muted';
 const MASTER = 0.74;
 
+// Per-ride engine. Gains are fractions of the engine bus (engG), kept warm and
+// a bit soft so a long chase does not fatigue the ear.
+const ENGINES = {
+  v8: {
+    base: 32, range: 74, cut: 220, cutRange: 560, lp: 480,
+    saw: 0.46, tri: 0.52, harm: 0.2, harmMul: 2.01, sub: 0.62,
+    noise: 0.028, whine: 0, whineBase: 400, whineRange: 200,
+    throb: 0.2, throbHz: 27, gears: 4, shiftDip: 0.24, shiftTime: 0.14, bark: 0.11,
+    flutter: 0, clatter: 0, clatterHz: 18,
+  },
+  blower: {
+    base: 40, range: 98, cut: 300, cutRange: 920, lp: 760,
+    saw: 0.5, tri: 0.26, harm: 0.32, harmMul: 2, sub: 0.4,
+    noise: 0.02, whine: 0.055, whineBase: 640, whineRange: 1760,
+    throb: 0.1, throbHz: 34, gears: 4, shiftDip: 0.18, shiftTime: 0.11, bark: 0.16,
+    flutter: 0, clatter: 0, clatterHz: 20,
+  },
+  turbo: {
+    base: 46, range: 122, cut: 340, cutRange: 1180, lp: 880,
+    saw: 0.38, tri: 0.3, harm: 0.28, harmMul: 2.02, sub: 0.34,
+    noise: 0.022, whine: 0.028, whineBase: 880, whineRange: 1500,
+    throb: 0.08, throbHz: 44, gears: 5, shiftDip: 0.28, shiftTime: 0.1, bark: 0.18,
+    flutter: 0.05, clatter: 0, clatterHz: 24,
+  },
+  diesel: {
+    base: 24, range: 46, cut: 150, cutRange: 340, lp: 320,
+    saw: 0.2, tri: 0.58, harm: 0.1, harmMul: 2, sub: 0.78,
+    noise: 0.04, whine: 0.012, whineBase: 360, whineRange: 420,
+    throb: 0.24, throbHz: 16, gears: 3, shiftDip: 0.16, shiftTime: 0.16, bark: 0.07,
+    flutter: 0, clatter: 0.04, clatterHz: 21,
+  },
+};
+
 function loadMuted() {
   try { return localStorage.getItem(MUTE_KEY) === '1'; } catch (e) { return false; }
 }
@@ -45,6 +78,10 @@ class SoundManager {
     this.sources = [];
     this.loopNodes = [];
     this.rev = 0;
+    this.gear = 1;
+    this.shiftT = 0;
+    this.barkT = 0;
+    this.sirenClock = 0;
     this.sirenAmp = 0;
     this.tyreA = 0;
     this.tyreD = 0;
@@ -148,6 +185,10 @@ class SoundManager {
     this.lastLaunch = null;
     this.loopsSilenced = false;
     this.rev = 0;
+    this.gear = 1;
+    this.shiftT = 0;
+    this.barkT = 0;
+    this.sirenClock = 0;
     this.sirenAmp = 0;
     this.tyreA = 0;
     this.tyreD = 0;
@@ -307,9 +348,28 @@ class SoundManager {
     triG.gain.value = 0.48;
     const gritG = ctx.createGain();
     gritG.gain.value = 0.0001;
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.value = 28;
+    const harm = ctx.createOscillator();
+    harm.type = 'sawtooth';
+    harm.frequency.value = 90;
+    const whine = ctx.createOscillator();
+    whine.type = 'sine';
+    whine.frequency.value = 900;
+    const subG = ctx.createGain();
+    subG.gain.value = 0.0001;
+    const harmG = ctx.createGain();
+    harmG.gain.value = 0.0001;
+    const whineG = ctx.createGain();
+    whineG.gain.value = 0;
+
     saw.connect(sawG); sawG.connect(engineMix);
     tri.connect(triG); triG.connect(engineMix);
     grit.connect(gritG); gritG.connect(engineMix);
+    sub.connect(subG); subG.connect(engineMix);
+    harm.connect(harmG); harmG.connect(engineMix);
+    whine.connect(whineG); whineG.connect(this.loopsGain);
 
     const noise = ctx.createBufferSource();
     noise.buffer = this.noiseBuf;
@@ -321,6 +381,22 @@ class SoundManager {
     const engNoiseG = ctx.createGain();
     engNoiseG.gain.value = 0.0001;
     noise.connect(engNoiseF); engNoiseF.connect(engNoiseG); engNoiseG.connect(engineMix);
+
+    const clatterF = ctx.createBiquadFilter();
+    clatterF.type = 'bandpass';
+    clatterF.frequency.value = 180;
+    clatterF.Q.value = 1.4;
+    const clatterG = ctx.createGain();
+    clatterG.gain.value = 0;
+    noise.connect(clatterF); clatterF.connect(clatterG); clatterG.connect(engineMix);
+
+    const flutterF = ctx.createBiquadFilter();
+    flutterF.type = 'bandpass';
+    flutterF.frequency.value = 1400;
+    flutterF.Q.value = 2.2;
+    const flutterG = ctx.createGain();
+    flutterG.gain.value = 0;
+    noise.connect(flutterF); flutterF.connect(flutterG); flutterG.connect(this.loopsGain);
 
     const shaper = ctx.createWaveShaper();
     shaper.curve = this.makeClip();
@@ -383,13 +459,15 @@ class SoundManager {
     sirenF.connect(this.loopsGain);
 
     this.vox = {
-      saw, tri, grit, gritG, noise, engNoiseF, engNoiseG, engF, engG,
+      saw, tri, grit, gritG, sawG, triG, sub, harm, whine, subG, harmG, whineG,
+      noise, engNoiseF, engNoiseG, engF, engG, clatterG, flutterG,
       asphalt, asphaltG, dirt, dirtG, turboF, turboG, turboSaw, turboSawG,
       siren, siren2, sirenG, siren2G,
     };
-    this.sources = [saw, tri, grit, noise, turboSaw, siren, siren2];
+    this.sources = [saw, tri, grit, sub, harm, whine, noise, turboSaw, siren, siren2];
     this.loopNodes = [
-      saw, tri, grit, sawG, triG, gritG, noise, engNoiseF, engNoiseG, engineMix, shaper, engF, engG,
+      saw, tri, grit, sub, harm, whine, sawG, triG, gritG, subG, harmG, whineG,
+      noise, engNoiseF, engNoiseG, engineMix, shaper, engF, engG, clatterF, clatterG, flutterF, flutterG,
       asphalt, asphaltG, dirt, dirtG, turboF, turboG, turboSaw, turboSawG, siren, siren2, sirenG, siren2G, sirenF,
     ];
     for (const s of this.sources) {
@@ -402,28 +480,72 @@ class SoundManager {
 
   renderEngine(state, dt) {
     const v = this.vox;
+    const profile = ENGINES[state.engine] || ENGINES.v8;
     let target;
     if (state.launch) {
-      const pulse = 0.5 + 0.5 * Math.sin((state.launchT || 0) * 13);
-      const hold = state.throttle ? 1 : 0.74;
-      target = (0.32 + pulse * 0.52) * hold;
+      const pulse = 0.5 + 0.5 * Math.sin((state.launchT || 0) * (profile.throbHz * 0.45));
+      const hold = state.throttle ? 1 : 0.78;
+      target = (0.34 + pulse * 0.5) * hold;
     } else {
       target = clamp(state.speed || 0, 0, 1.25);
-      if (state.turbo) target = Math.min(1.42, target + 0.16);
+      if (state.turbo) target = Math.min(1.45, target + 0.18);
+      if (state.throttle) target = Math.min(1.45, target + 0.06);
     }
-    this.rev = damp(this.rev, target, state.launch ? 12 : 5.5, dt);
-    const drive = Math.max(state.launch ? 0.42 : 0.2, this.rev);
-    const freq = 40 + drive * 84;
-    const cut = (180 + drive * 780 + (state.turbo ? 220 : 0)) * (state.airborne ? 0.82 : 1);
-    const gain = (0.045 + drive * 0.125 + (state.turbo ? 0.028 : 0)) * (state.airborne ? 0.78 : 1);
-    this.glide(v.saw.frequency, freq, 0.05);
-    this.glide(v.tri.frequency, freq, 0.05);
-    this.glide(v.grit.frequency, freq * 1.5, 0.06);
-    this.glide(v.engF.frequency, cut, 0.08);
-    this.glide(v.engNoiseF.frequency, 140 + drive * 220, 0.1);
-    this.glide(v.engG.gain, gain, 0.06);
-    this.glide(v.engNoiseG.gain, 0.012 + drive * 0.02, 0.1);
-    this.glide(v.gritG.gain, state.turbo ? 0.04 * Math.min(1, drive) : 0, 0.08);
+    const tau = state.throttle || state.launch ? 9.5 : 5.2;
+    this.rev = damp(this.rev, target, state.launch ? 14 : tau, dt);
+    const drive = Math.max(state.launch ? 0.4 : 0.18, this.rev);
+
+    const steps = profile.gears;
+    const pos = clamp(drive, 0, 0.999) * steps;
+    const gearNow = 1 + Math.floor(pos);
+    const within = pos - Math.floor(pos);
+    if (!state.launch && gearNow > this.gear) {
+      this.shiftT = profile.shiftTime;
+      this.barkT = 0.09;
+    }
+    this.gear = state.launch ? 1 : gearNow;
+    const dip = this.shiftT > 0 ? profile.shiftDip * (this.shiftT / profile.shiftTime) : 0;
+    this.shiftT = Math.max(0, this.shiftT - dt);
+    this.barkT = Math.max(0, this.barkT - dt);
+
+    const rpm = state.launch ? drive : (0.4 + within * 0.6) * (1 - dip);
+    const freq = profile.base + profile.range * rpm;
+    const t = this.ctx.currentTime;
+    const pulse = 0.5 + 0.5 * Math.sin(t * profile.throbHz * (0.55 + drive));
+    const throb = 1 - profile.throb + profile.throb * pulse;
+    const cut = (profile.cut + drive * profile.cutRange + (state.turbo ? 180 : 0) + (state.throttle ? 80 : 0))
+      * (state.airborne ? 0.82 : 1);
+    const gain = (0.05 + drive * 0.12 + (state.turbo ? 0.03 : 0)) * (state.airborne ? 0.78 : 1) * throb;
+
+    this.glide(v.saw.frequency, freq, 0.04);
+    this.glide(v.tri.frequency, freq * 0.995, 0.04);
+    this.glide(v.sub.frequency, freq * 0.5, 0.05);
+    this.glide(v.harm.frequency, freq * profile.harmMul, 0.05);
+    this.glide(v.grit.frequency, freq * 1.5, 0.05);
+    this.glide(v.whine.frequency, profile.whineBase + drive * drive * profile.whineRange, 0.06);
+    this.glide(v.engF.frequency, Math.min(profile.lp + cut * 0.35, cut), 0.07);
+    this.glide(v.engNoiseF.frequency, 120 + drive * 200, 0.1);
+    this.glide(v.engG.gain, gain, state.throttle ? 0.04 : 0.07);
+    this.glide(v.sawG.gain, profile.saw, 0.1);
+    this.glide(v.triG.gain, profile.tri, 0.1);
+    this.glide(v.subG.gain, profile.sub, 0.1);
+    this.glide(v.harmG.gain, profile.harm * drive, 0.1);
+    this.glide(v.engNoiseG.gain, profile.noise * (0.4 + drive), 0.1);
+    this.glide(v.whineG.gain, profile.whine * drive * drive, 0.08);
+    const bark = this.barkT > 0 ? profile.bark * (this.barkT / 0.09) : (state.turbo ? profile.bark * 0.35 : 0);
+    this.glide(v.gritG.gain, bark, 0.03);
+
+    let clack = 0;
+    if (profile.clatter) {
+      const ph = (t * profile.clatterHz * (0.7 + drive)) % 1;
+      clack = ph < 0.05 ? profile.clatter : 0;
+    }
+    this.glide(v.clatterG.gain, clack, 0.012);
+    let flut = 0;
+    if (profile.flutter && (this.shiftT > 0 || (state.turbo && Math.sin(t * 70) > 0.2))) {
+      flut = Math.sin(t * 95) > 0 ? profile.flutter : profile.flutter * 0.15;
+    }
+    this.glide(v.flutterG.gain, flut, 0.02);
   }
 
   renderTyres(state, dt) {
@@ -469,14 +591,41 @@ class SoundManager {
     const target = state.launch ? 0 : clamp(state.siren || 0, 0, 1);
     const rise = target > this.sirenAmp;
     this.sirenAmp = damp(this.sirenAmp, target, rise ? 2.3 : 1.55, dt);
+    this.sirenClock += dt;
+    const home = state.sirenKind || 'wail';
+    const alt = { wail: 'yelp', yelp: 'hilo', hilo: 'wail' }[home] || 'yelp';
+    // Home pattern, then a short visit to another so a chase never drones.
+    const mode = (this.sirenClock % 7.2) > 5.3 ? alt : home;
     const t = this.ctx.currentTime;
-    const s = Math.sin(t * Math.PI * 2 * 0.84);
-    const shaped = Math.sign(s) * Math.pow(Math.abs(s), 0.3);
-    const freq = 590 + (shaped * 0.5 + 0.5) * 250;
-    this.glide(v.siren.frequency, freq, 0.04);
-    this.glide(v.siren2.frequency, freq * 2, 0.045);
-    this.glide(v.sirenG.gain, this.sirenAmp * 0.048, rise ? 0.12 : 0.18);
-    this.glide(v.siren2G.gain, this.sirenAmp * 0.01, 0.14);
+    let freq = 680;
+    let freq2 = 1360;
+    let g2 = 0.01;
+    let tau = 0.04;
+    if (mode === 'wail') {
+      const s = Math.sin(t * Math.PI * 2 * 0.7);
+      const shaped = Math.sign(s) * Math.pow(Math.abs(s), 0.32);
+      freq = 550 + (shaped * 0.5 + 0.5) * 310;
+      freq2 = freq * 2;
+      g2 = 0.012;
+      tau = 0.05;
+    } else if (mode === 'yelp') {
+      const s = Math.sin(t * Math.PI * 2 * 3.35);
+      const shaped = Math.sign(s) * Math.pow(Math.abs(s), 0.16);
+      freq = 690 + (shaped * 0.5 + 0.5) * 580;
+      freq2 = freq * 1.5;
+      g2 = 0.008;
+      tau = 0.016;
+    } else {
+      const high = Math.sin(t * Math.PI * 2 * 1.55) >= 0;
+      freq = high ? 790 : 515;
+      freq2 = high ? 1185 : 515;
+      g2 = high ? 0.016 : 0.003;
+      tau = 0.01;
+    }
+    this.glide(v.siren.frequency, freq, tau);
+    this.glide(v.siren2.frequency, freq2, tau);
+    this.glide(v.sirenG.gain, this.sirenAmp * 0.05, rise ? 0.12 : 0.18);
+    this.glide(v.siren2G.gain, this.sirenAmp * g2, 0.1);
   }
 
   silenceLoops() {
@@ -707,6 +856,14 @@ class SoundManager {
       dur: 0.16, gain: 0.07, attack: 0.008,
       filter: 400, filterTo: 1600, filterType: 'bandpass', q: 0.6,
     });
+  }
+
+  splash() {
+    this.noise({
+      dur: 0.11, gain: 0.055, attack: 0.004,
+      filter: 700, filterTo: 1900, filterType: 'bandpass', q: 0.7,
+    });
+    this.tone({ type: 'sine', freq: 480, freqTo: 160, dur: 0.09, gain: 0.03, attack: 0.003 });
   }
 
   jump({ big = true } = {}) {

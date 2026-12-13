@@ -7,6 +7,7 @@ import { OBSTACLES, HIT_REF_SPEED } from '../config.js';
 import Entity, { GROUPS } from './Entity.js';
 import { centerX, roadAngle } from '../world/RoadPath.js';
 import { clamp, rand } from '../utils/math.js';
+import { isColourblind } from '../systems/settings.js';
 
 export default class Obstacle extends Entity {
   /**
@@ -36,10 +37,15 @@ export default class Obstacle extends Entity {
     this.vx = 0; this.vd = 0; this.spin = 0;
     this.lightTimer = rand(0, 0.2);
     this.smokeTimer = 0;
+    this.badge = null;
+    if (def.kind === 'traffic' && o.badge) {
+      this.badge = scene.add.image(o.x, -o.d, `badge-${o.badge}`).setDepth((def.depth ?? 10) + 1).setVisible(false);
+    }
   }
 
   update(dt, game) {
     if (this.knocked) {
+      if (this.badge) this.badge.setVisible(false);
       // Flying away after being hit: slide, spin, then fade out.
       this.x += this.vx * dt;
       this.d += this.vd * dt;
@@ -48,7 +54,11 @@ export default class Obstacle extends Entity {
       this.sprite.angle += this.spin * dt;
       this.fade += dt;
       this.sprite.setAlpha(clamp(1 - (this.fade - 0.8) / 0.8, 0, 1));
-      if (this.fade > 1.6) this.alive = false, this.sprite.destroy();
+      if (this.fade > 1.6) {
+        this.alive = false;
+        this.sprite.destroy();
+        if (this.badge) { this.badge.destroy(); this.badge = null; }
+      }
       else this.syncSprite();
       return;
     }
@@ -64,6 +74,10 @@ export default class Obstacle extends Entity {
       this.x = centerX(this.d) + this.offset + sway;  // keep to our lane around the bends
       this.sprite.setAngle((roadAngle(this.d) * 180) / Math.PI);
       this.syncSprite();
+      if (this.badge) {
+        const show = isColourblind() && !this.knocked;
+        this.badge.setVisible(show).setPosition(this.x, this.y).setAngle(this.sprite.angle).setScale(0.85);
+      }
     }
 
     if (this.def.lights) { // flash red/blue
@@ -117,6 +131,11 @@ export default class Obstacle extends Entity {
     this.vx = side * rand(90, 220) * heavy + player.vel.x * 0.4;
     this.vd = Math.max(player.vel.f, this.speedF) * (this.def.kind === 'traffic' ? 0.9 : 1.1);
     this.spin = side * rand(300, 700) * heavy;
+  }
+
+  destroy() {
+    if (this.badge) { this.badge.destroy(); this.badge = null; }
+    super.destroy();
   }
 
   /** Glance off sideways. Never rewind distance or kill forward speed. */

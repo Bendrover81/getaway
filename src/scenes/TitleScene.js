@@ -1,6 +1,7 @@
 // ---------------------------------------------------------------------------
-// TitleScene.js  -  The title screen: "GETAWAY", the van with its number plate,
-// and "press any key / tap to start". The road scrolls behind it for atmosphere.
+// TitleScene.js  -  Title, vehicle select, colourblind toggle, high scores.
+// Space / Enter / Up or the PLAY prompt starts the run. Clicks on the ride
+// cards, arrows, or the colourblind toggle never start the game.
 // ---------------------------------------------------------------------------
 import Phaser from 'phaser';
 import { GAME_WIDTH as W, GAME_HEIGHT as H, CAR } from '../config.js';
@@ -8,6 +9,11 @@ import Road from '../world/Road.js';
 import Scenery from '../world/Scenery.js';
 import { createPlate } from '../art/plate.js';
 import { audio } from '../systems/Audio.js';
+import { VEHICLES } from '../vehicles.js';
+import {
+  loadVehicleId, saveVehicleId, isColourblind, toggleColourblind,
+  loadBoard,
+} from '../systems/settings.js';
 
 export default class TitleScene extends Phaser.Scene {
   constructor() {
@@ -15,53 +21,205 @@ export default class TitleScene extends Phaser.Scene {
   }
 
   create() {
-    this.d = 0;                 // how far the backdrop has scrolled
+    this.d = 0;
     this.started = false;
+    this.vehicles = VEHICLES;
+    this.index = Math.max(0, this.vehicles.findIndex((v) => v.id === loadVehicleId()));
+    this.vehicleId = this.vehicles[this.index].id;
     this.cameras.main.setBackgroundColor(0x3d7a37);
 
     this.road = new Road(this);
     this.scenery = new Scenery(this);
     audio.attach(this);
-    this.van = this.add.image(0, 0, 'getaway-vehicle').setDepth(20).setScale(CAR.textureScale * 2.2);
 
-    // Screen-fixed UI (scrollFactor 0 = ignores the scrolling camera)
     const fixed = (o) => o.setScrollFactor(0);
-    fixed(this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.38)).setDepth(40);
+    fixed(this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.45)).setDepth(40);
 
-    const title = fixed(this.add.text(W / 2, 150, 'GETAWAY', {
-      fontFamily: 'Arial Black, Arial, Helvetica, sans-serif', fontSize: '150px', fontStyle: 'bold',
-      color: '#ffd23f', stroke: '#7a1d00', strokeThickness: 14,
+    const title = fixed(this.add.text(W / 2, 78, 'GETAWAY', {
+      fontFamily: 'Arial Black, Arial, Helvetica, sans-serif', fontSize: '96px', fontStyle: 'bold',
+      color: '#ffd23f', stroke: '#7a1d00', strokeThickness: 12,
     })).setOrigin(0.5).setDepth(41);
-    title.setShadow(0, 10, '#000000', 14, true, true);
+    title.setShadow(0, 8, '#000000', 12, true, true);
 
-    fixed(createPlate(this, W / 2, 285, 1.1)).setDepth(41);
+    fixed(createPlate(this, W / 2, 168, 0.82)).setDepth(41);
 
-    fixed(this.add.text(W / 2, H - 118, 'ARROWS drive   SPACE drift   A oil   S spikes   D turbo   F gun   P pause   M mute', {
-      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '22px', fontStyle: 'bold', color: '#ffe08a',
-      stroke: '#000000', strokeThickness: 5,
+    this.buildSelector(fixed);
+    this.buildScores(fixed);
+    this.buildColourblind(fixed);
+
+    fixed(this.add.text(W / 2, H - 78, 'ARROWS drive   SPACE drift   A oil   S spikes   D turbo   F gun   P pause   M mute', {
+      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '18px', fontStyle: 'bold', color: '#ffe08a',
+      stroke: '#000000', strokeThickness: 4,
     })).setOrigin(0.5).setDepth(41);
 
-    this.prompt = fixed(this.add.text(W / 2, H - 70, 'PRESS ANY KEY  /  TAP TO START', {
-      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '34px', fontStyle: 'bold', color: '#ffffff',
+    this.prompt = fixed(this.add.text(W / 2, H - 38, 'SPACE  ·  ENTER  ·  UP  ·  PLAY', {
+      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '28px', fontStyle: 'bold', color: '#ffffff',
       stroke: '#000000', strokeThickness: 6,
     })).setOrigin(0.5).setDepth(41);
-    this.tweens.add({ targets: this.prompt, alpha: { from: 1, to: 0.25 }, duration: 650, yoyo: true, repeat: -1 });
+    this.tweens.add({ targets: this.prompt, alpha: { from: 1, to: 0.3 }, duration: 650, yoyo: true, repeat: -1 });
+    this.playBounds = { x: W / 2 - 280, y: H - 64, w: 560, h: 52 };
 
-    // any key or tap starts the game (small delay so the key that loaded the page doesn't count)
     this.time.delayedCall(250, () => {
-      // M toggles mute and must not also start the run.
-      this.input.keyboard.on('keydown', (e) => {
-        if (String(e.key || '').toLowerCase() === 'm') return;
-        this.start();
-      });
-      this.input.once('pointerdown', () => this.start());
+      this.input.keyboard.on('keydown', (e) => this.onKey(e));
+      this.input.on('pointerdown', (p) => this.onPointer(p));
     });
+
+    this.refreshVehicle();
+    this.refreshCb();
+  }
+
+  buildSelector(fixed) {
+    const y = 248;
+    const cardW = 132, cardH = 108, gap = 14;
+    const rowW = this.vehicles.length * cardW + (this.vehicles.length - 1) * gap;
+    const x0 = W / 2 - rowW / 2;
+    this.cards = [];
+    this.vehicles.forEach((v, i) => {
+      const x = x0 + i * (cardW + gap);
+      const g = fixed(this.add.graphics()).setDepth(42);
+      const sprite = fixed(this.add.image(x + cardW / 2, y + 40, v.tex)).setDepth(43).setScale(CAR.textureScale * 0.72);
+      const label = fixed(this.add.text(x + cardW / 2, y + cardH - 16, v.short, {
+        fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '13px', fontStyle: 'bold', color: '#fff8e8',
+        stroke: '#000000', strokeThickness: 3,
+      })).setOrigin(0.5).setDepth(44);
+      this.cards.push({ i, v, x, y, w: cardW, h: cardH, g, sprite, label, bounds: { x, y, w: cardW, h: cardH } });
+    });
+
+    const prevX = x0 - 54;
+    const nextX = x0 + rowW + 10;
+    this.hitPrev = { x: prevX, y: y + 28, w: 40, h: 52 };
+    this.hitNext = { x: nextX, y: y + 28, w: 40, h: 52 };
+    this.prevBtn = fixed(this.add.text(prevX + 20, y + 54, '◀', {
+      fontFamily: 'Arial Black, Arial, sans-serif', fontSize: '36px', color: '#ffd23f', stroke: '#000', strokeThickness: 4,
+    })).setOrigin(0.5).setDepth(44);
+    this.nextBtn = fixed(this.add.text(nextX + 20, y + 54, '▶', {
+      fontFamily: 'Arial Black, Arial, sans-serif', fontSize: '36px', color: '#ffd23f', stroke: '#000', strokeThickness: 4,
+    })).setOrigin(0.5).setDepth(44);
+
+    this.rideName = fixed(this.add.text(W / 2, y + cardH + 22, '', {
+      fontFamily: 'Arial Black, Arial, sans-serif', fontSize: '26px', color: '#ffffff', stroke: '#000', strokeThickness: 5,
+    })).setOrigin(0.5).setDepth(44);
+    this.rideTag = fixed(this.add.text(W / 2, y + cardH + 48, '', {
+      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '16px', fontStyle: 'bold', color: '#ffe08a', stroke: '#000', strokeThickness: 3,
+    })).setOrigin(0.5).setDepth(44);
+    this.rideDetail = fixed(this.add.text(W / 2, y + cardH + 70, '', {
+      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '14px', color: '#d5ecff', stroke: '#000', strokeThickness: 3,
+    })).setOrigin(0.5).setDepth(44);
+
+    // World-space cruiser (not screen-fixed) so it rides the scrolling road.
+    this.preview = this.add.image(0, 0, 'veh-van').setDepth(20).setScale(CAR.textureScale * 2.1);
+  }
+
+  buildScores(fixed) {
+    const board = loadBoard();
+    const x = 1004;
+    fixed(this.add.text(x, 188, 'HIGH SCORES', {
+      fontFamily: 'Arial Black, Arial, sans-serif', fontSize: '16px', color: '#ffd23f', stroke: '#000', strokeThickness: 4,
+    })).setOrigin(0, 0).setDepth(44);
+    this.scoreLines = [];
+    for (let i = 0; i < 8; i++) {
+      const entry = board[i];
+      const line = fixed(this.add.text(x, 214 + i * 20, entry ? this.shortRow(entry, i + 1) : `${i + 1}   —`, {
+        fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '12px', fontStyle: 'bold', color: '#f7f1e4',
+        stroke: '#000', strokeThickness: 3,
+      })).setOrigin(0, 0).setDepth(44);
+      this.scoreLines.push(line);
+    }
+    this.scoreBounds = { x: x - 8, y: 180, w: 300, h: 200 };
+  }
+
+  shortRow(entry, rank) {
+    const known = this.vehicles.find((v) => v.id === entry.vehicleId);
+    const name = known?.short || entry.vehicleName || 'Van';
+    const dist = entry.distanceM == null ? '—' : `${entry.distanceM}m`;
+    return `${rank}  ${entry.score.toLocaleString('en-US')}  ${dist}  ${name}`;
+  }
+
+  buildColourblind(fixed) {
+    this.hitCb = { x: W / 2 - 210, y: 452, w: 420, h: 40 };
+    this.cbText = fixed(this.add.text(W / 2, 472, '', {
+      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '18px', fontStyle: 'bold', color: '#ffffff',
+      stroke: '#000', strokeThickness: 4,
+    })).setOrigin(0.5).setDepth(44);
+  }
+
+  refreshVehicle() {
+    const v = this.vehicles[this.index];
+    this.vehicleId = v.id;
+    saveVehicleId(v.id);
+    this.rideName.setText(v.name);
+    this.rideTag.setText(v.tag);
+    this.rideDetail.setText(v.detail);
+    this.cards.forEach((card) => {
+      const on = card.i === this.index;
+      const g = card.g;
+      g.clear();
+      g.fillStyle(on ? 0x3a2412 : 0x140e16, on ? 0.92 : 0.72);
+      g.fillRoundedRect(card.x, card.y, card.w, card.h, 10);
+      g.lineStyle(on ? 4 : 2, on ? 0xffd23f : 0x6a5438, 1);
+      g.strokeRoundedRect(card.x + 1, card.y + 1, card.w - 2, card.h - 2, 9);
+      card.sprite.setAlpha(on ? 1 : 0.55);
+      card.label.setColor(on ? '#ffd23f' : '#e6dcc8');
+    });
+  }
+
+  refreshCb() {
+    const on = isColourblind();
+    this.cbText.setText(on ? 'COLOURBLIND MODE   ON' : 'COLOURBLIND MODE   OFF');
+    this.cbText.setColor(on ? '#56B4E9' : '#ffffff');
+  }
+
+  shift(dir) {
+    if (this.started) return;
+    const n = this.vehicles.length;
+    this.index = (this.index + dir + n) % n;
+    this.refreshVehicle();
+  }
+
+  select(i) {
+    if (this.started) return;
+    this.index = i;
+    this.refreshVehicle();
+  }
+
+  toggleCb() {
+    if (this.started) return;
+    toggleColourblind();
+    this.refreshCb();
+  }
+
+  hits(p, r) {
+    if (!p || !r) return false;
+    return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+  }
+
+  onKey(e) {
+    if (this.started) return;
+    const k = String(e.key || '').toLowerCase();
+    if (k === 'm') return;
+    if (k === 'arrowleft' || k === 'left') { this.shift(-1); return; }
+    if (k === 'arrowright' || k === 'right') { this.shift(1); return; }
+    if (k === 'c') { this.toggleCb(); return; }
+    if (k === ' ' || k === 'enter' || k === 'arrowup' || k === 'up') this.start();
+  }
+
+  onPointer(p) {
+    if (this.started) return;
+    if (this.hits(p, this.hitPrev)) { this.shift(-1); return; }
+    if (this.hits(p, this.hitNext)) { this.shift(1); return; }
+    for (const card of this.cards) {
+      if (this.hits(p, card.bounds)) { this.select(card.i); return; }
+    }
+    if (this.hits(p, this.hitCb)) { this.toggleCb(); return; }
+    if (this.hits(p, this.scoreBounds)) return;
+    this.start();
   }
 
   start() {
     if (this.started) return;
     this.started = true;
-    this.scene.start('Game');
+    saveVehicleId(this.vehicleId);
+    this.scene.start('Game', { vehicleId: this.vehicleId });
   }
 
   update(time, delta) {
@@ -73,9 +231,10 @@ export default class TitleScene extends Phaser.Scene {
     this.road.draw(view, 0.8);
     this.scenery.update(view);
 
-    // the van cruises along, gently weaving
+    const v = this.vehicles[this.index];
     const t = time / 1000;
-    this.van.setPosition(Math.sin(t * 0.9) * 40, cy + 90);
-    this.van.setAngle(Math.cos(t * 0.9) * 5);
+    this.preview.setTexture(v.tex).setVisible(true);
+    this.preview.setPosition(Math.sin(t * 0.9) * 36, cy + 250);
+    this.preview.setAngle(Math.cos(t * 0.9) * 4);
   }
 }

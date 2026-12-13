@@ -7,7 +7,7 @@
 // The HUD lives in UIScene (it asks us for `hudState()` every frame).
 // ---------------------------------------------------------------------------
 import Phaser from 'phaser';
-import { GAME_WIDTH, GAME_HEIGHT, CAR, DRIFT, OFFROAD, AIR, SPAWN, HUD, SCORE, COLORS, TURBO, PURSUIT, OUTBACK, RIVER, ZONES, ROAD_HALF, LIGHT, POTHOLE, LAUNCH, PICKUP, COPS, STARTER, TRAFFIC_WARN } from '../config.js';
+import { GAME_WIDTH, GAME_HEIGHT, CAR, DRIFT, OFFROAD, AIR, SPAWN, HUD, COLORS, TURBO, PURSUIT, OUTBACK, RIVER, ZONES, ROAD_HALF, LIGHT, POTHOLE, LAUNCH, PICKUP, COPS, STARTER, TRAFFIC_WARN } from '../config.js';
 import CopManager from '../systems/CopManager.js';
 import River from '../objects/River.js';
 import { zoneName } from '../world/Zones.js';
@@ -26,6 +26,7 @@ import PursuitPressure from '../systems/PursuitPressure.js';
 import CameraRig from '../systems/CameraRig.js';
 import { bus } from '../systems/bus.js';
 import { audio } from '../systems/Audio.js';
+import { loadBoard, loadVehicleId, recordRun, toggleColourblind } from '../systems/settings.js';
 import { clearDrivingTouch, touchState } from '../input/touchState.js';
 import { clamp, rand } from '../utils/math.js';
 
@@ -36,6 +37,10 @@ const DEG = 180 / Math.PI;
 export default class GameScene extends Phaser.Scene {
   constructor() {
     super('Game');
+  }
+
+  init(data) {
+    this.vehicleId = (data && data.vehicleId) || loadVehicleId();
   }
 
   create() {
@@ -51,7 +56,7 @@ export default class GameScene extends Phaser.Scene {
 
     // --- world ---
     this.entities = new EntityManager();       // everything that can be hit
-    this.player = new GetawayVehicle(this, centerX(0), 0);
+    this.player = new GetawayVehicle(this, centerX(0), 0, this.vehicleId);
     this.launchActive = true;      // drag-style start: countdown, then GO
     this.launchT = 0;
     this.launchHeldEarly = false;  // throttle held before GO (jump start) -> no perfect bonus
@@ -84,9 +89,13 @@ export default class GameScene extends Phaser.Scene {
     this.endReason = null;   // 'wrecked' | 'busted'
     this.finalScore = undefined;
     this.newBest = false;
-    this.best = this.loadBest();
+    this.board = loadBoard();
+    this.best = this.board[0]?.score || 0;
+    this.record = null;
     this.lastSkid = { x: this.player.x, y: this.player.y };
     this.smokeAcc = 0;
+    this.splashAcc = 0;
+    this.splashSnd = 0;
     this.dustAcc = 0;
     this.flameAcc = 0;
 
@@ -127,6 +136,7 @@ export default class GameScene extends Phaser.Scene {
       input.throttle = false; input.brake = false; input.turbo = false; input.steer = 0;
     }
 
+    p.shallowTarget = this.onShallowBridge(p.x, p.d) ? 1 : 0;
     if (this.launchActive) {
       p.vel.f = 0; p.vel.x = 0; // held on the line until GO (no creeping)
     } else {
@@ -195,13 +205,19 @@ export default class GameScene extends Phaser.Scene {
       event?.preventDefault?.();
       this.togglePause();
     };
+    this.onColourKey = (event) => {
+      if (event?.repeat || !this.paused || this.gameOver) return;
+      toggleColourblind();
+    };
     kb.on('keydown-Y', this.onRestartKey);
     kb.on('keydown-P', this.onPauseKey);
     kb.on('keydown-ESC', this.onPauseKey);
+    kb.on('keydown-C', this.onColourKey);
     this.events.once('shutdown', () => {
       kb.off('keydown-Y', this.onRestartKey);
       kb.off('keydown-P', this.onPauseKey);
       kb.off('keydown-ESC', this.onPauseKey);
+      kb.off('keydown-C', this.onColourKey);
       audio.onSceneEnd();
     });
   }
@@ -235,6 +251,12 @@ export default class GameScene extends Phaser.Scene {
     this.scene.restart();
   }
 
+  /** Flooded croc-bridge deck (not the lethal water off the asphalt). */
+  onShallowBridge(x, d) {
+    if (!this.road || !this.road.inWater(d)) return false;
+    return Math.abs(x - centerX(d)) <= ROAD_HALF + 4;
+  }
+
   /** 0..1 how present the siren should be. Fades with distance, gone when no cop is chasing. */
   sirenLevel() {
     if (this.launchActive || this.gameOver || !this.cops) return 0;
@@ -251,11 +273,26 @@ export default class GameScene extends Phaser.Scene {
     return level;
   }
 
+  /** Siren pattern of the closest chasing cop. */
+  sirenKind() {
+    if (!this.cops) return 'wail';
+    const p = this.player;
+    let best = null;
+    let bestAlong = -1;
+    for (const c of this.cops.cops) {
+      if (!c.active) continue;
+      const along = 1 - clamp(p.d - c.d, 0, 1300) / 1300;
+      if (along > bestAlong) { bestAlong = along; best = c; }
+    }
+    return best?.variant?.siren || 'wail';
+  }
+
   syncAudio(dt, launchThrottle) {
     const p = this.player;
     audio.sync({
       dt,
-      speed: clamp((p.vel.f || 0) / CAR.maxSpeed, 0, 1.35),
+      engine: p.vehicle?.engine || 'v8',
+      speed: clamp((p.vel.f || 0) / (CAR.maxSpeed * (p.stats?.maxSpeed || 1)), 0, 1.35),
       launch: !!this.launchActive,
       launchT: this.launchT || 0,
       throttle: !!launchThrottle,
@@ -267,6 +304,7 @@ export default class GameScene extends Phaser.Scene {
       dead: !!p.dead,
       gameOver: !!this.gameOver,
       siren: this.sirenLevel(),
+      sirenKind: this.sirenKind(),
     });
   }
 
@@ -464,7 +502,7 @@ export default class GameScene extends Phaser.Scene {
     let text = info.label;
     if (pk.type === 'health') {
       const before = p.hp;
-      p.hp = Math.min(CAR.maxHp, p.hp + PICKUP.healthAmount);
+      p.hp = Math.min(p.maxHp, p.hp + PICKUP.healthAmount);
       text = `HEALTH +${Math.round(p.hp - before)}`;
     } else if (pk.type === 'turbo') {
       p.addTurbo(PICKUP.turboAmount);
@@ -678,11 +716,17 @@ export default class GameScene extends Phaser.Scene {
     this.endReason = reason;
     const score = this.score;
     this.finalScore = score; // freeze the score (the wreck keeps sliding a bit)
-    if (score > this.best) {
-      this.best = score;
-      this.newBest = true;
-      this.saveBest(score);
-    }
+    const p = this.player;
+    const distM = Math.floor(p.d / HUD.pixelsPerMeter);
+    this.record = recordRun({
+      score,
+      distanceM: distM,
+      vehicleId: p.vehicle?.id,
+      vehicleName: p.vehicle?.name,
+    });
+    this.board = this.record.board;
+    this.best = Math.max(this.best, this.record.best, score);
+    this.newBest = !!this.record.isNew;
     audio.onGameOver(reason);
     this.camRig.kick(reason === 'busted' ? 10 : 22);
     for (let i = 0; i < (reason === 'busted' ? 10 : 40); i++) this.spark(this.player.x, this.player.y);
@@ -719,8 +763,9 @@ export default class GameScene extends Phaser.Scene {
       const dx = p.x - this.lastSkid.x, dy = p.y - this.lastSkid.y;
       if (dx * dx + dy * dy > DRIFT.skidSpacing * DRIFT.skidSpacing) {
         const ang = Math.atan2(p.vel.x, p.vel.f) * DEG;
-        const a = p.drifting ? clamp(0.35 + Math.abs(p.slip), 0.35, 0.9) : 0.35;
-        for (const w of wheels) this.skids.add(w.x, w.y, ang, a);
+        const a = p.drifting ? clamp(0.45 + Math.abs(p.slip) * 0.7, 0.45, 0.95) : 0.4;
+        const sc = p.drifting ? 1.25 + Math.min(1.35, Math.abs(p.slip) * 1.7) : 1.05;
+        for (const w of wheels) this.skids.add(w.x, w.y, ang, a, sc);
         this.lastSkid.x = p.x; this.lastSkid.y = p.y;
       }
     } else {
@@ -729,13 +774,30 @@ export default class GameScene extends Phaser.Scene {
 
     // --- tyre smoke (asphalt) or dust (dirt) while sliding
     if (grounded && p.drifting && Math.abs(p.slip) > 0.08) {
-      this.smokeAcc += dt * 70 * clamp(Math.abs(p.slip) / 0.4, 0.4, 1.5);
+      this.smokeAcc += dt * 130 * clamp(Math.abs(p.slip) / 0.35, 0.45, 1.8);
       while (this.smokeAcc >= 1) {
         this.smokeAcc -= 1;
         const w = wheels[Math.random() < 0.5 ? 0 : 1];
         if (p.offroad > 0.5) this.dust(w.x, w.y, 1.3);
         else this.smoke(w.x, w.y);
       }
+    }
+
+    // --- water spray on the flooded bridge deck
+    if (grounded && p.shallow > 0.4 && p.vel.f > 160) {
+      this.splashAcc += dt * 36 * p.shallow * clamp(p.vel.f / 700, 0.4, 1.4);
+      while (this.splashAcc >= 1) {
+        this.splashAcc -= 1;
+        const w = wheels[Math.random() < 0.5 ? 0 : 1];
+        this.splash(w.x, w.y);
+      }
+      this.splashSnd -= dt;
+      if (this.splashSnd <= 0) {
+        this.splashSnd = 0.2;
+        audio.splash();
+      }
+    } else {
+      this.splashSnd = 0;
     }
 
     // --- dust kicked up while driving on dirt
@@ -768,7 +830,19 @@ export default class GameScene extends Phaser.Scene {
     this.particles.emit({
       x: x + rand(-4, 4), y: y + rand(-4, 4),
       vx: -p.vel.x * 0.15 + rand(-25, 25), vy: p.vel.f * 0.1 + rand(-25, 25),
-      life: rand(0.5, 0.9), s0: 0.45, s1: rand(1.3, 2.1), a0: 0.55, a1: 0, tint: 0xe6e6e6, rot: rand(-60, 60),
+      life: rand(0.65, 1.15), s0: 0.7, s1: rand(1.8, 3.1), a0: 0.62, a1: 0, tint: 0xf2f2f2, rot: rand(-60, 60),
+    });
+  }
+
+  splash(x, y) {
+    const p = this.player;
+    const nx = Math.sin(p.heading), ny = -Math.cos(p.heading);
+    this.particles.emit({
+      x: x + rand(-6, 6), y: y + rand(-4, 4),
+      vx: -nx * rand(40, 140) + rand(-50, 50),
+      vy: -ny * rand(30, 120) + rand(-40, 40),
+      life: rand(0.28, 0.55), s0: rand(0.35, 0.7), s1: rand(0.15, 0.4),
+      a0: 0.75, a1: 0, tint: Math.random() < 0.5 ? 0xeaf6ff : 0x9fd4ea, rot: rand(-40, 40),
     });
   }
 
@@ -819,14 +893,6 @@ export default class GameScene extends Phaser.Scene {
     return Math.floor(this.player.d / HUD.pixelsPerMeter) + Math.round(this.driftBank + this.airBank + this.bonusBank);
   }
 
-  loadBest() {
-    try { return parseInt(localStorage.getItem(SCORE.storageKey) || '0', 10) || 0; } catch (e) { return 0; }
-  }
-
-  saveBest(v) {
-    try { localStorage.setItem(SCORE.storageKey, String(v)); } catch (e) { /* private mode etc. */ }
-  }
-
   // =========================================================================
   // DEBUG helpers (used by the automated play-tests; handy in the console too:
   //   game.scene.keys.Game.debugTeleport(8000))
@@ -871,7 +937,9 @@ export default class GameScene extends Phaser.Scene {
       score: this.score,
       best: Math.max(this.best, this.score),
       newBest: !!this.newBest,
-      hp: p.hp, maxHp: CAR.maxHp,
+      hp: p.hp, maxHp: p.maxHp,
+      record: this.record,
+      vehicleName: p.vehicle?.name || 'Getaway Van',
       gap: this.pursuit.gap, maxGap: PURSUIT.maxGap, danger: this.pursuit.danger,
       launchActive: this.launchActive,
       vanScreenY: (p.y - this.cameras.main.midPoint.y) * this.cameras.main.zoom + GAME_HEIGHT / 2,
@@ -895,9 +963,11 @@ export default class GameScene extends Phaser.Scene {
   }
 
   /**
-   * Vehicles still above the viewport. Each marker is the lane the vehicle
-   * occupies, in screen pixels, plus how close it is to entering (0 far .. 1 now).
-   * A road train is one marker, cleared when its nearest trailer reaches the screen.
+   * Things still above the viewport. Each marker is the lane it will cross,
+   * in screen pixels, plus how close it is (0 far .. 1 now).
+   *   car / solid  red chevron (a solid obstacle near the road)
+   *   train        wider double chevron, one per road train
+   *   pickup       green diamond
    */
   trafficWarnings() {
     const cam = this.cameras.main;
@@ -909,13 +979,12 @@ export default class GameScene extends Phaser.Scene {
     const midX = cam.scrollX + width / 2;
     const pending = [];
     for (const e of this.entities.all) {
-      if (!e.alive || e.knocked || !e.def) continue;
-      let kind = null;
+      if (!e.alive || e.knocked) continue;
+      const kind = this.laneWarnKind(e);
+      if (!kind) continue;
       let nearD = e.d;
-      let nearH = e.hitH;
-      if (e.def.kind === 'traffic') kind = 'car';
-      else if (e.defKey === 'rtcab') {
-        kind = 'train';
+      let nearH = e.hitH || 40;
+      if (kind === 'train') {
         for (const t of this.entities.all) {
           if (!t.alive || t.knocked || t.defKey !== 'rttrailer') continue;
           if (Math.abs((t.offset ?? 0) - (e.offset ?? 0)) > 24) continue;
@@ -925,12 +994,13 @@ export default class GameScene extends Phaser.Scene {
           }
         }
       }
-      if (!kind) continue;
       // Near edge (closer to the player, larger world y) is still above the screen?
       const gap = worldTop - (-nearD + nearH / 2);
       if (gap <= 0 || gap > TRAFFIC_WARN.range) continue;
-      // Lane where this vehicle will cross the top edge, in screen pixels.
-      const laneX = cx2(-worldTop) + (e.offset ?? 0);
+      const off = e.offset != null ? e.offset : (e.x - cx2(e.d));
+      if (kind === 'solid' && Math.abs(off) > ROAD_HALF + TRAFFIC_WARN.nearRoad) continue;
+      // Lane where this will cross the top edge, in screen pixels.
+      const laneX = cx2(-worldTop) + off;
       pending.push({
         kind,
         x: (laneX - midX) * zoom + width / 2,
@@ -940,9 +1010,20 @@ export default class GameScene extends Phaser.Scene {
     pending.sort((a, b) => b.closeness - a.closeness);
     const kept = [];
     for (const w of pending) {
-      if (kept.some((k) => k.kind === w.kind && Math.abs(k.x - w.x) < 14)) continue;
+      if (kept.some((k) => k.kind === w.kind && Math.abs(k.x - w.x) < 16)) continue;
       kept.push(w);
     }
     return kept;
+  }
+
+  /** 'car' | 'train' | 'solid' | 'pickup' | null */
+  laneWarnKind(e) {
+    if (e.group === 'pickup' && e.type) return 'pickup';
+    if (!e.def || e.solid === false) return null;
+    if (e.def.kind === 'zone' || e.defKey === 'rttrailer' || e.defKey === 'roosign') return null;
+    if (e.def.kind === 'traffic') return 'car';
+    if (e.defKey === 'rtcab') return 'train';
+    if (e.def.kind === 'static' || e.def.kind === 'knock' || e.def.kind === 'heavy') return 'solid';
+    return null;
   }
 }

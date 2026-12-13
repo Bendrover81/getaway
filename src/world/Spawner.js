@@ -9,11 +9,12 @@
 // All objects are added to the EntityManager, so later systems (cops, oil,
 // spikes) can live in the same world and use the same collision groups.
 // ---------------------------------------------------------------------------
-import { ROAD, ROAD_HALF, OFFROAD_HALF, SPAWN, OBSTACLES, laneCenter, ROO, ROO_SIGN, ROADTRAIN, RIVER, ZONES, OUTBACK, POTHOLE, PICKUP } from '../config.js';
+import { ROAD, ROAD_HALF, OFFROAD_HALF, SPAWN, OBSTACLES, laneCenter, ROO, ROO_SIGN, ROADTRAIN, RIVER, ZONES, OUTBACK, POTHOLE, PICKUP, RAMP } from '../config.js';
 import { topEndMix, topEndSegments } from './Zones.js';
 import Kangaroo from '../objects/Kangaroo.js';
-import { centerX, roadSlope } from './RoadPath.js';
+import { centerX, roadSlope, roadCurvature } from './RoadPath.js';
 import { difficulty } from './RoadPath.js';
+import { airTimeFor } from '../systems/Airborne.js';
 import { lerp, rand, randInt, pick, chance, clamp } from '../utils/math.js';
 
 const clampOff = (off) => clamp(off, -(ROAD_HALF - 24), ROAD_HALF - 24);
@@ -23,7 +24,26 @@ import Pothole from '../objects/Pothole.js';
 import Pickup, { PICKUP_TYPES } from '../objects/Pickup.js';
 import RoughPatch from '../objects/RoughPatch.js';
 
-const CIV_COLORS = [0x3b82f6, 0xf5c542, 0x4ade80, 0xa78bfa, 0xf97316, 0x94a3b8, 0xffffff];
+// Vivid body colours only. No grey, slate, lilac, or anything that matches the bitumen.
+// `badge` is the colourblind shape drawn on the roof.
+const CIV_PAINTS = [
+  { tint: 0xffe14a, badge: 'dot' },   // bright yellow
+  { tint: 0xd00000, badge: 'tri' },   // crimson
+  { tint: 0xff6a00, badge: 'sq' },    // tangerine
+  { tint: 0x1a5cff, badge: 'dia' },   // electric blue
+  { tint: 0x00c853, badge: 'plus' },  // emerald
+  { tint: 0xb6ff2a, badge: 'ring' },  // lime
+  { tint: 0xffffff, badge: 'bar' },   // crisp white
+  { tint: 0x00e5d0, badge: 'chev' },  // cyan / teal
+];
+
+/** How far a launch at `speed` carries you (used to aim shortcut ramps). */
+function jumpReach(speed, big) {
+  const boosted = speed * RAMP.launchSpeedBoost;
+  let t = airTimeFor(boosted);
+  if (big) t = Math.min(2.3, t * RAMP.bigAirMult);
+  return boosted * t * 0.88;
+}
 
 export default class Spawner {
   constructor(scene, entities) {
@@ -101,7 +121,14 @@ export default class Spawner {
   }
 
   ramp(offset, d, opts = {}) {
-    return this.entities.add(new Ramp(this.scene, { x: this.at(offset, d), d, ...opts }));
+    const x = this.at(offset, d);
+    let aim = null;
+    if (opts.aimD != null && opts.aimOff != null) {
+      aim = { d: opts.aimD, x: centerX(opts.aimD) + opts.aimOff };
+    }
+    return this.entities.add(new Ramp(this.scene, {
+      x, d, big: opts.big, aim, shortcut: !!opts.shortcut,
+    }));
   }
 
   randLaneOffset() {
@@ -148,8 +175,10 @@ export default class Spawner {
       if (used.some((u) => Math.abs(u - lane) < 3)) continue;
       used.push(lane);
       const def = OBSTACLES.civ;
+      const paint = pick(CIV_PAINTS);
       this.obstacle('civ', laneCenter(lane), d + k * rand(80, 220), {
-        tint: pick(CIV_COLORS),
+        tint: paint.tint,
+        badge: paint.badge,
         speedF: rand(def.speedMin, def.speedMax) * (1 + diff * 0.25),
       });
     }
@@ -169,9 +198,25 @@ export default class Spawner {
   }
 
   p_ramp(d) {
-    // Mostly on the off-road shoulders, sometimes on the tarmac.
-    const off = chance(0.7) ? this.shoulderOffset(chance(0.5) ? -1 : 1) : this.randLaneOffset();
-    this.ramp(off, d);
+    // Shortcut on the inside of a bend: off the asphalt, aimed so the jump
+    // cuts the dirt and comes down on the road past the apex.
+    let apex = d + 400;
+    let best = 0;
+    for (let s = 200; s <= 1600; s += 80) {
+      const k = Math.abs(roadCurvature(d + s));
+      if (k > best) { best = k; apex = d + s; }
+    }
+    const k = roadCurvature(apex);
+    let side = Math.sign(k);
+    if (!side) side = Math.sign(roadSlope(apex + 500) - roadSlope(apex - 200)) || (chance(0.5) ? 1 : -1);
+    const reach = jumpReach(1100, false);
+    const rampD = Math.max(d, apex - reach * 0.42);
+    const aimD = rampD + reach;
+    if (this.plannedRiverNear(rampD, 700) || this.plannedRiverNear(aimD, 500)) return;
+    const off = side * (ROAD_HALF + rand(52, 96));
+    // Land on the inside lanes, with room either side if the jump runs long or short.
+    const aimOff = side * rand(12, ROAD_HALF * 0.45);
+    this.ramp(off, rampD, { shortcut: true, aimD, aimOff });
   }
 
   // =========================================================================
@@ -388,23 +433,19 @@ export default class Spawner {
     const river = { d, ramps: [] };
     this.rivers.push(river);
 
-    // Bridge railings on the bitumen: they narrow the road (chokepoint).
-    const wHalf = RIVER.waterWidth / 2 + RIVER.bridgeExtend;
-    for (const side of [-1, 1]) {
-      const off = side * (ROAD_HALF - RIVER.bridgeNarrow + 4);
-      for (let dd = d - wHalf; dd <= d + wHalf; dd += 40) {
-        this.obstacle('railing', off, dd);
-      }
-    }
-
-    // Ramps on the near bank of the dirt, both sides.
+    // No guard rails. Off-road ramps are shortcut jumps over the croc water,
+    // aimed so the landing comes back onto the asphalt past the far bank.
     const bankD = d - RIVER.waterWidth / 2 - RIVER.rampLead;
+    const reach = jumpReach(860, true);
+    const aimD = bankD + Math.max(reach, RIVER.waterWidth + RIVER.rampLead + 420);
     for (const side of [-1, 1]) {
-      const mid = (ROAD_HALF + OFFROAD_HALF) / 2;
-      const r = this.ramp(side * (mid + rand(-20, 20)), bankD, { big: true });
+      const off = side * (ROAD_HALF + rand(40, 78));
+      const aimOff = side * rand(16, ROAD_HALF * 0.4);
+      const r = this.ramp(off, bankD + rand(-12, 12), { big: true, aimD, aimOff });
       river.ramps.push(r);
       if (chance(RIVER.rampChanceSecond)) {
-        const r2 = this.ramp(side * (OFFROAD_HALF + rand(30, 90)), bankD - rand(0, 60), { big: true });
+        const off2 = side * (ROAD_HALF + rand(110, 170));
+        const r2 = this.ramp(off2, bankD - rand(16, 48), { big: true, aimD, aimOff: side * rand(8, 36) });
         river.ramps.push(r2);
       }
     }

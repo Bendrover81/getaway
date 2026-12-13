@@ -20,24 +20,29 @@
 //   driftStart, driftEnd, driftBoost, driftLost, hit, wall, launch, land, dead
 // ---------------------------------------------------------------------------
 import Phaser from 'phaser';
-import { CAR, TURBO, DRIFT, OFFROAD, ROUGH, OUTBACK, AIR, RAMP, ROAD_HALF, POTHOLE } from '../config.js';
+import { CAR, TURBO, DRIFT, OFFROAD, ROUGH, OUTBACK, AIR, RAMP, ROAD_HALF, POTHOLE, SHALLOW } from '../config.js';
 import { centerX, roadAngle, roadSlope } from '../world/RoadPath.js';
 import { clamp, lerp, approach, damp } from '../utils/math.js';
 import Airborne, { airTimeFor, peakHeightFor } from '../systems/Airborne.js';
+import { vehicleById } from '../vehicles.js';
+import { loadVehicleId } from '../systems/settings.js';
 
 const DEG = 180 / Math.PI;
 
 export default class GetawayVehicle {
-  constructor(scene, x, d) {
+  constructor(scene, x, d, vehicleId) {
     this.scene = scene;
     this.events = new Phaser.Events.EventEmitter();
+    this.vehicle = vehicleById(vehicleId || loadVehicleId());
+    this.stats = this.vehicle.stats;
 
     // --- state ---
     this.x = x;
     this.d = d;
     this.heading = 0;
     this.vel = { x: 0, f: 0 }; // drag-style start from a standstill
-    this.hp = CAR.maxHp;
+    this.maxHp = CAR.maxHp * this.stats.hp;
+    this.hp = this.maxHp;
     this.dead = false;
     this.invuln = 0;
     this.time = 0;
@@ -63,6 +68,9 @@ export default class GetawayVehicle {
 
     // surface
     this.offroad = 0;         // 0 = asphalt .. 1 = dirt (smoothly blended)
+    this.shallow = 0;         // 0..1 flooded bridge deck (7% slowdown while this is up)
+    this.shallowTarget = 0;
+    this.airGuide = false;    // shortcut jump: keep the aimed launch vector
     this.far = 0;             // 0..1 how far out in the deep dirt (set every update; 0 before the first)
     this.onRough = false;     // set by GameScene when over a rough patch
     this.wallCooldown = 0;
@@ -77,7 +85,7 @@ export default class GetawayVehicle {
 
     // --- sprites (shadow is drawn just below the car) ---
     this.shadow = scene.add.image(x, -d, 'shadow').setDepth(19).setTint(0x000000);
-    this.sprite = scene.add.image(x, -d, 'getaway-vehicle').setDepth(20).setScale(CAR.textureScale);
+    this.sprite = scene.add.image(x, -d, this.vehicle.tex).setDepth(20).setScale(CAR.textureScale);
   }
 
   get y() { return -this.d; }
@@ -126,6 +134,9 @@ export default class GetawayVehicle {
     const onDirt = !air && distOut > -2 ? 1 : 0;
     this.offroad = approach(this.offroad, onDirt, OFFROAD.blendRate * dt);
     const off = this.offroad;
+    const wantShallow = !air && this.shallowTarget ? 1 : 0;
+    this.shallow = approach(this.shallow, wantShallow, SHALLOW.blendRate * dt);
+    const S = this.stats;
     // Far out in the outback the dirt gets rougher (soft limit, see OUTBACK).
     this.far = clamp((distOut - OUTBACK.roughStart) / (OUTBACK.roughFull - OUTBACK.roughStart), 0, 1) * OUTBACK.maxRough;
     this.gapDrain = clamp((distOut - OUTBACK.gapDrainStart) / (OUTBACK.gapDrainFull - OUTBACK.gapDrainStart), 0, 1);
@@ -141,11 +152,12 @@ export default class GetawayVehicle {
     let vF = this.forwardSpeed();
     let vS = this.sideSpeed();
     const boostBonus = this.boostTimer > 0 ? this.boostAmount * Math.min(1, this.boostTimer / 0.5) : 0;
-    let cap = CAR.maxSpeed + (this.turboActive ? TURBO.speedBonus : 0) + boostBonus;
-    cap *= lerp(1, OFFROAD.maxSpeedMult, off);
+    let cap = CAR.maxSpeed * S.maxSpeed + (this.turboActive ? TURBO.speedBonus : 0) + boostBonus;
+    cap *= lerp(1, OFFROAD.maxSpeedMult * S.offroadSpeed, off);
     if (this.onRough && !air) cap *= ROUGH.speedMult;
     cap *= lerp(1, OUTBACK.farSpeedMult, this.far);
-    const accel = CAR.accel * (this.turboActive ? TURBO.accelMult : 1) * lerp(1, OFFROAD.accelMult, off);
+    cap *= lerp(1, SHALLOW.speedMult, this.shallow);
+    const accel = CAR.accel * S.accel * (this.turboActive ? TURBO.accelMult : 1) * lerp(1, OFFROAD.accelMult, off);
     const overCapDecel = CAR.drag * 3 + OFFROAD.extraDrag * off + OUTBACK.farDrag * this.far;
 
     if (air) {
@@ -163,7 +175,7 @@ export default class GetawayVehicle {
     } else if (input.brake) {
       vF = approach(vF, 0, CAR.brake * dt);
     } else {
-      const cruise = Math.min(CAR.cruiseSpeed, cap);
+      const cruise = Math.min(CAR.cruiseSpeed * lerp(1, SHALLOW.speedMult, this.shallow), cap);
       vF = vF > cruise ? approach(vF, cruise, (CAR.drag + OFFROAD.extraDrag * off + OUTBACK.farDrag * this.far) * dt) : approach(vF, cruise, CAR.drag * dt);
     }
     if (this.onRough && !air && vF > cap) vF = approach(vF, cap, 500 * dt);
@@ -182,8 +194,8 @@ export default class GetawayVehicle {
     // ---- 5. steering: turn the NOSE (the velocity keeps going until grip catches up)
     if (input.steer !== 0) this.lastSteer = Math.sign(input.steer);
     const speedFactor = clamp(vF / CAR.turnSpeedRef, CAR.minSteerFactor, 1)
-      * lerp(1, CAR.highSpeedTurnScale, clamp(vF / CAR.maxSpeed, 0, 1));
-    const turn = CAR.turnRate * speedFactor * (air ? AIR.steerFactor : 1) * (this.drifting ? DRIFT.turnMult : 1);
+      * lerp(1, CAR.highSpeedTurnScale, clamp(vF / (CAR.maxSpeed * S.maxSpeed), 0, 1));
+    let turn = CAR.turnRate * speedFactor * (air ? AIR.steerFactor : 1) * (this.drifting ? DRIFT.turnMult * S.driftTurn : 1);
     let rel = this.heading - rAng;                  // nose angle relative to the road direction
     // pothole wobble: the steering twitches and is less responsive
     let steer = input.steer;
@@ -191,29 +203,48 @@ export default class GetawayVehicle {
       const k = this.wobbleTimer / POTHOLE.wobbleTime;
       steer = steer * POTHOLE.wobbleSteerMult + Math.sin(this.time * 38) * POTHOLE.wobbleSteer * Math.min(1, k * 1.5);
     }
-    if (steer !== 0) {
-      rel += steer * turn * dt;
+    // Counter-steer (opposite the slide) catches the tail quickly.
+    const counter = this.drifting && steer !== 0 && Math.abs(this.slip) > 0.15 && Math.sign(steer) !== Math.sign(this.slip);
+    if (counter) turn *= 1.38;
+    if (air && this.airGuide) {
+      this.heading = Math.atan2(this.vel.x, Math.max(1, this.vel.f));
     } else {
-      // No steering: the nose slowly lines up with the road again.
-      rel = damp(rel, 0, air ? 0.5 : this.drifting ? DRIFT.alignRate : CAR.alignRate, dt);
+      if (steer !== 0) {
+        rel += steer * turn * dt;
+      } else {
+        // No steering: the nose slowly lines up with the road again.
+        rel = damp(rel, 0, air ? 0.5 : this.drifting ? DRIFT.alignRate : CAR.alignRate, dt);
+      }
+      const maxRel = this.drifting
+        ? Math.min(1.28, DRIFT.maxHeading * S.driftHeading)
+        : CAR.maxHeading;
+      rel = clamp(rel, -maxRel, maxRel);
+      this.heading = rAng + rel;
     }
-    const maxRel = this.drifting ? DRIFT.maxHeading : CAR.maxHeading;
-    rel = clamp(rel, -maxRel, maxRel);
-    this.heading = rAng + rel;
 
     // ---- 6. grip: re-split the SAME travel velocity along the NEW nose, then
     //         bleed off the sideways part. Low grip = it bleeds slowly = drift.
     vF = this.forwardSpeed();
     vS = this.sideSpeed();
     this.slip = Math.atan2(vS, Math.max(vF, 1));
-    let grip = this.drifting ? DRIFT.grip : CAR.grip;
+    let grip = this.drifting ? DRIFT.grip * S.driftGrip : CAR.grip * S.grip;
     grip *= lerp(1, this.drifting ? OFFROAD.driftGripMult : OFFROAD.gripMult, off);
+    grip *= lerp(1, S.offroadGrip, off);
     if (air) grip = AIR.grip;
+    if (air && this.airGuide) grip = 0; // shortcut jumps keep the aimed line
     if (this.wobbleTimer > 0 && !air) grip *= POTHOLE.wobbleGripMult; // pothole: loose for a moment
+    if (this.drifting && !air) {
+      // A wide angle firms up so the tail hangs out instead of looping.
+      const hold = clamp((Math.abs(this.slip) - 0.45) / 0.55, 0, 1);
+      grip *= 1 + hold * 2.1;
+      if (counter) grip *= 1.65;
+    }
     const killed = Math.abs(vS) * (1 - Math.exp(-grip * dt));
     vS *= Math.exp(-grip * dt);
     // In the air, grip may straighten a drift but it must not spend speed.
-    if (!air) vF = Math.max(0, vF - killed * CAR.sideScrub);
+    // A drift scrubs only a little, so the slide stays fast.
+    const scrub = this.drifting ? CAR.sideScrub * 0.18 * S.driftScrub : CAR.sideScrub;
+    if (!air) vF = Math.max(0, vF - killed * scrub);
     this.setFromNose(vF, vS);
     if (air) this.holdJumpSpeed();
 
@@ -249,6 +280,7 @@ export default class GetawayVehicle {
       // landing listener decide (a clean landing keeps it; a solid obstacle does not).
       this.holdJumpSpeed();
       this.airHold = 0;
+      this.airGuide = false;
       this.events.emit('land', { time: this.airTime, hop: this.airHop, startD: this.airStartD, endD: this.d });
     }
 
@@ -280,7 +312,7 @@ export default class GetawayVehicle {
     this.driftBroken = false;
     // The rear "steps out": kick the nose toward the steering side.
     const dir = steer !== 0 ? Math.sign(steer) : this.lastSteer;
-    this.heading += dir * DRIFT.kick;
+    this.heading += dir * DRIFT.kick * this.stats.driftKick;
     this.events.emit('driftStart', { dir });
   }
 
@@ -292,7 +324,8 @@ export default class GetawayVehicle {
     } else if (this.slideTime > 0.3 && this.driftPoints > 1) {
       let boost = 0;
       if (this.slideTime >= DRIFT.minBoostTime) {
-        boost = Math.min(DRIFT.boostMax, DRIFT.boostPerSec * this.slideTime);
+        const boostMul = this.stats.driftBoost;
+        boost = Math.min(DRIFT.boostMax * boostMul, DRIFT.boostPerSec * boostMul * this.slideTime);
         this.boostAmount = boost;
         this.boostTimer = DRIFT.boostDuration;
         // an instant kick so you FEEL it
@@ -390,13 +423,14 @@ export default class GetawayVehicle {
     this.softLimit();
   }
 
-  launch(speed, { hop = false, big = false } = {}) {
+  launch(speed, { hop = false, big = false, guide = false } = {}) {
     let t = hop ? AIR.hopTime : airTimeFor(speed);
     if (big && !hop) t = Math.min(AIR.maxTime, t * RAMP.bigAirMult); // river bank ramp
     this.air.start(t, hop ? 10 : peakHeightFor(t));
     this.airStartD = this.d;
     this.airTime = t;
     this.airHop = hop;
+    this.airGuide = !!guide && !hop;
     this.turboActive = false;
     if (this.drifting) this.endDrift();
     // Lock the speed we actually leave the ramp with (boost + any drift kick).
