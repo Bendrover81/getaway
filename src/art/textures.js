@@ -34,8 +34,7 @@ export function createTextures(scene) {
   bush(scene);
   rough(scene);
   ramp(scene);
-  potholeTexture(scene, false);
-  potholeTexture(scene, true);
+  potholeTexture(scene);
   pickupTextures(scene);
   ramp(scene, true);
   shadow(scene);
@@ -564,11 +563,11 @@ function roadblockWarning(scene) {
 }
 
 // Pothole: dark irregular hole with cracked, lighter broken-bitumen edges.
-function potholeTexture(scene, big) {
-  const S = big ? 76 : 46;
+function potholeTexture(scene) {
+  const S = 46;
   const g = gfx(scene);
   const c = S / 2;
-  const rnd = (i) => { const v = Math.sin(i * 127.1 + (big ? 7 : 3)) * 43758.5453; return v - Math.floor(v); };
+  const rnd = (i) => { const v = Math.sin(i * 127.1 + 3) * 43758.5453; return v - Math.floor(v); };
   const poly = (r, n, jitter, seed = 0) => {
     const pts = [];
     for (let i = 0; i < n; i++) {
@@ -587,8 +586,8 @@ function potholeTexture(scene, big) {
   g.fillStyle(0x17121c, 1); g.fillPoints(poly(S * 0.29, 11, 0.16, 4), true);
   g.fillStyle(0x08060b, 1); g.fillPoints(poly(S * 0.18, 9, 0.18, 5), true);
   // cracks radiating out from the rim
-  g.lineStyle(big ? 2.2 : 1.6, 0x2a2433, 0.95);
-  const cracks = big ? 8 : 5;
+  g.lineStyle(1.6, 0x2a2433, 0.95);
+  const cracks = 5;
   for (let i = 0; i < cracks; i++) {
     const a = (i / cracks) * Math.PI * 2 + rnd(i) * 0.6;
     const r0 = S * 0.4, r1 = S * (0.49 + rnd(i + 9) * 0.01);
@@ -599,7 +598,7 @@ function potholeTexture(scene, big) {
     g.lineTo(c + Math.cos(a - 0.05) * r1, c + Math.sin(a - 0.05) * r1 * 0.85);
     g.strokePath();
   }
-  bake(g, big ? 'pothole-big' : 'pothole', S, S);
+  bake(g, 'pothole', S, S);
 }
 
 // Pickups: glowing orbs / canisters with an icon.

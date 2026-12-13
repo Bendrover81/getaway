@@ -735,8 +735,8 @@ class SoundManager {
     });
   }
 
-  pothole(big) {
-    this.tone({ type: 'sine', freq: big ? 62 : 74, freqTo: 34, dur: big ? 0.16 : 0.11, gain: big ? 0.1 : 0.07, attack: 0.002 });
+  pothole() {
+    this.tone({ type: 'sine', freq: 74, freqTo: 34, dur: 0.11, gain: 0.07, attack: 0.002 });
     this.noise({ dur: 0.08, gain: 0.045, attack: 0.002, filter: 200, filterType: 'lowpass' });
   }
 

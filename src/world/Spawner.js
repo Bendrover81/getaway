@@ -275,8 +275,7 @@ export default class Spawner {
       this.nextPotholeD += lerp(POTHOLE.spacingStart, POTHOLE.spacingEnd, diff) * rand(0.6, 1.4);
       // keep potholes off the bridge and away from roadblocks
       if (this.plannedRiverNear(d, 450) || this.nearRoadblock(d)) continue;
-      const bigChance = lerp(POTHOLE.bigChanceStart, POTHOLE.bigChanceEnd, diff);
-      const put = (off, dd) => this.entities.add(new Pothole(this.scene, { x: this.at(off, dd), d: dd, big: chance(bigChance) }));
+      const put = (off, dd) => this.entities.add(new Pothole(this.scene, { x: this.at(off, dd), d: dd }));
 
       // sparse singles; occasionally a pair, never clusters or patched stretches
       const off = roadLane();
