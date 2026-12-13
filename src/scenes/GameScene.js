@@ -490,10 +490,10 @@ export default class GameScene extends Phaser.Scene {
   }
 
   /** Drove over a pothole: jolt + shake + popup. */
-  onPothole(hole, { big }) {
-    audio.pothole(big);
-    this.camRig.kick(big ? POTHOLE.bigShake : POTHOLE.shake);
-    for (let i = 0; i < (big ? 12 : 6); i++) {
+  onPothole(hole) {
+    audio.pothole();
+    this.camRig.kick(POTHOLE.shake);
+    for (let i = 0; i < 6; i++) {
       const a = Math.random() * Math.PI * 2, sp = rand(40, 160);
       this.particles.emit({
         x: hole.x, y: hole.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, life: rand(0.3, 0.6),

@@ -473,27 +473,20 @@ export const POTHOLE = {
   spacingStart: 2600,         // px between potholes early on (sparse)
   spacingEnd: 1500,           // ...and at full difficulty (gentle increase)
   pairChance: 0.15,           // chance a pothole has one companion nearby (a pair at most)
-  bigChanceStart: 0.08,       // chance a pothole is BIG early on
-  bigChanceEnd: 0.18,         // ...and at full difficulty
 
-  size: 46,                   // small pothole texture size (px)
-  bigSize: 76,                // big pothole texture size (px)
+  size: 46,                   // pothole texture size (px)
 
   damage: 1,                  // tiny damage
-  bigDamage: 2,
   speedLoss: 0.04,            // small fraction of speed lost (keep the speed flowing)
-  bigSpeedLoss: 0.08,
   gapPenalty: 0.5,            // chase gap lost per pothole (crashes lose much more)
 
   wobbleTime: 0.35,           // seconds of brief, light steering wobble
-  bigWobbleTime: 0.5,
   wobbleSteer: 0.15,          // light steering twitch strength (0..1 of full steer)
   wobbleSteerMult: 0.85,      // how much of your own steering still works
   wobbleGripMult: 0.85,       // grip multiplier while wobbling
 
   cooldown: 0.25,             // min seconds between pothole damage ticks
   shake: 3,                   // small camera shake
-  bigShake: 5,
 };
 
 // ---------------------------------------------------------------------------
