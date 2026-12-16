@@ -20,9 +20,9 @@
 //   driftStart, driftEnd, driftBoost, driftLost, hit, wall, launch, land, dead
 // ---------------------------------------------------------------------------
 import Phaser from 'phaser';
-import { CAR, TURBO, DRIFT, OFFROAD, ROUGH, OUTBACK, AIR, RAMP, ROAD_HALF, POTHOLE, SHALLOW } from '../config.js';
-import { centerX, roadAngle, roadSlope } from '../world/RoadPath.js';
-import { clamp, lerp, approach, damp } from '../utils/math.js';
+import { CAR, TURBO, DRIFT, OFFROAD, ROUGH, OUTBACK, AIR, RAMP, ROAD_HALF, POTHOLE, SHALLOW, DIRT_HALF } from '../config.js';
+import { centerX, roadAngle, dirtCenterX, dirtAngle } from '../world/RoadPath.js';
+import { clamp, lerp, approach, damp, dampAngle } from '../utils/math.js';
 import Airborne, { airTimeFor, peakHeightFor } from '../systems/Airborne.js';
 import { vehicleById } from '../vehicles.js';
 import { loadVehicleId } from '../systems/settings.js';
@@ -60,6 +60,13 @@ export default class GetawayVehicle {
     this.driftPoints = 0;     // points earned so far in this drift (lost if you crash)
     this.driftMult = 1;
     this.driftBroken = false;
+    this.driftSide = 0;       // -1..1, eased so a snaky does not snap
+    this.driftSlip = 0;
+    this.brakeHold = 0;
+    this.recoverT = 0;
+    this.braking = false;
+    this.dirtRoad = 0;        // 0..1 packed dirt road (full speed, looser)
+    this.outback = 0;         // 0..1 scrub that is on neither road
     this.lastSteer = 1;
     this.wobbleTimer = 0;     // pothole: brief steering wobble / loss of grip
     this.potholeCooldown = 0;
@@ -128,12 +135,20 @@ export default class GetawayVehicle {
 
     const air = this.air.active;
     const rAng = roadAngle(this.d);
+    this.braking = false;
 
-    // ---- 1. which surface are we on? (0 = asphalt .. 1 = dirt, blended)
-    const distOut = Math.abs(this.x - centerX(this.d)) - ROAD_HALF;   // px beyond the asphalt edge (<0 on road)
-    const onDirt = !air && distOut > -2 ? 1 : 0;
-    this.offroad = approach(this.offroad, onDirt, OFFROAD.blendRate * dt);
-    const off = this.offroad;
+    // ---- 1. which surface are we on?
+    //    tarmac, the packed dirt road (full speed, driftier), or scrub off both.
+    const tarmacDist = Math.abs(this.x - centerX(this.d)) - ROAD_HALF;
+    const dirtDist = Math.abs(this.x - dirtCenterX(this.d)) - DIRT_HALF;
+    const onTarmac = tarmacDist <= 4;
+    const onDirtRd = dirtDist <= 4 && tarmacDist > 4;
+    const offBoth = !onTarmac && !onDirtRd && Math.min(tarmacDist, dirtDist) > 0;
+    this.dirtRoad = approach(this.dirtRoad, !air && onDirtRd ? 1 : 0, OFFROAD.blendRate * dt);
+    this.outback = approach(this.outback, !air && offBoth ? 1 : 0, OFFROAD.blendRate * dt);
+    this.offroad = Math.max(this.dirtRoad, this.outback);
+    const off = this.outback; // speed penalty lives in the scrub, not on the dirt road
+    const distOut = Math.min(tarmacDist, dirtDist);
     const wantShallow = !air && this.shallowTarget ? 1 : 0;
     this.shallow = approach(this.shallow, wantShallow, SHALLOW.blendRate * dt);
     const S = this.stats;
@@ -153,21 +168,32 @@ export default class GetawayVehicle {
     let vS = this.sideSpeed();
     const boostBonus = this.boostTimer > 0 ? this.boostAmount * Math.min(1, this.boostTimer / 0.5) : 0;
     let cap = CAR.maxSpeed * S.maxSpeed + (this.turboActive ? TURBO.speedBonus : 0) + boostBonus;
-    cap *= lerp(1, OFFROAD.maxSpeedMult * S.offroadSpeed, off);
-    if (this.onRough && !air) cap *= ROUGH.speedMult;
+    cap *= lerp(1, OFFROAD.maxSpeedMult, off);
+    cap *= lerp(1, 1 + (S.offroadSpeed - 1) * 0.4, this.dirtRoad);
+    if (this.onRough && !air && off > 0.35) cap *= ROUGH.speedMult;
     cap *= lerp(1, OUTBACK.farSpeedMult, this.far);
     cap *= lerp(1, SHALLOW.speedMult, this.shallow);
     const accel = CAR.accel * S.accel * (this.turboActive ? TURBO.accelMult : 1) * lerp(1, OFFROAD.accelMult, off);
     const overCapDecel = CAR.drag * 3 + OFFROAD.extraDrag * off + OUTBACK.farDrag * this.far;
 
+    this.braking = !!(input.brake && !air);
+    if (this.braking) this.brakeHold = Math.min(1.2, this.brakeHold + dt);
+    else {
+      if (this.brakeHold > 0.07) this.recoverT = CAR.brakeRecoverTime;
+      this.brakeHold = 0;
+    }
+    if (this.recoverT > 0) this.recoverT = Math.max(0, this.recoverT - dt);
+    const recovering = this.recoverT > 0 && !input.brake;
+
     if (air) {
       // A jump never bleeds speed. Takeoff speed is held until the landing frame.
-    } else if (input.throttle || this.turboActive) {
+    } else if (input.throttle || this.turboActive || recovering) {
       if (vF < cap) {
         // front-loaded drag-car curve: strong punch off the line, tapering near top speed
         let a = accel * Math.max(0.04, 1 - Math.pow(Math.min(1, vF / cap), CAR.accelCurve));
         // punchy recovery after slowdowns (only once we've been up to speed this run)
         if (this.beenFast && vF < CAR.cruiseSpeed * 0.85) a *= CAR.recoveryMult;
+        if (recovering) a *= CAR.brakeRecoverMult;
         vF = approach(vF, cap, a * dt);
       } else {
         vF = approach(vF, cap, overCapDecel * dt);
@@ -186,70 +212,18 @@ export default class GetawayVehicle {
     const canDrift = input.handbrake && vF > DRIFT.minSpeed && !air;
     if (canDrift && !this.drifting) this.startDrift(input.steer);
     if (!canDrift && this.drifting) this.endDrift();
-    if (this.drifting) vF = Math.max(0, vF - DRIFT.handbrakeDrag * dt);
 
     // Write the new forward speed back into the velocity vector (using the OLD nose).
     this.setFromNose(vF, vS);
 
-    // ---- 5. steering: turn the NOSE (the velocity keeps going until grip catches up)
+    // ---- 5. steering. A drift eases into a slide and keeps its speed so
+    //         left-right links ("snakies") flow instead of snapping.
     if (input.steer !== 0) this.lastSteer = Math.sign(input.steer);
-    const speedFactor = clamp(vF / CAR.turnSpeedRef, CAR.minSteerFactor, 1)
-      * lerp(1, CAR.highSpeedTurnScale, clamp(vF / (CAR.maxSpeed * S.maxSpeed), 0, 1));
-    let turn = CAR.turnRate * speedFactor * (air ? AIR.steerFactor : 1) * (this.drifting ? DRIFT.turnMult * S.driftTurn : 1);
-    let rel = this.heading - rAng;                  // nose angle relative to the road direction
-    // pothole wobble: the steering twitches and is less responsive
-    let steer = input.steer;
-    if (this.wobbleTimer > 0 && !air) {
-      const k = this.wobbleTimer / POTHOLE.wobbleTime;
-      steer = steer * POTHOLE.wobbleSteerMult + Math.sin(this.time * 38) * POTHOLE.wobbleSteer * Math.min(1, k * 1.5);
-    }
-    // Counter-steer (opposite the slide) catches the tail quickly.
-    const counter = this.drifting && steer !== 0 && Math.abs(this.slip) > 0.15 && Math.sign(steer) !== Math.sign(this.slip);
-    if (counter) turn *= 1.38;
-    if (air && this.airGuide) {
-      this.heading = Math.atan2(this.vel.x, Math.max(1, this.vel.f));
-    } else {
-      if (steer !== 0) {
-        rel += steer * turn * dt;
-      } else {
-        // No steering: the nose slowly lines up with the road again.
-        rel = damp(rel, 0, air ? 0.5 : this.drifting ? DRIFT.alignRate : CAR.alignRate, dt);
-      }
-      const maxRel = this.drifting
-        ? Math.min(1.28, DRIFT.maxHeading * S.driftHeading)
-        : CAR.maxHeading;
-      rel = clamp(rel, -maxRel, maxRel);
-      this.heading = rAng + rel;
-    }
-
-    // ---- 6. grip: re-split the SAME travel velocity along the NEW nose, then
-    //         bleed off the sideways part. Low grip = it bleeds slowly = drift.
-    vF = this.forwardSpeed();
-    vS = this.sideSpeed();
-    this.slip = Math.atan2(vS, Math.max(vF, 1));
-    let grip = this.drifting ? DRIFT.grip * S.driftGrip : CAR.grip * S.grip;
-    grip *= lerp(1, this.drifting ? OFFROAD.driftGripMult : OFFROAD.gripMult, off);
-    grip *= lerp(1, S.offroadGrip, off);
-    if (air) grip = AIR.grip;
-    if (air && this.airGuide) grip = 0; // shortcut jumps keep the aimed line
-    if (this.wobbleTimer > 0 && !air) grip *= POTHOLE.wobbleGripMult; // pothole: loose for a moment
-    if (this.drifting && !air) {
-      // A wide angle firms up so the tail hangs out instead of looping.
-      const hold = clamp((Math.abs(this.slip) - 0.45) / 0.55, 0, 1);
-      grip *= 1 + hold * 2.1;
-      if (counter) grip *= 1.65;
-    }
-    const killed = Math.abs(vS) * (1 - Math.exp(-grip * dt));
-    vS *= Math.exp(-grip * dt);
-    // In the air, grip may straighten a drift but it must not spend speed.
-    // A drift scrubs only a little, so the slide stays fast.
-    const scrub = this.drifting ? CAR.sideScrub * 0.18 * S.driftScrub : CAR.sideScrub;
-    if (!air) vF = Math.max(0, vF - killed * scrub);
-    this.setFromNose(vF, vS);
-    if (air) this.holdJumpSpeed();
+    if (this.drifting && !air) this.carveDrift(dt, rAng);
+    else this.steerGrip(dt, input, air, rAng, vF);
 
     // ---- 7. drift scoring
-    this.sliding = this.drifting && Math.abs(this.slip) > DRIFT.minSlip && vF > DRIFT.minSpeed * 0.7;
+    this.sliding = this.drifting && Math.abs(this.slip) > DRIFT.minSlip && this.forwardSpeed() > DRIFT.minSpeed * 0.7;
     if (this.sliding) {
       this.slideTime += dt;
       this.driftMult = Math.min(DRIFT.maxMult, 1 + Math.floor(this.slideTime / DRIFT.multEvery));
@@ -262,7 +236,8 @@ export default class GetawayVehicle {
     // Gentle steer-back push at the extreme (soft limit): acceleration toward the road.
     const pushT = clamp((distOut - OUTBACK.pushStart) / (OUTBACK.pushFull - OUTBACK.pushStart), 0, 1);
     if (pushT > 0 && !air) {
-      const dir = -Math.sign(this.x - centerX(this.d));
+      const nearest = tarmacDist <= dirtDist ? centerX(this.d) : dirtCenterX(this.d);
+      const dir = -Math.sign(this.x - nearest) || 0;
       this.vel.x += dir * OUTBACK.pushAccel * pushT * pushT * dt;
     }
 
@@ -285,6 +260,74 @@ export default class GetawayVehicle {
     }
 
     this.syncSprite();
+  }
+
+  /**
+   * Flowing drift. The nose eases out to one side, a steer reversal eases it
+   * across (a snaky), and the run stays fast and pointed up the road.
+   */
+  carveDrift(dt, rAng) {
+    const S = this.stats;
+    const loose = this.dirtRoad > 0.4 || this.outback > 0.4;
+    const dir = this.lastSteer || 1;
+    const sideK = DRIFT.sideEase * (0.85 + 0.18 * Math.min(1.3, S.driftTurn));
+    this.driftSide = damp(this.driftSide, dir, sideK, dt);
+
+    const anchor = this.dirtRoad > 0.5 ? dirtAngle(this.d) : rAng;
+    let hang = DRIFT.holdSlip * Math.min(1.15, S.driftHeading);
+    let path = 0.2 * Math.min(1.15, S.driftTurn);
+    if (loose) { hang *= 1.3; path *= 1.35; }
+    const nose = dampAngle(this.heading, anchor + this.driftSide * hang, DRIFT.noseEase * (loose ? 0.85 : 1), dt);
+    let rel = nose - anchor;
+    const maxRel = Math.min(1.15, DRIFT.maxHeading * S.driftHeading);
+    rel = clamp(rel, -maxRel, maxRel);
+    this.heading = anchor + rel;
+
+    const keep = Math.max(this.forwardSpeed(), Math.hypot(this.vel.x, this.vel.f));
+    const travel = Math.atan2(this.vel.x, Math.max(1, this.vel.f));
+    const newTravel = dampAngle(travel, anchor + this.driftSide * path, loose ? 2.2 : 3.1, dt);
+    this.vel.x = Math.sin(newTravel) * keep;
+    this.vel.f = Math.cos(newTravel) * keep;
+    this.slip = this.heading - newTravel;
+    this.driftSlip = this.slip;
+  }
+
+  /** Ordinary steering and grip. Drifts do not come through here. */
+  steerGrip(dt, input, air, rAng, vF) {
+    const S = this.stats;
+    const speedFactor = clamp(vF / CAR.turnSpeedRef, CAR.minSteerFactor, 1)
+      * lerp(1, CAR.highSpeedTurnScale, clamp(vF / (CAR.maxSpeed * S.maxSpeed), 0, 1));
+    const turn = CAR.turnRate * speedFactor * (air ? AIR.steerFactor : 1);
+    let rel = this.heading - rAng;
+    let steer = input.steer;
+    if (this.wobbleTimer > 0 && !air) {
+      const k = this.wobbleTimer / POTHOLE.wobbleTime;
+      steer = steer * POTHOLE.wobbleSteerMult + Math.sin(this.time * 38) * POTHOLE.wobbleSteer * Math.min(1, k * 1.5);
+    }
+    if (air && this.airGuide) {
+      this.heading = Math.atan2(this.vel.x, Math.max(1, this.vel.f));
+    } else {
+      if (steer !== 0) rel += steer * turn * dt;
+      else rel = damp(rel, 0, air ? 0.5 : CAR.alignRate, dt);
+      rel = clamp(rel, -CAR.maxHeading, CAR.maxHeading);
+      this.heading = rAng + rel;
+    }
+
+    vF = this.forwardSpeed();
+    let vS = this.sideSpeed();
+    this.slip = Math.atan2(vS, Math.max(vF, 1));
+    let grip = CAR.grip * S.grip;
+    const loose = Math.max(this.dirtRoad, this.outback * 0.85);
+    grip *= lerp(1, OFFROAD.gripMult, loose);
+    if (this.dirtRoad > 0) grip *= lerp(1, 0.9 + (S.offroadGrip - 1) * 0.28, this.dirtRoad);
+    if (air) grip = AIR.grip;
+    if (air && this.airGuide) grip = 0;
+    if (this.wobbleTimer > 0 && !air) grip *= POTHOLE.wobbleGripMult;
+    const killed = Math.abs(vS) * (1 - Math.exp(-grip * dt));
+    vS *= Math.exp(-grip * dt);
+    if (!air) vF = Math.max(0, vF - killed * CAR.sideScrub);
+    this.setFromNose(vF, vS);
+    if (air) this.holdJumpSpeed();
   }
 
   /** Add to the turbo meter (0..1). Drifting, airtime and near-misses call this. */
@@ -310,9 +353,12 @@ export default class GetawayVehicle {
     this.driftPoints = 0;
     this.driftMult = 1;
     this.driftBroken = false;
-    // The rear "steps out": kick the nose toward the steering side.
-    const dir = steer !== 0 ? Math.sign(steer) : this.lastSteer;
-    this.heading += dir * DRIFT.kick * this.stats.driftKick;
+    // No instant yaw. The tail eases out from whatever slip you already have,
+    // so a right-hand entry does not snap any harder than a left-hand one.
+    const dir = steer !== 0 ? Math.sign(steer) : (this.lastSteer || 1);
+    this.lastSteer = dir;
+    this.driftSide = Math.sign(this.slip || 0) * clamp(Math.abs(this.slip) / 0.45, 0, 0.35);
+    this.driftSlip = this.slip || 0;
     this.events.emit('driftStart', { dir });
   }
 

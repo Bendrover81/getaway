@@ -16,9 +16,21 @@
         background: #0b0d10;
         overflow: hidden; /* no scrollbars around the game */
       }
+      body {
+        display: flex;
+        flex-direction: column;
+      }
       #game {
-        width: 100%;
-        height: 100%;
+        flex: 1;
+        min-height: 0;
+      }
+      footer {
+        height: 18px;
+        margin: 0;
+        text-align: center;
+        color: #c8bba8;
+        background: #0b0d10;
+        font: 11px/18px Arial, Helvetica, sans-serif;
       }
       /* Phaser creates a <canvas> inside #game; stop the browser's own touch gestures on it */
       canvas {
@@ -28,6 +40,7 @@
   </head>
   <body>
     <div id="game"></div>
+    <footer>© 2026 Bendrover. All rights reserved.</footer>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

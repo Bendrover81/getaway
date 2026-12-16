@@ -20,6 +20,7 @@ export default class Ramp extends Entity {
     super(scene, { group: GROUPS.RAMP, x: o.x, d: o.d, tex: o.big ? 'ramp-big' : 'ramp', hitW: RAMP.width, hitH: RAMP.length, depth: 3 });
     this.big = !!o.big;
     this.shortcut = !!o.shortcut;
+    this.safe = !!o.safe; // crossing jumps: cops land them, they do not botch
     this.aim = o.aim || null;
     this.solid = false;
     if (this.aim) {

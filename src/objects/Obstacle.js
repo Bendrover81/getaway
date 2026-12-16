@@ -5,7 +5,7 @@
 // ---------------------------------------------------------------------------
 import { OBSTACLES, HIT_REF_SPEED } from '../config.js';
 import Entity, { GROUPS } from './Entity.js';
-import { centerX, roadAngle } from '../world/RoadPath.js';
+import { centerX, roadAngle, dirtCenterX } from '../world/RoadPath.js';
 import { clamp, rand } from '../utils/math.js';
 import { isColourblind } from '../systems/settings.js';
 
@@ -31,7 +31,9 @@ export default class Obstacle extends Entity {
     }
     this.rbId = o.rbId ?? null;          // set for pieces of a police roadblock
     this.speedF = o.speedF ?? 0;         // forward speed of traffic (px/s)
-    this.offset = o.x - centerX(o.d);    // sideways offset from road centre (traffic keeps it)
+    this.road = o.road === 'dirt' ? 'dirt' : 'tarmac';
+    const anchor = this.road === 'dirt' ? dirtCenterX(o.d) : centerX(o.d);
+    this.offset = o.lane != null ? o.lane : (o.x - anchor); // lane offset; traffic keeps it
     this.knocked = false;
     this.fade = 0;
     this.vx = 0; this.vd = 0; this.spin = 0;
@@ -71,7 +73,8 @@ export default class Obstacle extends Entity {
         this.wobbleT = (this.wobbleT ?? Math.random() * 6) + dt;
         sway = Math.sin(this.wobbleT * this.def.wobbleFreq * Math.PI * 2) * this.def.wobble;
       }
-      this.x = centerX(this.d) + this.offset + sway;  // keep to our lane around the bends
+      const anchor = this.road === 'dirt' ? dirtCenterX(this.d) : centerX(this.d);
+      this.x = anchor + this.offset + sway;  // keep to our lane around the bends
       this.sprite.setAngle((roadAngle(this.d) * 180) / Math.PI);
       this.syncSprite();
       if (this.badge) {

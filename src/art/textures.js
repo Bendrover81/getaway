@@ -54,6 +54,7 @@ export function createTextures(scene) {
   crocTextures(scene);
   bridgeRailing(scene);
   roadblockWarning(scene);
+  polishTextures(scene);
 }
 
 // ---- Cars ------------------------------------------------------------------
@@ -129,12 +130,15 @@ function cone(scene) {
   bake(g, 'cone', 20, 20);
 }
 function barrel(scene) {
+  // Blue metal oil drum, top-down. No labels.
   const g = gfx(scene);
-  g.fillStyle(0x7a1d12, 1); g.fillCircle(14, 14, 13);
-  g.fillStyle(0xd8402a, 1); g.fillCircle(14, 14, 11);
-  g.lineStyle(2, 0x7a1d12, 1); g.strokeCircle(14, 14, 7);
-  g.fillStyle(0x555555, 1); g.fillCircle(14, 14, 3);
-  bake(g, 'barrel', 28, 28);
+  g.fillStyle(0x071525, 1); g.fillCircle(16, 16, 15);
+  g.fillStyle(0x1565c0, 1); g.fillCircle(16, 16, 13);
+  g.fillStyle(0x1e88e5, 1); g.fillCircle(16, 16, 11);
+  g.lineStyle(2.4, 0xd5dee8, 1); g.strokeCircle(16, 16, 8);
+  g.lineStyle(1.5, 0x0d3b6e, 1); g.strokeCircle(16, 16, 13);
+  g.fillStyle(0xb7c6d6, 1); g.fillCircle(16, 16, 2.4);
+  bake(g, 'barrel', 32, 32);
 }
 function barrier(scene) {
   const g = gfx(scene);
@@ -226,8 +230,13 @@ function spark(scene) {
 }
 function skid(scene) {
   const g = gfx(scene);
-  g.fillStyle(0x111111, 1); g.fillRoundedRect(0, 0, 8, 22, 2);
-  bake(g, 'skid', 8, 22);
+  g.fillStyle(0x070707, 1); g.fillRoundedRect(1, 0, 6, 26, 3);
+  g.fillStyle(0x000000, 0.65); g.fillRoundedRect(2, 2, 4, 22, 2);
+  bake(g, 'skid', 8, 26);
+  const d = gfx(scene);
+  d.fillStyle(0x6a4a32, 0.95); d.fillRoundedRect(0, 0, 10, 24, 4);
+  d.fillStyle(0xc4a07a, 0.35); d.fillRoundedRect(2, 2, 6, 16, 3);
+  bake(d, 'skid-dirt', 10, 24);
 }
 
 // ---- Roadside scenery -------------------------------------------------------
@@ -535,9 +544,9 @@ function pickupTextures(scene) {
   g.fillStyle(0xffe14a, 1);
   g.fillPoints([{ x: c + 3, y: c - 14 }, { x: c - 9, y: c + 2 }, { x: c - 1, y: c + 2 }, { x: c - 4, y: c + 14 }, { x: c + 9, y: c - 3 }, { x: c + 1, y: c - 3 }], true);
   bake(g, 'pk-turbo', S, S);
-  // oil: bright emerald drum with metal bands and a black oil stripe
+  // oil: blue metal drum, no brand markings
   g = gfx(scene);
-  paintOilBarrel(g, S, 0x39e85a, 0x128a32);
+  paintOilBarrel(g, S, 0x1d6fd0, 0x0c3f78);
   bake(g, 'pk-oil', S, S);
   // spikes: strip with spikes
   g = gfx(scene); base(g, 0xe0e0e0, 0x555560);
@@ -545,9 +554,9 @@ function pickupTextures(scene) {
   g.fillStyle(0xf0f0f0, 1);
   for (let i = -2; i <= 2; i++) g.fillTriangle(c + i * 7 - 3, c + 5, c + i * 7, c - 11, c + i * 7 + 3, c + 5);
   bake(g, 'pk-spikes', S, S);
-  // ammo: sidearm silhouette (also the HUD gun slot)
-  g = gfx(scene); base(g, 0xffd84a, 0x5a4a1a);
-  paintGunIcon(g, c);
+  // ammo: a bold gun power-up. Glow, thick outline, readable at road scale.
+  g = gfx(scene);
+  paintGunPickup(g, S);
   bake(g, 'pk-ammo', S, S);
 
   paintColourblindPickups(scene);
@@ -662,52 +671,66 @@ function paintColourblindPickups(scene) {
   // ammo: vermilion disc, the same sidearm, plus an A so it isn't hue-only
   make('pk-ammo-cb', (ctx) => {
     disc(ctx, '#D55E00');
-    paintGunCanvas(ctx, 30, 26, 1.05);
+    paintGunCanvas(ctx, 30, 27, 0.7);
     ctx.fillStyle = '#F0E442';
-    ctx.font = 'bold 13px Arial, sans-serif';
+    ctx.font = 'bold 12px Arial, sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText('A', 16, 16);
+    ctx.fillText('A', 16, 15);
   });
 }
 
-/** Classic sidearm, barrel to the right. Thick shapes so it reads in the HUD. */
-function paintGunIcon(g, c) {
-  g.fillStyle(0x141414, 1);
-  g.fillRoundedRect(c - 1, c - 15, 20, 7, 1);          // slide
-  g.fillRect(c + 17, c - 14, 5, 5);                    // muzzle
-  g.fillRoundedRect(c - 8, c - 9, 14, 8, 2);           // frame
-  g.fillTriangle(c - 9, c - 2, c - 1, c - 2, c - 12, c + 15); // grip
-  g.fillTriangle(c - 1, c - 2, c + 3, c - 1, c - 5, c + 13);
-  g.fillStyle(0xf4f4f4, 0.9);
-  g.fillRect(c + 1, c - 14, 12, 2);                    // slide highlight
-  g.lineStyle(2.2, 0x141414, 1);
-  g.beginPath();
-  g.moveTo(c - 1, c - 1);
-  g.lineTo(c + 7, c - 1);
-  g.lineTo(c + 7, c + 6);
-  g.lineTo(c + 1, c + 6);
-  g.strokePath();
+/** Gun power-up: gold glow, dark disc, chunky carbine with a hard outline. */
+function paintGunPickup(g, S) {
+  const c = S / 2;
+  g.fillStyle(0xffd84a, 0.34); g.fillCircle(c, c, 27);
+  g.fillStyle(0xfff3bf, 0.2); g.fillCircle(c, c, 22);
+  g.fillStyle(0x1a1408, 0.94); g.fillCircle(c, c, 20);
+  g.lineStyle(3.5, 0xffd84a, 1); g.strokeCircle(c, c, 20);
+  g.lineStyle(1.5, 0xfff6d0, 0.8); g.strokeCircle(c, c, 16);
+  paintBoldGun(g, c - 1, c + 1);
+}
+
+/** Thick generic carbine, barrel to the right. No markings. */
+function paintBoldGun(g, x, y) {
+  const ol = 0x120c08;
+  g.fillStyle(ol, 1);
+  g.fillRoundedRect(x - 18, y - 9, 40, 16, 4);
+  g.fillRoundedRect(x - 8, y - 11, 16, 20, 3);
+  g.fillTriangle(x - 10, y + 5, x + 2, y + 5, x - 16, y + 20);
+  g.fillStyle(0xe7eef6, 1);
+  g.fillRoundedRect(x - 15, y - 6, 34, 10, 2);
+  g.fillStyle(0x9aa6b2, 1);
+  g.fillRect(x + 8, y - 6, 10, 10);
+  g.fillStyle(0x8b5a2b, 1);
+  g.fillTriangle(x - 7, y + 3, x + 1, y + 3, x - 13, y + 17);
+  g.fillStyle(0xc4894a, 1);
+  g.fillRect(x - 8, y + 4, 3, 8);
+  g.fillStyle(0xffffff, 0.9);
+  g.fillRect(x - 12, y - 5, 16, 2);
+  g.fillStyle(0xffe14a, 1);
+  g.fillRect(x + 16, y - 5, 6, 8);
+  g.fillStyle(0xfff6c4, 1);
+  g.fillCircle(x + 23, y - 1, 3.2);
 }
 
 function paintGunCanvas(ctx, x, y, scale) {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(scale, scale);
-  ctx.fillStyle = '#141414';
-  ctx.fillRect(-1, -15, 20, 7);
-  ctx.fillRect(17, -14, 5, 5);
-  ctx.fillRect(-8, -9, 14, 8);
+  ctx.fillStyle = '#120c08';
+  roundRect(ctx, -18, -9, 40, 16, 4); ctx.fill();
+  roundRect(ctx, -8, -11, 16, 20, 3); ctx.fill();
   ctx.beginPath();
-  ctx.moveTo(-9, -2); ctx.lineTo(-1, -2); ctx.lineTo(-12, 15); ctx.closePath();
-  ctx.fill();
+  ctx.moveTo(-10, 5); ctx.lineTo(2, 5); ctx.lineTo(-16, 20); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#e7eef6';
+  roundRect(ctx, -15, -6, 34, 10, 2); ctx.fill();
+  ctx.fillStyle = '#8b5a2b';
   ctx.beginPath();
-  ctx.moveTo(-1, -2); ctx.lineTo(3, -1); ctx.lineTo(-5, 13); ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#f4f4f4';
-  ctx.fillRect(1, -14, 12, 2);
-  ctx.strokeStyle = '#141414';
-  ctx.lineWidth = 2.2;
-  ctx.strokeRect(-1, -1, 8, 7);
+  ctx.moveTo(-7, 3); ctx.lineTo(1, 3); ctx.lineTo(-13, 17); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#ffe14a';
+  ctx.fillRect(16, -5, 6, 8);
+  ctx.fillStyle = '#fff6c4';
+  ctx.beginPath(); ctx.arc(23, -1, 3, 0, 7); ctx.fill();
   ctx.restore();
 }
 
@@ -744,4 +767,83 @@ function dropTextures(scene) {
   g.fillStyle(0xe8e8ee, 1);
   for (let x = 4; x < SW - 4; x += 10) g.fillTriangle(x, 14, x + 4, 0, x + 8, 14);
   bake(g, 'spike-strip', SW, SH);
+}
+
+function polishTextures(scene) {
+  jumpSign(scene);
+  sideGun(scene);
+  muzzle(scene);
+  rooFaces(scene);
+}
+
+function jumpSign(scene) {
+  const g = gfx(scene);
+  g.fillStyle(0x000000, 0.3); g.fillRect(6, 8, 40, 40);
+  g.fillStyle(0x3a2a1a, 1); g.fillRect(23, 22, 4, 28);
+  g.fillStyle(0x111111, 1);
+  g.fillPoints([{ x: 25, y: 0 }, { x: 50, y: 25 }, { x: 25, y: 50 }, { x: 0, y: 25 }], true);
+  g.fillStyle(0xffd21a, 1);
+  g.fillPoints([{ x: 25, y: 4 }, { x: 46, y: 25 }, { x: 25, y: 46 }, { x: 4, y: 25 }], true);
+  g.fillStyle(0x111111, 1);
+  g.fillTriangle(25, 10, 36, 22, 14, 22);
+  g.fillTriangle(25, 20, 36, 32, 14, 32);
+  bake(g, 'jump-sign', 52, 52);
+}
+
+function sideGun(scene) {
+  const g = gfx(scene);
+  paintBoldGun(g, 36, 16);
+  bake(g, 'side-gun', 72, 40);
+}
+
+function muzzle(scene) {
+  const g = gfx(scene);
+  const c = 24;
+  g.fillStyle(0xfff6c4, 0.95);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    g.fillTriangle(
+      c + Math.cos(a) * 4, c + Math.sin(a) * 4,
+      c + Math.cos(a + 0.18) * 22, c + Math.sin(a + 0.18) * 22,
+      c + Math.cos(a - 0.18) * 22, c + Math.sin(a - 0.18) * 22,
+    );
+  }
+  g.fillStyle(0xffffff, 1); g.fillCircle(c, c, 6);
+  g.fillStyle(0xffe14a, 1); g.fillCircle(c, c, 3);
+  bake(g, 'muzzle', 48, 48);
+}
+
+function rooFaces(scene) {
+  const face = (key, draw) => {
+    const g = gfx(scene);
+    g.fillStyle(0xf0c49a, 1); g.fillCircle(32, 32, 28);
+    g.lineStyle(4, 0x2a1408, 1); g.strokeCircle(32, 32, 28);
+    g.fillStyle(0xf7d7b8, 1); g.fillEllipse(32, 40, 16, 12);
+    draw(g);
+    bake(g, key, 64, 64);
+  };
+  face('roo-face-0', (g) => {
+    g.fillStyle(0xffffff, 1); g.fillCircle(22, 28, 8); g.fillCircle(42, 28, 8);
+    g.fillStyle(0x1a0e06, 1); g.fillCircle(23, 29, 4); g.fillCircle(43, 29, 4);
+    g.fillStyle(0xffffff, 1); g.fillCircle(21, 27, 1.4); g.fillCircle(41, 27, 1.4);
+    g.fillStyle(0xc0392b, 1); g.fillEllipse(32, 46, 10, 12);
+    g.fillStyle(0x2a1408, 1); g.fillEllipse(32, 44, 8, 4);
+  });
+  face('roo-face-1', (g) => {
+    g.fillStyle(0x2a1408, 1);
+    g.lineStyle(3, 0x2a1408, 1);
+    g.beginPath(); g.moveTo(14, 18); g.lineTo(28, 24); g.strokePath();
+    g.beginPath(); g.moveTo(50, 18); g.lineTo(36, 24); g.strokePath();
+    g.fillStyle(0xffffff, 1); g.fillCircle(22, 30, 6); g.fillCircle(42, 30, 6);
+    g.fillStyle(0x1a0e06, 1); g.fillCircle(23, 31, 3); g.fillCircle(43, 31, 3);
+    g.fillStyle(0xffffff, 1);
+    g.fillRect(24, 44, 4, 6); g.fillRect(30, 44, 4, 6); g.fillRect(36, 44, 4, 6);
+  });
+  face('roo-face-2', (g) => {
+    g.lineStyle(3, 0x1a0e06, 1);
+    g.beginPath(); g.arc(22, 30, 6, 0, 5); g.strokePath();
+    g.beginPath(); g.arc(42, 30, 6, 1, 6); g.strokePath();
+    g.fillStyle(0xe07a9a, 1); g.fillEllipse(38, 48, 8, 6);
+    g.fillStyle(0xc0392b, 1); g.fillEllipse(32, 46, 8, 6);
+  });
 }

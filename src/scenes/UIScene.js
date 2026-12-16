@@ -16,6 +16,8 @@ import { isColourblind, toggleColourblind, CB, formatScore, formatRow } from '..
 import { pickupTex } from '../objects/Pickup.js';
 import { createPlate } from '../art/plate.js';
 import { clearDrivingTouch, touchState } from '../input/touchState.js';
+import ControlsMenu from '../ui/ControlsMenu.js';
+import { bindingLabel, controlsHint, keyLabel, primaryKey, onBindingsChange } from '../input/bindings.js';
 import { clamp, lerp, rand } from '../utils/math.js';
 
 const FONT = 'Arial, Helvetica, sans-serif';
@@ -86,8 +88,11 @@ export default class UIScene extends Phaser.Scene {
     this.gapMark = T(W / 2, 306, 18, '#ffd21a', 0.5, 0.5);
     this.behindText = T(W / 2, 96, 26, '#ff3030', 0.5, 0.5);
 
-    this.hint = T(W / 2, H - 22, 15, '#ffffff', 0.5, 0.5, false)
-      .setText('ARROWS drive   SPACE drift   A oil   S spikes   D turbo (SHIFT)   F gun (hold)   P pause   M mute   Y restart');
+    this.hint = T(W / 2, H - 36, 14, '#ffffff', 0.5, 0.5, false).setText(controlsHint());
+    this.add.text(W / 2, H - 8, '© 2026 Bendrover. All rights reserved.', {
+      fontFamily: FONT, fontSize: '12px', color: '#d9cbb6',
+    }).setOrigin(0.5, 1).setDepth(72);
+    this.offHint = onBindingsChange(() => { if (this.hint) this.hint.setText(controlsHint()); });
     this.tweens.add({ targets: this.hint, alpha: 0, delay: 9000, duration: 1500 });
 
     // zone banner ("ENTERING THE TOP END")
@@ -162,6 +167,7 @@ export default class UIScene extends Phaser.Scene {
     });
 
     this.createPauseUi();
+    this.controls = new ControlsMenu(this);
 
     // Pause / resume / restart buttons, and tap-to-restart on the game-over screen.
     // The finger that hits one of these is swallowed so it never becomes the gas pedal.
@@ -647,7 +653,7 @@ export default class UIScene extends Phaser.Scene {
     const btnLabel = text(b.x + 66, b.y + b.h / 2 + 1, 14, '#ffe08a', 'PAUSE', 3);
     this.pauseBtn = this.add.container(0, 0, [btnG, btnLabel]).setDepth(18);
 
-    const cardW = 640, cardH = 392;
+    const cardW = 640, cardH = 468;
     const cardX = (W - cardW) / 2, cardY = (H - cardH) / 2;
     const card = this.add.graphics();
     card.fillStyle(0x000000, 0.35).fillRoundedRect(cardX + 4, cardY + 8, cardW, cardH, 18);
@@ -672,6 +678,15 @@ export default class UIScene extends Phaser.Scene {
     const restart = button(W / 2 + 134, 0x2c241c, 0xffd84a, '#ffffff', '#ffe08a', 'RESTART', 'Y');
     this.resumeBounds = resume.bounds;
     this.restartBounds = restart.bounds;
+    this.resumeKeyText = resume.labels[1];
+    this.restartKeyText = restart.labels[1];
+
+    const ctlW = 440, ctlH = 48;
+    const ctlX = (W - ctlW) / 2, ctlY = cardY + 312;
+    card.fillStyle(0x2c241c, 1).fillRoundedRect(ctlX, ctlY, ctlW, ctlH, 10);
+    card.lineStyle(2, 0xffd84a, 1).strokeRoundedRect(ctlX + 1, ctlY + 1, ctlW - 2, ctlH - 2, 9);
+    this.controlsBounds = { x: ctlX, y: ctlY, w: ctlW, h: ctlH };
+    const controlsLabel = text(W / 2, ctlY + ctlH / 2, 18, '#ffe08a', 'CONTROLS', 3);
 
     const cbW = 440, cbH = 52;
     const cbX = (W - cbW) / 2, cbY = cardY + 248;
@@ -682,16 +697,19 @@ export default class UIScene extends Phaser.Scene {
 
     const dim = this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.5);
     this.pauseOverlay = this.add.container(0, 0, [
-      dim, card, title, ...resume.labels, ...restart.labels, this.cbLabel,
+      dim, card, title, ...resume.labels, ...restart.labels, this.cbLabel, controlsLabel,
     ]).setDepth(58).setVisible(false);
   }
 
   /** Show or hide the pause chrome. `s` is a hud snapshot, or { paused, gameOver }. */
   syncPauseChrome(s) {
     const paused = !!s?.paused && !s?.gameOver;
-    if (this.pauseOverlay) this.pauseOverlay.setVisible(paused);
+    const menu = !!this.controls?.isOpen;
+    if (this.pauseOverlay) this.pauseOverlay.setVisible(paused && !menu);
     if (this.pauseBtn) this.pauseBtn.setVisible(!s?.paused && !s?.gameOver);
     if (this.cbLabel) this.cbLabel.setText(`COLOURBLIND MODE   ${isColourblind() ? 'ON' : 'OFF'}`);
+    if (this.resumeKeyText) this.resumeKeyText.setText(bindingLabel('pause'));
+    if (this.restartKeyText) this.restartKeyText.setText(bindingLabel('restart'));
   }
 
   /**
@@ -728,12 +746,22 @@ export default class UIScene extends Phaser.Scene {
 
   onPointerDown(pointer) {
     const game = this.game_;
+    if (this.controls?.isOpen) {
+      this.swallow(pointer);
+      this.controls.handlePointer(pointer);
+      return;
+    }
     if (this.hits(pointer, MUTE_BTN, 8)) {
       this.swallow(pointer);
       audio.toggleMute();
       return;
     }
     if (this.pauseOverlay?.visible) {
+      if (this.hits(pointer, this.controlsBounds, 6)) {
+        this.swallow(pointer);
+        this.controls.open();
+        return;
+      }
       if (this.hits(pointer, this.cbBounds, 6)) {
         this.swallow(pointer);
         toggleColourblind();
@@ -833,7 +861,7 @@ UIScene.prototype.drawInventory = function (s) {
       if (frac > 0.01) g.fillStyle(meter, 1).fillRoundedRect(bx, by, Math.max(2, bw * frac), bh, 2);
       it.icon.setAlpha(hot ? 1 : 0.45);
       it.count.setText(String(Math.round(frac * 100))).setColor(active ? '#ffffff' : ready ? '#9be7ff' : '#9aa0a8').setAlpha(1);
-      it.lab.setAlpha(hot ? 1 : 0.55);
+      it.lab.setText(`[${keyLabel(primaryKey('turbo'))}] ${it.label}`).setAlpha(hot ? 1 : 0.55);
       continue;
     }
     const n = inv[it.key] ?? 0;
@@ -841,6 +869,7 @@ UIScene.prototype.drawInventory = function (s) {
     g.lineStyle(2, n > 0 ? 0xffd84a : 0x6a6070, n > 0 ? 0.9 : 0.5); g.strokeRoundedRect(x - 44, y - 32, 88, 74, 10);
     it.icon.setAlpha(n > 0 ? 1 : 0.45);
     it.count.setText(String(n)).setColor('#ffffff').setAlpha(n > 0 ? 1 : 0.5);
+    it.lab.setText(`[${keyLabel(primaryKey(it.key === 'ammo' ? 'gun' : it.key))}] ${it.label}`);
     it.lab.setAlpha(n > 0 ? 1 : 0.55);
   }
 };

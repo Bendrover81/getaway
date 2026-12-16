@@ -13,12 +13,12 @@
 // spikes, and get shot.
 // ---------------------------------------------------------------------------
 import Phaser from 'phaser';
-import { COPS, ROAD_HALF, RIVER, RAMP, AIR } from '../config.js';
+import { COPS, ROAD_HALF, DIRT_HALF, RIVER, RAMP, AIR } from '../config.js';
 import { copVariant } from '../vehicles.js';
 import Airborne, { airTimeFor, peakHeightFor } from '../systems/Airborne.js';
 import { GROUPS } from './Entity.js';
 import Kangaroo from './Kangaroo.js';
-import { centerX, roadAngle } from '../world/RoadPath.js';
+import { centerX, roadAngle, roadCurvature, dirtCenterX, dirtCurvature } from '../world/RoadPath.js';
 import { clamp, rand, chance } from '../utils/math.js';
 
 const DEG = 180 / Math.PI;
@@ -49,6 +49,9 @@ export default class CopCar {
     this.lightT = 0;                     // siren phase (seconds). Frozen while paused.
     this.variant = o.variant || copVariant('highway');
     this.hp = this.variant.hp ?? COPS.hp;
+    this.smart = !!o.smart;             // about 1 in 3: predicts, takes the inside, sets up a box
+    this.brakeLag = 0;
+    this.dropRoll = null;
 
     const tex = this.variant.texA;
     this.shadow = scene.add.image(this.x, this.y, tex).setTint(0x000000).setAlpha(0.35).setDepth(12);
@@ -94,12 +97,23 @@ export default class CopCar {
   target(game, mgr) {
     const p = game.player;
     const gap = game.pursuit.gap;
+    const useDirt = p.dirtRoad > 0.55;
+    const anchor = (d) => (useDirt ? dirtCenterX(d) : centerX(d));
     let dd, dx;
     if (gap < COPS.boxGap && !p.dead) {
       if (this.slot === 2) { dd = -120; dx = 0; }
       else {
-        const side = this.slot === 0 ? -1 : 1;
-        // swing in now and then to ram
+        let side = this.slot === 0 ? -1 : 1;
+        // A smart cop takes the side the others have not already filled.
+        if (this.smart) {
+          let covered = 0;
+          for (const o of mgr.cops) {
+            if (o === this || !o.active) continue;
+            if (Math.abs(o.d - p.d) < COPS.boxForwardRange + 30) covered += Math.sign(o.x - p.x) || 0;
+          }
+          if (covered > 0) side = -1;
+          else if (covered < 0) side = 1;
+        }
         const flank = this.variant.flank || 1;
         const off = (this.ramSwing > 0 ? COPS.boxRamOffset : COPS.boxOffset) / flank;
         dd = 0; dx = side * off;
@@ -109,26 +123,41 @@ export default class CopCar {
       dd = -follow;
       dx = this.slot === 0 ? -70 : this.slot === 1 ? 70 : 0;
     }
-    // follow your line relative to the road (the road curves between you and them)
     const td = p.d + dd;
-    const lane = p.x - centerX(p.d);
-    const at = Math.abs(this.d - p.d) < 140 ? p.x : centerX(this.d) + lane; // close up: track you directly
+    let lane = p.x - anchor(p.d);
+    if (this.smart && !p.dead) {
+      const look = 0.3;
+      const predD = p.d + Math.max(0, p.vel.f) * look;
+      const predLane = (p.x + p.vel.x * look) - anchor(predD);
+      lane = lane * 0.4 + predLane * 0.6;
+      const curv = useDirt ? dirtCurvature(this.d) : roadCurvature(this.d);
+      if (Math.abs(curv) > 0.015) lane += Math.sign(curv) * 40;
+    }
+    const at = Math.abs(this.d - p.d) < 140 ? p.x : anchor(this.d) + lane;
     return { d: td, x: at + dx };
   }
 
   drive(dt, game, mgr) {
     const p = game.player;
     const t = this.target(game, mgr);
-    const roadOff = this.x - centerX(this.d);
-    const offroad = Math.abs(roadOff) > ROAD_HALF - 4;
-    const dirt = offroad ? COPS.offroadMult + (1 - COPS.offroadMult) * (this.variant.dirt || 0) : 1;
+    const onTarmac = Math.abs(this.x - centerX(this.d)) <= ROAD_HALF + 6;
+    const onDirtRoad = Math.abs(this.x - dirtCenterX(this.d)) <= DIRT_HALF + 10;
+    const scrub = !onTarmac && !onDirtRoad;
+    const dirt = scrub ? COPS.offroadMult + (1 - COPS.offroadMult) * (this.variant.dirt || 0) : 1;
     const cap = COPS.maxSpeed * (this.variant.speed || 1) * dirt;
 
+    // Braking makes chasers overshoot: they keep their speed for a beat.
+    const playerBraking = !!(p.braking && !p.dead);
+    if (playerBraking && this.d < p.d + 200) this.brakeLag = Math.min(0.5, this.brakeLag + dt);
+    else this.brakeLag = Math.max(0, this.brakeLag - dt * 2);
+    const chaseF = this.brakeLag > 0.04 ? Math.max(p.vel.f, this.vel.f * 0.98) : p.vel.f;
+
     // --- forward speed: chase the target spot (but never faster than cap)
-    let want = Math.max(0, p.vel.f) + (t.d - this.d) * COPS.gain;
+    let want = Math.max(0, chaseF) + (t.d - this.d) * COPS.gain;
     want = clamp(want, 0, cap);
     if (!this.airborne) {
-      const a = (want > this.vel.f ? COPS.accel : COPS.brake) * (want > this.vel.f ? (this.variant.accel || 1) : 1);
+      const slowMul = playerBraking && this.d < p.d + 170 ? 0.22 : 1;
+      const a = (want > this.vel.f ? COPS.accel : COPS.brake * slowMul) * (want > this.vel.f ? (this.variant.accel || 1) : 1);
       this.vel.f += clamp(want - this.vel.f, -a * dt, a * dt);
       if (this.vel.f > cap) this.vel.f = Math.max(cap, this.vel.f - COPS.brake * dt);
     }
@@ -159,6 +188,10 @@ export default class CopCar {
     }
     this.updateAvoid(game);
     if (this.avoid) wantX = this.avoid.x;
+    // Once a brake has carried them ahead, pinning cars pinch together and can collide.
+    if (playerBraking && this.d > p.d + 18 && this.d < p.d + 150) wantX = p.x;
+    const around = this.smartDropX(mgr);
+    if (around != null) wantX = around;
 
     // keep apart from the other cops
     for (const o of mgr.cops) {
@@ -180,6 +213,25 @@ export default class CopCar {
       this.shootTimer = rand(...COPS.shootEvery);
       mgr.copShoots(this, game);
     }
+  }
+
+  /** Smart cops sometimes swerve a drop they can see early. A drop on their bumper still lands. */
+  smartDropX(mgr) {
+    if (!this.smart || !mgr) return null;
+    let threat = null;
+    for (const dr of mgr.drops) {
+      const ahead = dr.d - this.d;
+      if (ahead < 190 || ahead > 540) continue;
+      const half = dr.type === 'spikes' ? dr.w / 2 : dr.r;
+      if (Math.abs(dr.x - this.x) > half + 30) continue;
+      threat = { x: dr.x, half };
+      break;
+    }
+    if (!threat) { this.dropRoll = null; return null; }
+    if (this.dropRoll == null) this.dropRoll = Math.random() < 0.58;
+    if (!this.dropRoll) return null;
+    const side = this.x >= threat.x ? 1 : -1;
+    return threat.x + side * (threat.half + 58);
   }
 
   updateAvoid(game) {
@@ -255,7 +307,7 @@ export default class CopCar {
     if (this.vel.f < RAMP.minLaunchSpeed) { this.air.start(AIR.hopTime, 10); return; }
     let t = airTimeFor(this.vel.f * RAMP.launchSpeedBoost);
     if (ramp.big) t = Math.min(AIR.maxTime, t * RAMP.bigAirMult);
-    this.jumpFail = chance(ramp.big ? COPS.riverJumpFailChance : COPS.jumpFailChance) || mgr.forceJumpFail;
+    this.jumpFail = ramp.safe ? false : (chance(ramp.big ? COPS.riverJumpFailChance : COPS.jumpFailChance) || mgr.forceJumpFail);
     if (this.jumpFail && ramp.big) {
       // falls short: lands right in the croc water
       const river = this.riverAhead(game);

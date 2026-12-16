@@ -9,10 +9,10 @@
 // All objects are added to the EntityManager, so later systems (cops, oil,
 // spikes) can live in the same world and use the same collision groups.
 // ---------------------------------------------------------------------------
-import { ROAD, ROAD_HALF, OFFROAD_HALF, SPAWN, OBSTACLES, laneCenter, ROO, ROO_SIGN, ROADTRAIN, RIVER, ZONES, OUTBACK, POTHOLE, PICKUP, RAMP } from '../config.js';
+import { ROAD, ROAD_HALF, OFFROAD_HALF, DIRT_ROAD, DIRT_HALF, JUMP, SPAWN, OBSTACLES, laneCenter, ROO, ROO_SIGN, ROADTRAIN, RIVER, ZONES, OUTBACK, POTHOLE, PICKUP, RAMP } from '../config.js';
 import { topEndMix, topEndSegments } from './Zones.js';
 import Kangaroo from '../objects/Kangaroo.js';
-import { centerX, roadSlope, roadCurvature } from './RoadPath.js';
+import { centerX, roadSlope, roadCurvature, dirtOffset, dirtCenterX, crossingDistance } from './RoadPath.js';
 import { difficulty } from './RoadPath.js';
 import { airTimeFor } from '../systems/Airborne.js';
 import { lerp, rand, randInt, pick, chance, clamp } from '../utils/math.js';
@@ -69,6 +69,10 @@ export default class Spawner {
     this.playerD = playerD;
 
     this.spawnRivers(horizon); // first, so patterns can avoid rivers
+    this.spawnCrossings(horizon);
+    if (this.scene.road) {
+      this.scene.road.jumpClears = this.scene.road.jumpClears.filter((z) => z.b > playerD - 500);
+    }
 
     while (this.nextD < horizon) {
       // keep clear of rivers (water + banks + ramps) ... except the ramps we place ourselves
@@ -126,9 +130,69 @@ export default class Spawner {
     if (opts.aimD != null && opts.aimOff != null) {
       aim = { d: opts.aimD, x: centerX(opts.aimD) + opts.aimOff };
     }
-    return this.entities.add(new Ramp(this.scene, {
-      x, d, big: opts.big, aim, shortcut: !!opts.shortcut,
+    const ramp = this.entities.add(new Ramp(this.scene, {
+      x, d, big: opts.big, aim, shortcut: !!opts.shortcut, safe: !!opts.safe,
     }));
+    this.markJumpClear(d, opts.clearBefore, opts.clearAfter);
+    if (!opts.noSign) this.placeJumpSign(offset, d, opts);
+    return ramp;
+  }
+
+  markJumpClear(d, before = JUMP.clearBefore, after = JUMP.clearAfter) {
+    const road = this.scene.road;
+    if (!road) return;
+    road.jumpClears.push({ a: d - before, b: d + after });
+  }
+
+  inJumpClear(d, pad = 0) {
+    const zones = this.scene.road?.jumpClears;
+    if (!zones) return false;
+    for (const z of zones) if (d >= z.a - pad && d <= z.b + pad) return true;
+    return false;
+  }
+
+  /** Yellow warning diamond beside the road, before the ramp, off the driving line. */
+  placeJumpSign(offset, d, opts) {
+    const signD = d - (opts.warn || JUMP.warnLead);
+    if (signD < 500 || this.plannedRiverNear(signD, 160)) return;
+    let signOff;
+    if (opts.cross === 'dirt') {
+      const side = Math.sign(offset) || 1;
+      signOff = offset + side * (DIRT_HALF + 48);
+    } else if (opts.cross === 'tarmac') {
+      const dirt = dirtOffset(signD);
+      const side = dirt >= 0 ? -1 : 1;
+      signOff = side * (ROAD_HALF + 46);
+      if (Math.abs(signOff - dirt) < DIRT_HALF + 24) signOff = dirt + (Math.sign(dirt) || 1) * (DIRT_HALF + 48);
+    } else {
+      const side = Math.sign(offset) || 1;
+      signOff = Math.abs(offset) > ROAD_HALF ? offset + side * (DIRT_HALF * 0.4 + 36) : side * (ROAD_HALF + 44);
+    }
+    this.obstacle('jumpsign', signOff, signD, { solid: false });
+  }
+
+  /** Long X crossings: a ramp on each road so you can jump your own line. */
+  spawnCrossings(horizon) {
+    if (this.nextCrossN == null) {
+      this.nextCrossN = 1;
+      while (crossingDistance(this.nextCrossN) < 3200) this.nextCrossN++;
+    }
+    while (crossingDistance(this.nextCrossN) < horizon) {
+      const d = crossingDistance(this.nextCrossN);
+      this.nextCrossN++;
+      if (this.plannedRiverNear(d, 1700)) continue;
+      const d0 = d - DIRT_ROAD.rampLead;
+      const aim = d0 + DIRT_ROAD.landDist;
+      const warn = DIRT_ROAD.warnLead;
+      const clearBefore = warn + 160;
+      this.ramp(0, d0, {
+        cross: 'tarmac', aimD: aim, aimOff: 0, safe: true, warn, clearBefore,
+      });
+      const off = dirtOffset(d0);
+      this.ramp(off, d0, {
+        cross: 'dirt', aimD: aim, aimOff: dirtOffset(aim), safe: true, warn, clearBefore,
+      });
+    }
   }
 
   randLaneOffset() {
@@ -162,6 +226,19 @@ export default class Spawner {
 
   p_traffic(d, diff) {
     if (chance(ROADTRAIN.patternChance)) return this.p_roadtrain(d, diff);
+    // Some traffic lives on the dirt road, so a jump at a crossing has something underneath.
+    if (chance(0.34) && !this.plannedRiverNear(d, 400)) {
+      const paint = pick(CIV_PAINTS);
+      const def = OBSTACLES.civ;
+      this.obstacle('civ', 0, d, {
+        road: 'dirt',
+        lane: rand(-DIRT_HALF * 0.45, DIRT_HALF * 0.45),
+        tint: paint.tint,
+        badge: paint.badge,
+        speedF: rand(def.speedMin, def.speedMax) * (1 + diff * 0.2),
+      });
+      return;
+    }
     // Usually one car. A second only late, and never in a neighbouring lane,
     // so several lanes stay open to weave through at top speed.
     const n = 1 + (diff > 0.65 && chance(0.22) ? 1 : 0);
@@ -266,12 +343,18 @@ export default class Spawner {
     while (this.nextSceneryD < horizon) {
       const d = this.nextSceneryD;
       this.nextSceneryD += rand(45, 110);   // denser outback scenery on the dirt
-      if (this.plannedRiverNear(d, 320) || this.nearRoadblock(d)) continue;
+      if (this.plannedRiverNear(d, 320) || this.nearRoadblock(d) || this.inJumpClear(d, 30)) continue;
       const top = topEndMix(d);
       const side = chance(0.5) ? -1 : 1;
       // distance out from the asphalt edge: mostly near, sometimes far
       const out = Math.pow(Math.random(), 1.6) * 1500 + 25;
-      const off = side * (ROAD_HALF + out);
+      let off = side * (ROAD_HALF + out);
+      const dirt = dirtOffset(d);
+      if (Math.abs(off - dirt) < DIRT_HALF + 80) {
+        const dir = Math.sign(off - dirt) || side;
+        off = dirt + dir * (DIRT_HALF + 120 + rand(10, 180));
+      }
+      if (Math.abs(off) < ROAD_HALF + 36) continue;
       const r = Math.random();
       let key;
       if (top < 0.5) {
@@ -319,7 +402,7 @@ export default class Spawner {
       const diff = difficulty(d);
       this.nextPotholeD += lerp(POTHOLE.spacingStart, POTHOLE.spacingEnd, diff) * rand(0.6, 1.4);
       // keep potholes off the bridge and away from roadblocks
-      if (this.plannedRiverNear(d, 450) || this.nearRoadblock(d)) continue;
+      if (this.plannedRiverNear(d, 450) || this.nearRoadblock(d) || this.inJumpClear(d)) continue;
       const put = (off, dd) => this.entities.add(new Pothole(this.scene, { x: this.at(off, dd), d: dd }));
 
       // sparse singles; occasionally a pair, never clusters or patched stretches
@@ -371,7 +454,13 @@ export default class Spawner {
         spot = 'driftLine';
       }
 
-      if (this.plannedRiverNear(d, 500)) continue; // keep the river jump clean
+      if (this.plannedRiverNear(d, 500) || this.inJumpClear(d, 40)) continue; // keep jumps clean
+
+      // Both roads carry pickups. About half the spawns sit on the dirt road.
+      if (chance(0.5)) {
+        this.pickup(type, dirtOffset(d) + rand(-DIRT_HALF * 0.55, DIRT_HALF * 0.55), d);
+        continue;
+      }
 
       if (spot === 'offroadRisk') {
         // risky off-road spot: out on the dirt, sometimes further out where it's rough
@@ -449,8 +538,16 @@ export default class Spawner {
         river.ramps.push(r2);
       }
     }
-    river.bankD = bankD;
-  }
+      river.bankD = bankD;
+      // A dirt-road driver gets a ramp on their own line when the river cuts it.
+      const dirtOff = dirtOffset(bankD);
+      if (Math.abs(dirtOff) > ROAD_HALF + 24) {
+        const rd = this.ramp(dirtOff, bankD, {
+          big: true, aimD, aimOff: dirtOffset(aimD), cross: 'dirt',
+        });
+        river.ramps.push(rd);
+      }
+    }
 
   /** The next river ahead of the car (for the HUD warning). */
   nextRiverAhead(playerD) {

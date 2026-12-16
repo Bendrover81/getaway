@@ -1,24 +1,31 @@
 // ---------------------------------------------------------------------------
-// SkidMarks.js  -  Tyre marks stamped on the asphalt. They live in WORLD
-// coordinates so they naturally scroll past with the road, and slowly fade.
+// SkidMarks.js  -  Snake-shaped tyre marks in world space. Asphalt marks are
+// black; dirt marks are a softer brown. Both fade out.
 // ---------------------------------------------------------------------------
 export default class SkidMarks {
-  constructor(scene, count = 420) {
+  constructor(scene, count = 640) {
     this.items = [];
     for (let i = 0; i < count; i++) {
       const img = scene.add.image(0, 0, 'skid').setDepth(2).setVisible(false);
       this.items.push({ img, age: 0, life: 0, active: false, a: 0 });
     }
     this.cursor = 0;
-    this.fadeTime = 7;
+    this.fadeTime = 6.5;
   }
 
-  /** Stamp one mark. alpha 0..1 = how dark. angle in degrees. */
-  add(x, y, angleDeg, alpha = 0.6, scale = 1) {
+  /**
+   * Stamp one ribbon segment. angleDeg is the travel direction.
+   * kind: 'asphalt' | 'dirt'
+   */
+  add(x, y, angleDeg, alpha = 0.7, scale = 1, kind = 'asphalt') {
     const p = this.items[this.cursor];
-    this.cursor = (this.cursor + 1) % this.items.length; // oldest gets recycled
-    p.active = true; p.age = 0; p.a = alpha;
-    p.img.setPosition(x, y).setAngle(angleDeg).setScale(scale).setAlpha(alpha).setVisible(true);
+    this.cursor = (this.cursor + 1) % this.items.length;
+    p.active = true;
+    p.age = 0;
+    p.a = alpha;
+    const tex = kind === 'dirt' ? 'skid-dirt' : 'skid';
+    const len = kind === 'dirt' ? 1.55 : 1.85;
+    p.img.setTexture(tex).setPosition(x, y).setAngle(angleDeg).setScale(scale * 0.9, scale * len).setAlpha(alpha).setVisible(true);
   }
 
   update(dt) {
@@ -29,7 +36,8 @@ export default class SkidMarks {
         p.active = false;
         p.img.setVisible(false);
       } else {
-        p.img.setAlpha(p.a * (1 - p.age / this.fadeTime));
+        const u = p.age / this.fadeTime;
+        p.img.setAlpha(p.a * (1 - u * u));
       }
     }
   }

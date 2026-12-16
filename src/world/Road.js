@@ -15,8 +15,8 @@
 // In the Top End, RIVERS cross the dirt on both sides; the bitumen crosses
 // them on a bridge. `this.rivers` is a list of river centre distances.
 // ---------------------------------------------------------------------------
-import { ROAD, ROAD_HALF, OFFROAD_HALF, COLORS, FX, RIVER, TOPEND_COLORS } from '../config.js';
-import { centerX } from './RoadPath.js';
+import { ROAD, ROAD_HALF, OFFROAD_HALF, DIRT_HALF, COLORS, FX, RIVER, TOPEND_COLORS } from '../config.js';
+import { centerX, dirtCenterX } from './RoadPath.js';
 import { hash } from '../utils/math.js';
 import { topEndMix, mixColor } from './Zones.js';
 
@@ -25,6 +25,8 @@ export default class Road {
     this.scene = scene;
     this.g = scene.add.graphics().setDepth(0);
     this.centers = [];
+    this.dirtCenters = [];
+    this.jumpClears = []; // {a, b} distances where posts and trees stay off the jump
     this.rivers = []; // distances of river centres (set by the Spawner)
   }
 
@@ -66,8 +68,13 @@ export default class Road {
     const i1 = Math.ceil(dTop / S);
 
     const c = this.centers;
+    const dc = this.dirtCenters;
     c.length = 0;
-    for (let i = i0; i <= i1 + 1; i++) c.push(centerX(i * S));
+    dc.length = 0;
+    for (let i = i0; i <= i1 + 1; i++) {
+      c.push(centerX(i * S));
+      dc.push(dirtCenterX(i * S));
+    }
 
     // Dashes get longer with speed (a cheap motion-blur effect).
     // shorter, denser dashes so the motion reads strongly; they stretch a little with speed
@@ -80,6 +87,8 @@ export default class Road {
       const dMid = dB + S / 2;
       const cB = c[i - i0];
       const cT = c[i - i0 + 1];
+      const dcB = dc[i - i0];
+      const dcT = dc[i - i0 + 1];
       const yT = -(dB + S);
       const yB = -dB + 1;
       const mix = topEndMix(dMid);
@@ -88,6 +97,11 @@ export default class Road {
         g.fillStyle(color, alpha);
         g.fillTriangle(cT + a, yT, cT + b, yT, cB + b, yB);
         g.fillTriangle(cT + a, yT, cB + b, yB, cB + a, yB);
+      };
+      const dirtBand = (a, b, color, alpha = 1) => {
+        g.fillStyle(color, alpha);
+        g.fillTriangle(dcT + a, yT, dcT + b, yT, dcB + b, yB);
+        g.fillTriangle(dcT + a, yT, dcB + b, yB, dcB + a, yB);
       };
 
       // Dirt tone variation (big blocks) so the dirt isn't one flat colour.
@@ -127,6 +141,15 @@ export default class Road {
         g.fillStyle(k === 1 ? 0x9a4a26 : 0xdd7a45, 0.5 * (1 - 0.4 * mix));
         g.fillRect(sx, yB - 4 - r * 8, 3 + r * 5, 2 + r * 3);
       }
+
+      // Packed dirt road. Under the river and the bitumen, so a crossing stays
+      // drivable and croc water still covers the dirt road where they meet.
+      const packed = mixColor(((i >> 3) & 1) ? 0x8d5a32 : 0x7a4e2a, 0x6a4630, mix);
+      dirtBand(-DIRT_HALF, DIRT_HALF, packed);
+      dirtBand(-DIRT_HALF, -DIRT_HALF + 5, 0xe6d2a2, 0.92);
+      dirtBand(DIRT_HALF - 5, DIRT_HALF, 0xe6d2a2, 0.92);
+      dirtBand(-8, -3, 0x4a301c, 0.5);
+      dirtBand(3, 8, 0x4a301c, 0.5);
 
       // ---- RIVER: muddy water across the dirt on both sides of the road ----
       const waterHere = this.inWater(dMid);
@@ -194,7 +217,7 @@ export default class Road {
       // (visual only: they whip past and sell the speed)
       const gp = FX.guidePostSpacing;
       const gpIdx = Math.floor(dMid / gp);
-      if (Math.abs(dMid - (gpIdx * gp + gp / 2)) < S / 2 && !this.onBridge(dMid) && !this.inWater(dMid)) {
+      if (Math.abs(dMid - (gpIdx * gp + gp / 2)) < S / 2 && !this.onBridge(dMid) && !this.inWater(dMid) && !this.inJumpClear(dMid)) {
         for (const side of [-1, 1]) {
           const px = cB + side * (ROAD_HALF + FX.guidePostOffset);
           g.fillStyle(0x000000, 0.25); g.fillRect(px - 2, yB - 20 + 3, 7, 22);
@@ -228,6 +251,14 @@ export default class Road {
   onBridge(d) {
     for (const r of this.rivers) {
       if (Math.abs(d - r) < RIVER.waterWidth / 2 + RIVER.bridgeExtend) return true;
+    }
+    return false;
+  }
+
+  /** True when a jump's approach or landing covers this distance. */
+  inJumpClear(d) {
+    for (const z of this.jumpClears) {
+      if (d >= z.a && d <= z.b) return true;
     }
     return false;
   }

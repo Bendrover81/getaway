@@ -32,6 +32,27 @@ export const ROAD = {
 export const ROAD_HALF = (ROAD.laneCount * ROAD.laneWidth) / 2; // edge of asphalt
 export const OFFROAD_HALF = ROAD_HALF + ROAD.offroadWidth;      // end of the "near" shoulder (spawn/gap tuning only; the dirt goes on forever)
 
+// A second road: packed dirt that weaves across the bitumen in long X shapes.
+// Same run for every car. Staying on it is full speed and looser than asphalt.
+export const DIRT_ROAD = {
+  lanes: 4,
+  laneWidth: 66,
+  waveLength: 14000,     // one full left-right weave
+  amplitude: 640,        // px from the bitumen centre at the widest
+  phase: Math.PI / 2,    // starts alongside, then crosses
+  rampLead: 880,         // ramp this far before the roads cross
+  landDist: 1580,        // aim the jump this far past the ramp, back on your road
+  warnLead: 720,
+};
+export const DIRT_HALF = (DIRT_ROAD.lanes * DIRT_ROAD.laneWidth) / 2;
+
+// Keep the run-up and landing of every jump clear of posts and trees.
+export const JUMP = {
+  clearBefore: 640,
+  clearAfter: 420,
+  warnLead: 520,
+};
+
 /** Sideways offset (from road centre) of the middle of lane i (0 = leftmost). */
 export function laneCenter(i) {
   return (i - (ROAD.laneCount - 1) / 2) * ROAD.laneWidth;
@@ -76,6 +97,8 @@ export const CAR = {
   accelCurve: 2.0,             // a = accel * (1 - (v/cap)^accelCurve): hard punch early, gentle near top
   recoveryMult: 1.35,          // extra accel while well below the cruise/top speed after a slowdown (punchy recovery)
   brake: 700,                  // brake (px/s^2)
+  brakeRecoverTime: 1.0,       // after you release the brake, speed comes back hard
+  brakeRecoverMult: 2.7,
   drag: 90,                    // coasting back to cruise speed (px/s^2)
   cruiseSpeed: 1000,           // speed with no input (runner keeps rolling)  (~250 km/h) - fast from the first seconds
 
@@ -113,11 +136,17 @@ export const TURBO = {
 export const DRIFT = {
   minSpeed: 220,        // need this speed to start/keep a drift
   grip: 0.95,           // loose enough for a long stylish slide; extreme angles firm up in the car
-  turnMult: 2.15,       // nose swings faster while drifting (snappy initiation)
+  turnMult: 1.35,       // legacy steering multiplier (the slide itself is eased, not snapped)
   maxHeading: 1.18,     // wide angle you can hold without it becoming a spin
-  kick: 0.72,           // rad the rear steps out the moment you pull the handbrake
-  alignRate: 0.28,      // nose stays hung out when you hold the slide; counter-steer catches it
-  handbrakeDrag: 18,    // very little speed lost while the handbrake is held
+  kick: 0.12,           // no longer an instant yaw snap; the tail eases out
+  holdSlip: 0.58,       // rad the nose hangs out once the slide is flowing
+  sideEase: 5.6,        // how fast a left-right link ("snaky") swings across
+  slipEase: 4.4,        // how fast the tail steps out or tucks in
+  carve: 0.58,          // how hard the slide itself turns
+  roadPull: 0.45,       // gentle help staying with the road, never a snap
+  noseEase: 9,          // how fast the sprite follows the slide
+  alignRate: 0.28,      // nose stays hung out when you hold the slide
+  handbrakeDrag: 0,     // a drift does not bleed speed
   minSlip: 0.12,        // slip angle (rad) needed to count as a "real" drift for score
   pointsPerSec: 260,    // base points per second of sliding (x multiplier)
   multEvery: 0.85,      // seconds of sliding per +1 multiplier
@@ -151,7 +180,8 @@ export const PURSUIT = {
 };
 
 // ---------------------------------------------------------------------------
-// OFF-ROAD (dirt shoulder): drivable but slower, looser, bumpy, dusty.
+// OFF-ROAD scrub (not the dirt road): drivable but slower, looser, bumpy, dusty.
+// The packed dirt road uses DIRT_ROAD and does not take this speed penalty.
 // ---------------------------------------------------------------------------
 export const OFFROAD = {
   maxSpeedMult: 0.68,   // top speed multiplier
@@ -241,6 +271,7 @@ export const OBSTACLES = {
   rttrailer:{ tex: 'rt-trailer', kind: 'heavy', hitW: 48, hitH: 122, damage: 18, speedLoss: 0.22, depth: 11, wobble: 9, wobbleFreq: 0.55 },
   roo:     { tex: 'kangaroo', kind: 'knock', hitW: 44, hitH: 22, damage: 6, speedLoss: 0.08, depth: 14 },
   roosign: { tex: 'roo-sign', kind: 'static', hitW: 12, hitH: 12, damage: 3, speedLoss: 0.05, depth: 12 },
+  jumpsign: { tex: 'jump-sign', kind: 'static', hitW: 10, hitH: 10, damage: 0, speedLoss: 0, depth: 8 },
   railing: { tex: 'railing', kind: 'static', hitW: 14, hitH: 40, damage: 16, speedLoss: 0.45, depth: 12 },
   civ:     { tex: 'civ-car', kind: 'traffic', hitW: 36, hitH: 70, damage: 10, speedLoss: 0.18,  depth: 10, speedMin: 150, speedMax: 250 },
   broken:  { tex: 'civ-car', kind: 'static',  hitW: 36, hitH: 70, damage: 12, speedLoss: 0.2, depth: 10 },
@@ -557,7 +588,7 @@ export const STARTER = {
 // Boxed in from BOTH sides for bustTime seconds = BUSTED.
 // ---------------------------------------------------------------------------
 export const COPS = {
-  maxSpeed: 1180,            // px/s (~295 km/h) - always below CAR.maxSpeed (1300)
+  maxSpeed: 1230,            // px/s (~308 km/h) - a little quicker, still below CAR.maxSpeed (1300)
   accel: 1100,               // px/s^2
   brake: 1400,
   offroadMult: 0.7,          // top speed on the dirt (like you, a bit slower)
@@ -598,12 +629,13 @@ export const COPS = {
   wreckTime: 2.6,            // s a wreck stays on screen
   // your gear (oil slick and spike strip; turbo is the D key, not a drop)
   oilRadius: 62, oilLife: 14, oilSpinTime: 1.5,
-  spikeWidth: 230, spikeLife: 14,
+  spikeWidth: 132, spikeLife: 14, // two lanes (2 * ROAD.laneWidth)
+  brakeCheckDamage: 1,
   dropBehind: 70,            // px behind the van where drops land
   gunCooldown: 0.28,         // s
   gunRangeD: 210, gunRangeX: 420,
   gunHitChance: 0.85,
   ammoPerPickup: 6, ammoMax: 30,
   killGapBonus: 10,          // chase gap back when you take one out
-  score: { gun: 800, spikes: 400, oil: 350, crash: 250, jump: 400, crocs: 600, roo: 250 },
+  score: { gun: 800, spikes: 400, oil: 350, crash: 250, jump: 400, crocs: 600, roo: 250, drift: 520, check: 280 },
 };

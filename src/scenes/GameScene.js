@@ -28,6 +28,7 @@ import { bus } from '../systems/bus.js';
 import { audio } from '../systems/Audio.js';
 import { loadBoard, loadVehicleId, recordRun, toggleColourblind } from '../systems/settings.js';
 import { clearDrivingTouch, touchState } from '../input/touchState.js';
+import { keysFor, onBindingsChange, matchesAction, menuIsOpen, codeFromEvent, isPrimary } from '../input/bindings.js';
 import { clamp, rand } from '../utils/math.js';
 
 const NEAR_MISS_MARGIN = 26; // px: pass this close to something without touching = close call
@@ -181,45 +182,51 @@ export default class GameScene extends Phaser.Scene {
   // INPUT
   setupKeyboard() {
     const kb = this.input.keyboard;
-    this.keys = {
-      // Arrows only. A/S/D are weapons and turbo, so they never steer or brake.
-      up: [kb.addKey('UP')],
-      down: [kb.addKey('DOWN')],
-      left: [kb.addKey('LEFT')],
-      right: [kb.addKey('RIGHT')],
-      handbrake: [kb.addKey('SPACE')],
-      // A oil, S spikes, F side gun. 1/2/4 are silent fallbacks. D turbo (Shift too).
-      useOil: [kb.addKey('A'), kb.addKey('ONE')],
-      useSpikes: [kb.addKey('S'), kb.addKey('TWO')],
-      shoot: [kb.addKey('F'), kb.addKey('FOUR')],
-      turbo: [kb.addKey('D'), kb.addKey('SHIFT')],
-    };
-    // An event (not polling) so even a very quick tap of Y restarts.
-    // Ignore repeats: holding the key must not restart every key-repeat tick.
-    this.onRestartKey = (event) => {
+    this.kb = kb;
+    this.bindDrivingKeys();
+    this.onAnyKey = (event) => {
       if (event?.repeat) return;
-      this.restartRun();
+      const ui = this.scene.get('UI');
+      if (ui?.controls?.isOpen) {
+        ui.controls.handleKey(event);
+        return;
+      }
+      if (menuIsOpen()) return;
+      const code = codeFromEvent(event);
+      if (matchesAction('pause', event)) {
+        event?.preventDefault?.();
+        this.togglePause();
+        return;
+      }
+      if (matchesAction('restart', event)) {
+        this.restartRun();
+        return;
+      }
+      if (this.paused && !this.gameOver && code === 'C' && !isPrimary('C')) toggleColourblind();
     };
-    this.onPauseKey = (event) => {
-      if (event?.repeat) return;
-      event?.preventDefault?.();
-      this.togglePause();
-    };
-    this.onColourKey = (event) => {
-      if (event?.repeat || !this.paused || this.gameOver) return;
-      toggleColourblind();
-    };
-    kb.on('keydown-Y', this.onRestartKey);
-    kb.on('keydown-P', this.onPauseKey);
-    kb.on('keydown-ESC', this.onPauseKey);
-    kb.on('keydown-C', this.onColourKey);
+    kb.on('keydown', this.onAnyKey);
+    this.offBindings = onBindingsChange(() => this.bindDrivingKeys());
     this.events.once('shutdown', () => {
-      kb.off('keydown-Y', this.onRestartKey);
-      kb.off('keydown-P', this.onPauseKey);
-      kb.off('keydown-ESC', this.onPauseKey);
-      kb.off('keydown-C', this.onColourKey);
+      kb.off('keydown', this.onAnyKey);
+      if (this.offBindings) this.offBindings();
       audio.onSceneEnd();
     });
+  }
+
+  bindDrivingKeys() {
+    const kb = this.kb || this.input.keyboard;
+    const add = (action) => keysFor(action).map((k) => kb.addKey(k));
+    this.keys = {
+      up: add('gas'),
+      down: add('brake'),
+      left: add('left'),
+      right: add('right'),
+      handbrake: add('drift'),
+      useOil: add('oil'),
+      useSpikes: add('spikes'),
+      shoot: add('gun'),
+      turbo: add('turbo'),
+    };
   }
 
   /** P / Esc. Ignored on the game-over screen (and before the world is ready). */
@@ -754,18 +761,21 @@ export default class GameScene extends Phaser.Scene {
       { x: rear.x + rx * 16, y: rear.y + ry * 16 },
     ];
     const grounded = !p.airborne && !p.dead;
-    const onAsphalt = p.offroad < 0.6;
+    const onDirt = p.dirtRoad > 0.45 || p.offroad > 0.55;
 
-    // --- skid marks
+    // --- skid marks: a black snake on tarmac, a dust ribbon on dirt
     const braking = input.brake && p.vel.f > 250;
-    const skidding = grounded && onAsphalt && ((p.drifting && Math.abs(p.slip) > 0.1) || braking);
+    const skidding = grounded && ((p.drifting && Math.abs(p.slip) > 0.08) || braking);
     if (skidding) {
       const dx = p.x - this.lastSkid.x, dy = p.y - this.lastSkid.y;
       if (dx * dx + dy * dy > DRIFT.skidSpacing * DRIFT.skidSpacing) {
         const ang = Math.atan2(p.vel.x, p.vel.f) * DEG;
-        const a = p.drifting ? clamp(0.45 + Math.abs(p.slip) * 0.7, 0.45, 0.95) : 0.4;
-        const sc = p.drifting ? 1.25 + Math.min(1.35, Math.abs(p.slip) * 1.7) : 1.05;
-        for (const w of wheels) this.skids.add(w.x, w.y, ang, a, sc);
+        const a = p.drifting ? clamp(0.55 + Math.abs(p.slip) * 0.6, 0.55, 0.95) : 0.4;
+        const sc = p.drifting ? 1.15 + Math.min(0.8, Math.abs(p.slip)) : 0.9;
+        const kind = onDirt ? 'dirt' : 'asphalt';
+        const wob = Math.sin(p.d * 0.09) * (p.drifting ? 2.2 : 0);
+        const px = Math.cos(p.heading), py = Math.sin(p.heading);
+        for (const w of wheels) this.skids.add(w.x + px * wob, w.y + py * wob, ang, a, sc, kind);
         this.lastSkid.x = p.x; this.lastSkid.y = p.y;
       }
     } else {
@@ -774,7 +784,7 @@ export default class GameScene extends Phaser.Scene {
 
     // --- tyre smoke (asphalt) or dust (dirt) while sliding
     if (grounded && p.drifting && Math.abs(p.slip) > 0.08) {
-      this.smokeAcc += dt * 130 * clamp(Math.abs(p.slip) / 0.35, 0.45, 1.8);
+      this.smokeAcc += dt * (onDirt ? 170 : 130) * clamp(Math.abs(p.slip) / 0.35, 0.45, 1.8);
       while (this.smokeAcc >= 1) {
         this.smokeAcc -= 1;
         const w = wheels[Math.random() < 0.5 ? 0 : 1];
