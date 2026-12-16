@@ -7,10 +7,14 @@
 // The HUD lives in UIScene (it asks us for `hudState()` every frame).
 // ---------------------------------------------------------------------------
 import Phaser from 'phaser';
-import { GAME_WIDTH, GAME_HEIGHT, CAR, DRIFT, OFFROAD, AIR, SPAWN, HUD, COLORS, TURBO, PURSUIT, OUTBACK, RIVER, ZONES, ROAD_HALF, LIGHT, POTHOLE, LAUNCH, PICKUP, COPS, STARTER, TRAFFIC_WARN } from '../config.js';
+import { GAME_WIDTH, GAME_HEIGHT, CAR, DRIFT, OFFROAD, AIR, SPAWN, HUD, COLORS, TURBO, PURSUIT, OUTBACK, RIVER, ROAD_HALF, LIGHT, POTHOLE, LAUNCH, PICKUP, COPS, STARTER, TRAFFIC_WARN, LAP, ZONE_LEN, BOSS } from '../config.js';
 import CopManager from '../systems/CopManager.js';
 import River from '../objects/River.js';
-import { zoneName } from '../world/Zones.js';
+import { zoneAt, zoneName, zoneEnd, zoneStartDistance, lapIndex, lapMultiplier } from '../world/Zones.js';
+import Weather from '../world/Weather.js';
+import Lighting from '../world/Lighting.js';
+import BossGate from '../systems/BossGate.js';
+import { devOn, devZoneParam } from '../dev.js';
 import { centerX as cx2 } from '../world/RoadPath.js';
 import { centerX, roadAngle } from '../world/RoadPath.js';
 import Road from '../world/Road.js';
@@ -26,7 +30,7 @@ import PursuitPressure from '../systems/PursuitPressure.js';
 import CameraRig from '../systems/CameraRig.js';
 import { bus } from '../systems/bus.js';
 import { audio } from '../systems/Audio.js';
-import { loadBoard, loadVehicleId, recordRun, toggleColourblind } from '../systems/settings.js';
+import { loadBoard, loadVehicleId, recordRun, toggleColourblind, logRun, nextRunNumber, feedbackDue } from '../systems/settings.js';
 import { clearDrivingTouch, touchState } from '../input/touchState.js';
 import { keysFor, onBindingsChange, matchesAction, menuIsOpen, codeFromEvent, isPrimary } from '../input/bindings.js';
 import { clamp, rand } from '../utils/math.js';
@@ -73,9 +77,24 @@ export default class GameScene extends Phaser.Scene {
     this.pursuit = new PursuitPressure();       // the chase gap (keep your speed up!)
     this.cops = new CopManager(this);           // cop cars, your drops and the gun
 
-    // --- rivers / zones ---
+    // --- rivers / zones / lap ---
     this.rivers = [];            // River objects (crocs) keyed by distance
     this.zone = zoneName(0);
+    this.zoneId = zoneAt(0).id;
+    this.zoneSeen = new Set();
+    this.introBanner = false;
+    this.weather = new Weather(this);
+    this.lighting = new Lighting(this);
+    this.boss = new BossGate();
+    this.wet = 0;
+    this.night = 0;
+    this.distScore = 0;
+    this.scoreAt = 0;
+    this.pauseCount = 0;
+    this.pauseMs = 0;
+    this.pauseStarted = 0;
+    this.askFeedback = false;
+    this.runLogged = false;
     this.warm = this.add.rectangle(0, 0, 10, 10, COLORS.warmLight, LIGHT.warmAlpha)
       .setScrollFactor(0).setDepth(60).setBlendMode(Phaser.BlendModes.MULTIPLY).setOrigin(0);
     this.warm.setSize(GAME_WIDTH, GAME_HEIGHT);
@@ -115,6 +134,11 @@ export default class GameScene extends Phaser.Scene {
     this.spawner.update(this.player.d);
     this.drawWorld(0);
     this.ready = true;
+    const jump = devZoneParam();
+    if (jump) {
+      const start = zoneStartDistance(jump);
+      if (start != null) this.debugTeleport(start + 1600);
+    }
   }
 
   // =========================================================================
@@ -138,12 +162,15 @@ export default class GameScene extends Phaser.Scene {
     }
 
     p.shallowTarget = this.onShallowBridge(p.x, p.d) ? 1 : 0;
+    this.weather.update(dt, this);
     if (this.launchActive) {
       p.vel.f = 0; p.vel.x = 0; // held on the line until GO (no creeping)
     } else {
       p.update(dt, input);
     }
     this.updateRunTiming(dt, input);
+    this.bankDistance();
+    if (!this.launchActive && !this.gameOver) this.boss.update(dt, p.d);
     this.updateGear();
     this.entities.update(dt, this);
     if (!this.launchActive) this.spawner.update(p.d);
@@ -166,14 +193,17 @@ export default class GameScene extends Phaser.Scene {
 
     this.effects(dt, input);
     this.camRig.update(dt);
+    this.lighting.update(this);
     this.drawWorld(dt);
     this.syncAudio(dt, launchThrottle);
   }
 
   drawWorld(dt) {
     const speed01 = clamp(this.player.vel.f / CAR.maxSpeed, 0, 1);
-    this.road.draw(this.camRig.view, speed01);
-    this.scenery.update(this.camRig.view);
+    const view = this.camRig.view;
+    this.road.draw(view, speed01);
+    this.lighting.draw(this, view);
+    this.scenery.update(view);
     this.particles.update(dt);
     this.skids.update(dt);
   }
@@ -203,6 +233,12 @@ export default class GameScene extends Phaser.Scene {
         return;
       }
       if (this.paused && !this.gameOver && code === 'C' && !isPrimary('C')) toggleColourblind();
+      // Dev only (?dev=1). Not a bindable control and not shown in the menu.
+      if (devOn() && code === 'BracketRight') {
+        event?.preventDefault?.();
+        this.skipZoneWindow();
+        return;
+      }
     };
     kb.on('keydown', this.onAnyKey);
     this.offBindings = onBindingsChange(() => this.bindDrivingKeys());
@@ -242,6 +278,13 @@ export default class GameScene extends Phaser.Scene {
    * one frame — resume cannot dump the paused time into the car.
    */
   applyPause(paused) {
+    if (paused) {
+      this.pauseCount += 1;
+      this.pauseStarted = performance.now();
+    } else if (this.pauseStarted) {
+      this.pauseMs += performance.now() - this.pauseStarted;
+      this.pauseStarted = 0;
+    }
     this.time.paused = paused;
     this.tweens.prevTime = Date.now();
     if (paused) this.tweens.pauseAll();
@@ -312,6 +355,10 @@ export default class GameScene extends Phaser.Scene {
       gameOver: !!this.gameOver,
       siren: this.sirenLevel(),
       sirenKind: this.sirenKind(),
+      music: {
+        zone: zoneAt(p.d).id,
+        cue: this.boss?.phase || 'drive',
+      },
     });
   }
 
@@ -473,14 +520,36 @@ export default class GameScene extends Phaser.Scene {
 
   /** Called when a ramp launches the player. Remember which river (if any) it guards. */
   // =========================================================================
-  // ZONES: banner when the landscape changes (Red Centre <-> Top End)
+  // ZONES: the first time a run reaches a zone, one banner and a sting.
+  // Later laps stay quiet. Nothing is shown about the zone that comes next.
   // =========================================================================
   updateZones() {
-    const name = zoneName(this.player.d);
-    if (name !== this.zone) {
-      this.zone = name;
-      bus.emit('banner', { text: `ENTERING THE ${name}` });
+    if (this.launchActive || this.gameOver) return;
+    const zone = zoneAt(this.player.d);
+    if (!this.introBanner) {
+      this.introBanner = true;
+      this.announceZone(zone);
+    } else if (zone.id !== this.zoneId) {
+      this.announceZone(zone);
     }
+    this.zoneId = zone.id;
+    this.zone = zone.name;
+  }
+
+  announceZone(zone) {
+    if (!zone || this.zoneSeen.has(zone.id)) return;
+    this.zoneSeen.add(zone.id);
+    bus.emit('banner', { text: `NEW ZONE REACHED: ${zone.name}` });
+    audio.zoneSting();
+  }
+
+  /** Dev skip: land a couple of seconds before the darker end-of-zone cue. */
+  skipZoneWindow() {
+    const d = this.player.d;
+    const lead = LAP.typicalSpeed * (BOSS.approachSeconds + 2);
+    let target = zoneEnd(d) - lead;
+    if (target < d + 600) target = zoneEnd(d) + ZONE_LEN - lead;
+    this.debugTeleport(Math.max(0, target));
   }
 
   // =========================================================================
@@ -488,6 +557,7 @@ export default class GameScene extends Phaser.Scene {
   handleCollisions() {
     const p = this.player;
     p.onRough = false;
+    p.onIce = false;
     // pickups can be collected on the ground AND while airborne if low
     if (!p.dead) {
       const pr = p.hitRect();
@@ -570,10 +640,11 @@ export default class GameScene extends Phaser.Scene {
         const key = e.rbId ? 'rb' + e.rbId : e;
         if (this.awardedNear.has(key)) continue;
         this.awardedNear.add(key);
-        this.bonusBank += 50;
+        const nearPts = this.award(50);
+        this.bonusBank += nearPts;
         p.addTurbo(TURBO.fromNearMiss);
         audio.nearMiss();
-        bus.emit('popup', { text: 'CLOSE CALL  +50', color: '#9be7ff', size: 22 });
+        bus.emit('popup', { text: `CLOSE CALL  +${nearPts}`, color: '#9be7ff', size: 22 });
       }
     }
   }
@@ -641,8 +712,9 @@ export default class GameScene extends Phaser.Scene {
     });
 
     ev.on('driftEnd', ({ points, mult, boost }) => {
-      this.driftBank += points;
-      bus.emit('popup', { text: `DRIFT x${mult}  +${points}`, color: '#ffb02e', size: 30 });
+      const pts = this.award(points);
+      this.driftBank += pts;
+      bus.emit('popup', { text: `DRIFT x${mult}  +${pts}`, color: '#ffb02e', size: 30 });
       if (boost > 0) {
         bus.emit('popup', { text: 'DRIFT BOOST!', color: '#5ee7ff', size: 26 });
         this.camRig.kick(5);
@@ -682,7 +754,7 @@ export default class GameScene extends Phaser.Scene {
     }
 
     // Clean landing: bump + shake + dust + points.
-    const pts = Math.round((time * AIR.pointsPerSec) / 10) * 10;
+    const pts = this.award(Math.round((time * AIR.pointsPerSec) / 10) * 10);
     this.airBank += pts;
     p.addTurbo(time * TURBO.fromAirPerSec);
     bus.emit('popup', { text: `AIR ${time.toFixed(1)}s  +${pts}`, color: '#7cf29a', size: 30 });
@@ -694,9 +766,10 @@ export default class GameScene extends Phaser.Scene {
       const offRoad = Math.abs(p.x - cx2(p.d)) > ROAD_HALF - 2;
       if (offRoad && startD < wNear && endD > wFar) {
         r.cleared = true;
-        this.airBank += RIVER.clearBonus;
+        const crocPts = this.award(RIVER.clearBonus);
+        this.airBank += crocPts;
         p.addTurbo(RIVER.clearTurbo);
-        bus.emit('popup', { text: `CROC JUMP  +${RIVER.clearBonus}`, color: '#ffd84a', size: 34 });
+        bus.emit('popup', { text: `CROC JUMP  +${crocPts}`, color: '#ffd84a', size: 34 });
       }
     }
 
@@ -725,12 +798,32 @@ export default class GameScene extends Phaser.Scene {
     this.finalScore = score; // freeze the score (the wreck keeps sliding a bit)
     const p = this.player;
     const distM = Math.floor(p.d / HUD.pixelsPerMeter);
+    const pauses = this.pauseStats();
+    const runNumber = nextRunNumber();
+    this.askFeedback = feedbackDue(runNumber);
+    const lap = lapIndex(p.d) + 1;
     this.record = recordRun({
       score,
       distanceM: distM,
       vehicleId: p.vehicle?.id,
       vehicleName: p.vehicle?.name,
+      pauseCount: pauses.pauseCount,
+      pauseMs: pauses.pauseMs,
+      lap,
     });
+    logRun({
+      score,
+      distanceM: distM,
+      vehicleId: p.vehicle?.id,
+      vehicleName: p.vehicle?.name,
+      pauseCount: pauses.pauseCount,
+      pauseMs: pauses.pauseMs,
+      lap,
+      zone: this.zone,
+      reason,
+      runNumber,
+    });
+    this.runLogged = true;
     this.board = this.record.board;
     this.best = Math.max(this.best, this.record.best, score);
     this.newBest = !!this.record.isNew;
@@ -897,10 +990,33 @@ export default class GameScene extends Phaser.Scene {
   }
 
   // =========================================================================
-  // SCORE
+  // SCORE  (distance earned on a lap is multiplied then; later laps do not
+  // rewrite points you already banked)
+  award(points) {
+    return Math.max(0, Math.round((points || 0) * this.lapMult));
+  }
+
+  get lapMult() {
+    return lapMultiplier(lapIndex(this.player?.d || 0));
+  }
+
+  bankDistance() {
+    const d = this.player.d;
+    const prev = this.scoreAt || 0;
+    const dd = d - prev;
+    if (dd > 0 && dd < 6000) this.distScore += (dd / HUD.pixelsPerMeter) * this.lapMult;
+    this.scoreAt = d;
+  }
+
+  pauseStats() {
+    let ms = this.pauseMs || 0;
+    if (this.paused && this.pauseStarted) ms += performance.now() - this.pauseStarted;
+    return { pauseCount: this.pauseCount || 0, pauseMs: Math.round(ms) };
+  }
+
   get score() {
     if (this.finalScore !== undefined) return this.finalScore;
-    return Math.floor(this.player.d / HUD.pixelsPerMeter) + Math.round(this.driftBank + this.airBank + this.bonusBank);
+    return Math.floor((this.distScore || 0) + this.driftBank + this.airBank + this.bonusBank);
   }
 
   // =========================================================================
@@ -915,6 +1031,8 @@ export default class GameScene extends Phaser.Scene {
     this.spawner.nextRoadblockD = Math.max(this.spawner.nextRoadblockD, d + 4000);
     this.entities.cull(d - 100);
     this.pursuit.gap = PURSUIT.maxGap;
+    this.scoreAt = d;
+    if (this.boss) this.boss.sync(d);
     this.quarterMileDone = true; // debug jumps shouldn't trigger the quarter-mile popup
     this.launchActive = false;
     if (this.treeStage !== undefined) {}
@@ -942,6 +1060,9 @@ export default class GameScene extends Phaser.Scene {
     return {
       riverWarn,
       zone: this.zone,
+      lap: lapIndex(p.d) + 1,
+      lapMult: this.lapMult,
+      askFeedback: !!this.askFeedback,
       speedKmh: Math.round(p.speed * HUD.speedToKmh),
       distM: Math.floor(p.d / HUD.pixelsPerMeter),
       score: this.score,
@@ -962,7 +1083,7 @@ export default class GameScene extends Phaser.Scene {
       inventory: this.inventory,
       boosting: p.boostTimer > 0,
       drifting: p.drifting, sliding: p.sliding,
-      driftMult: p.driftMult, driftPoints: Math.round(p.driftPoints),
+      driftMult: p.driftMult, driftPoints: Math.round(p.driftPoints * this.lapMult),
       speed01: clamp(p.speed / CAR.maxSpeed, 0, 1.5),
       airborne: p.airborne,
       gameOver: this.gameOver,

@@ -18,7 +18,7 @@
 import { ROAD, ROAD_HALF, OFFROAD_HALF, DIRT_HALF, COLORS, FX, RIVER, TOPEND_COLORS } from '../config.js';
 import { centerX, dirtCenterX } from './RoadPath.js';
 import { hash } from '../utils/math.js';
-import { topEndMix, mixColor } from './Zones.js';
+import { paletteAt, mixColor } from './Zones.js';
 
 export default class Road {
   constructor(scene) {
@@ -57,8 +57,8 @@ export default class Road {
     const width = view.halfW * 2 + 80;
 
     // Dirt behind everything (the whole outback is drivable).
-    const mixMid = topEndMix(-(view.cy));
-    g.fillStyle(mixColor(COLORS.ground, TOPEND_COLORS.ground, mixMid), 1);
+    const palMid = paletteAt(-(view.cy));
+    g.fillStyle(palMid.ground, 1);
     g.fillRect(left, view.cy - view.halfH - 40, width, view.halfH * 2 + 80);
 
     // Which strips are visible? world y = -distance, so top of screen = bigger d.
@@ -91,7 +91,8 @@ export default class Road {
       const dcT = dc[i - i0 + 1];
       const yT = -(dB + S);
       const yB = -dB + 1;
-      const mix = topEndMix(dMid);
+      const pal = paletteAt(dMid);
+      const wet = this.scene?.wet || 0;
 
       const band = (a, b, color, alpha = 1) => {
         g.fillStyle(color, alpha);
@@ -106,12 +107,12 @@ export default class Road {
 
       // Dirt tone variation (big blocks) so the dirt isn't one flat colour.
       if ((i >> 3) & 1) {
-        g.fillStyle(mixColor(COLORS.groundAlt, TOPEND_COLORS.groundAlt, mix), 0.55);
+        g.fillStyle(pal.groundAlt, 0.55);
         g.fillRect(left, yT, width, S + 1);
       }
 
-      // Top End: green grass patches scattered on the dirt (deterministic).
-      if (mix > 0.05) {
+      // Zone ground detail: grass, pale sand, snow, or gorge rock. Faint.
+      if (pal.detailAmt > 0.05 && pal.detail !== 'none') {
         for (let k = 0; k < 2; k++) {
           const r = hash(i * 2.9 + k * 5.1);
           if (r > 0.55) continue;
@@ -119,15 +120,19 @@ export default class Road {
           const off = ROAD_HALF + 30 + hash(i * 6.1 + k) * 1000;
           const sx = cB + side * off;
           if (Math.abs(sx - view.cx) > view.halfW + 60) continue;
-          g.fillStyle(TOPEND_COLORS.grassPatch, 0.55 * mix);
-          g.fillEllipse(sx, (yT + yB) / 2, 90 + r * 160, 60 + r * 80);
+          const alpha = 0.4 * pal.detailAmt;
+          if (pal.detail === 'snow') {
+            g.fillStyle(pal.detailColor, alpha);
+            g.fillRect(sx, (yT + yB) / 2, 3 + r * 4, 2 + r * 2);
+          } else {
+            g.fillStyle(pal.detailColor, pal.detail === 'rock' ? alpha * 0.8 : alpha);
+            g.fillEllipse(sx, (yT + yB) / 2, 70 + r * 140, pal.detail === 'rock' ? 28 + r * 30 : 40 + r * 60);
+          }
         }
       }
 
-      // Near shoulder: slightly richer red.
-      const shoulder = ((i >> 2) & 1) ? COLORS.dirtA : COLORS.dirtB;
-      const shoulderT = ((i >> 2) & 1) ? TOPEND_COLORS.dirtA : TOPEND_COLORS.dirtB;
-      const shoulderCol = mixColor(shoulder, shoulderT, mix);
+      // Near shoulder.
+      const shoulderCol = ((i >> 2) & 1) ? pal.dirtA : pal.dirtB;
       band(-OFFROAD_HALF, -ROAD_HALF, shoulderCol, 0.5);
       band(ROAD_HALF, OFFROAD_HALF, shoulderCol, 0.5);
 
@@ -138,13 +143,13 @@ export default class Road {
         const off = ROAD_HALF + 14 + r * 1100;
         const sx = cB + side * off;
         if (Math.abs(sx - view.cx) > view.halfW + 20) continue;
-        g.fillStyle(k === 1 ? 0x9a4a26 : 0xdd7a45, 0.5 * (1 - 0.4 * mix));
+        g.fillStyle(k === 1 ? pal.speckleA : pal.speckleB, 0.45);
         g.fillRect(sx, yB - 4 - r * 8, 3 + r * 5, 2 + r * 3);
       }
 
       // Packed dirt road. Under the river and the bitumen, so a crossing stays
       // drivable and croc water still covers the dirt road where they meet.
-      const packed = mixColor(((i >> 3) & 1) ? 0x8d5a32 : 0x7a4e2a, 0x6a4630, mix);
+      const packed = mixColor(((i >> 3) & 1) ? 0x8d5a32 : 0x7a4e2a, pal.dirtB, 0.35);
       dirtBand(-DIRT_HALF, DIRT_HALF, packed);
       dirtBand(-DIRT_HALF, -DIRT_HALF + 5, 0xe6d2a2, 0.92);
       dirtBand(DIRT_HALF - 5, DIRT_HALF, 0xe6d2a2, 0.92);
@@ -178,8 +183,12 @@ export default class Road {
         }
       }
 
-      // ---- BITUMEN (lilac-grey) ----
-      band(-ROAD_HALF, ROAD_HALF, mixColor(((i >> 2) & 1) ? COLORS.asphaltA : COLORS.asphaltB, ((i >> 2) & 1) ? TOPEND_COLORS.asphaltA : TOPEND_COLORS.asphaltB, mix));
+      // ---- BITUMEN (lilac-grey, shifted a little per zone) ----
+      const asphalt = ((i >> 2) & 1) ? pal.asphaltA : pal.asphaltB;
+      band(-ROAD_HALF, ROAD_HALF, wet > 0.2 ? mixColor(asphalt, 0x3e4654, wet * 0.28) : asphalt);
+      if (wet > 0.35 && (i % 3) === 0) {
+        band(-ROAD_HALF * 0.4, ROAD_HALF * 0.15, 0xd7e4ee, 0.08 * wet);
+      }
 
       // Tyre-wear bands: two darker tracks per lane.
       for (let k = 0; k < ROAD.laneCount; k++) {

@@ -9,10 +9,10 @@
 // It runs in parallel with GameScene and asks it for `hudState()` each frame.
 // ---------------------------------------------------------------------------
 import Phaser from 'phaser';
-import { GAME_WIDTH as W, GAME_HEIGHT as H, FX, HUD, CAR, TURBO, PURSUIT, RIVER } from '../config.js';
+import { GAME_WIDTH as W, GAME_HEIGHT as H, FX, HUD, CAR, TURBO, PURSUIT, RIVER, FEEDBACK_FORM_URL } from '../config.js';
 import { bus } from '../systems/bus.js';
 import { audio } from '../systems/Audio.js';
-import { isColourblind, toggleColourblind, CB, formatScore, formatRow } from '../systems/settings.js';
+import { isColourblind, toggleColourblind, quality, toggleQuality, CB, formatScore, formatRow } from '../systems/settings.js';
 import { pickupTex } from '../objects/Pickup.js';
 import { createPlate } from '../art/plate.js';
 import { clearDrivingTouch, touchState } from '../input/touchState.js';
@@ -77,6 +77,7 @@ export default class UIScene extends Phaser.Scene {
     this.distText = T(W - 24, 54, 20, '#d0e8ff', 1, 0);
     this.bestText = T(W - 24, 80, 16, '#ffd84a', 1, 0);
     this.killText = T(W - 24, 102, 16, '#7fb6ff', 1, 0);
+    this.lapText = T(24, 96, 18, '#ffe08a', 0, 0).setText('LAP 1   x1');
     // BOXED IN meter (fills while cops sit on both sides of you)
     this.boxG = this.add.graphics().setDepth(8);
     this.boxText = T(W / 2, 96, 28, '#ff5a5a', 0.5, 0.5).setDepth(9).setVisible(false);
@@ -120,7 +121,9 @@ export default class UIScene extends Phaser.Scene {
     this.treeStage = null;
     bus.on('launch', (o) => this.onLaunch(o));
 
-    this.banner = T(W / 2, 520, 64, '#ffe08a', 0.5, 0.5).setDepth(30).setVisible(false);
+    this.banner = T(W / 2, 196, 32, '#ffe08a', 0.5, 0.5).setDepth(30).setVisible(false);
+    this.banner.setWordWrapWidth(1180);
+    this.banner.setAlign('center');
     this.bannerSub = T(W / 2, 570, 22, '#ffffff', 0.5, 0.5, false).setDepth(30).setVisible(false);
 
     // croc river warning
@@ -189,6 +192,7 @@ export default class UIScene extends Phaser.Scene {
     if (this.pauseOverlay) this.pauseOverlay.setVisible(false);
     if (this.pauseBtn) this.pauseBtn.setVisible(true);
     if (this.banner) { this.tweens.killTweensOf(this.banner); this.banner.setVisible(false); }
+    this.hideFeedback();
     this.pendingOver = 0;
     this.treeStage = null; if (this.treeText) this.treeText.setVisible(false);
     for (const p of this.popups) p.t.destroy();
@@ -439,6 +443,11 @@ export default class UIScene extends Phaser.Scene {
 
     this.scoreText.setText(formatScore(s.score));
     this.distText.setText(`${s.distM} m`);
+    if (this.lapText) {
+      const mult = s.lapMult || 1;
+      const multLabel = Number.isInteger(mult) ? `x${mult}` : `x${mult.toFixed(1)}`;
+      this.lapText.setText(`LAP ${s.lap || 1}   ${multLabel}`);
+    }
     this.bestText.setText(`BEST ${formatScore(s.best)}`);
     this.killText.setText(s.copKills ? `COPS DOWN ${s.copKills}` : '');
     const bg = this.boxG; bg.clear();
@@ -613,7 +622,7 @@ export default class UIScene extends Phaser.Scene {
     this.goTitle.setText(crocs ? 'TAKEN BY CROCS' : busted ? 'BUSTED' : 'WRECKED').setColor(crocs ? '#9ad14b' : busted ? '#4fa3ff' : '#ff4b3e');
     this.goTitle.setFontSize(crocs ? 72 : 84);
     this.goSub.setText(crocs ? 'You went into the croc-infested water. Take the bridge, or hit a ramp and jump it!' : busted ? 'The cops boxed you in - keep your speed up, drop gear or shoot your way out!' : 'Your car is totalled.');
-    this.goStats.setText(`${s.distM} m   ·   SCORE ${formatScore(s.score)}   ·   ${s.vehicleName || ''}${s.copKills ? `   ·   COPS DOWN ${s.copKills}` : ''}`);
+    this.goStats.setText(`LAP ${s.lap || 1}   ·   ${s.distM} m   ·   SCORE ${formatScore(s.score)}   ·   ${s.vehicleName || ''}${s.copKills ? `   ·   COPS DOWN ${s.copKills}` : ''}`);
     const rec = s.record;
     if (rec?.isNew) {
       this.goBest.setText(rec.isFirst ? 'NEW RECORD!    #1' : `NEW RECORD!    #${rec.rank}`).setColor('#ffd23f');
@@ -633,6 +642,7 @@ export default class UIScene extends Phaser.Scene {
     this.tweens.add({ targets: this.goRestart, alpha: { from: 1, to: 0.35 }, duration: 600, yoyo: true, repeat: -1 });
     this.overlay.setVisible(true);
     this.overShownAt = this.time.now;
+    if (s.askFeedback) this.openFeedback();
   }
 
   // ---- pause / resume -------------------------------------------------------
@@ -653,7 +663,7 @@ export default class UIScene extends Phaser.Scene {
     const btnLabel = text(b.x + 66, b.y + b.h / 2 + 1, 14, '#ffe08a', 'PAUSE', 3);
     this.pauseBtn = this.add.container(0, 0, [btnG, btnLabel]).setDepth(18);
 
-    const cardW = 640, cardH = 468;
+    const cardW = 640, cardH = 520;
     const cardX = (W - cardW) / 2, cardY = (H - cardH) / 2;
     const card = this.add.graphics();
     card.fillStyle(0x000000, 0.35).fillRoundedRect(cardX + 4, cardY + 8, cardW, cardH, 18);
@@ -688,6 +698,13 @@ export default class UIScene extends Phaser.Scene {
     this.controlsBounds = { x: ctlX, y: ctlY, w: ctlW, h: ctlH };
     const controlsLabel = text(W / 2, ctlY + ctlH / 2, 18, '#ffe08a', 'CONTROLS', 3);
 
+    const qW = 440, qH = 48;
+    const qX = (W - qW) / 2, qY = cardY + 372;
+    card.fillStyle(0x2c241c, 1).fillRoundedRect(qX, qY, qW, qH, 10);
+    card.lineStyle(2, 0xffd84a, 1).strokeRoundedRect(qX + 1, qY + 1, qW - 2, qH - 2, 9);
+    this.qualityBounds = { x: qX, y: qY, w: qW, h: qH };
+    this.qualityLabel = text(W / 2, qY + qH / 2, 18, '#ffe08a', 'DETAIL   HIGH', 3);
+
     const cbW = 440, cbH = 52;
     const cbX = (W - cbW) / 2, cbY = cardY + 248;
     card.fillStyle(0x2c241c, 1).fillRoundedRect(cbX, cbY, cbW, cbH, 10);
@@ -697,7 +714,7 @@ export default class UIScene extends Phaser.Scene {
 
     const dim = this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.5);
     this.pauseOverlay = this.add.container(0, 0, [
-      dim, card, title, ...resume.labels, ...restart.labels, this.cbLabel, controlsLabel,
+      dim, card, title, ...resume.labels, ...restart.labels, this.cbLabel, controlsLabel, this.qualityLabel,
     ]).setDepth(58).setVisible(false);
   }
 
@@ -708,6 +725,7 @@ export default class UIScene extends Phaser.Scene {
     if (this.pauseOverlay) this.pauseOverlay.setVisible(paused && !menu);
     if (this.pauseBtn) this.pauseBtn.setVisible(!s?.paused && !s?.gameOver);
     if (this.cbLabel) this.cbLabel.setText(`COLOURBLIND MODE   ${isColourblind() ? 'ON' : 'OFF'}`);
+    if (this.qualityLabel) this.qualityLabel.setText(`DETAIL   ${quality() === 'low' ? 'LOW' : 'HIGH'}`);
     if (this.resumeKeyText) this.resumeKeyText.setText(bindingLabel('pause'));
     if (this.restartKeyText) this.restartKeyText.setText(bindingLabel('restart'));
   }
@@ -768,6 +786,12 @@ export default class UIScene extends Phaser.Scene {
         if (this.cbLabel) this.cbLabel.setText(`COLOURBLIND MODE   ${isColourblind() ? 'ON' : 'OFF'}`);
         return;
       }
+      if (this.hits(pointer, this.qualityBounds, 6)) {
+        this.swallow(pointer);
+        toggleQuality();
+        if (this.qualityLabel) this.qualityLabel.setText(`DETAIL   ${quality() === 'low' ? 'LOW' : 'HIGH'}`);
+        return;
+      }
       if (this.hits(pointer, this.resumeBounds, 6)) {
         this.swallow(pointer);
         game?.togglePause();
@@ -784,6 +808,13 @@ export default class UIScene extends Phaser.Scene {
       this.swallow(pointer);
       game?.togglePause();
       return;
+    }
+    if (this.feedbackOpen && this.feedback?.visible) {
+      if (this.hits(pointer, this.fbBounds, 4)) {
+        this.swallow(pointer);
+        this.onFeedbackPointer(pointer);
+        return;
+      }
     }
     if (this.overlay.visible && this.time.now - this.overShownAt > 600) {
       this.swallow(pointer);
@@ -825,10 +856,111 @@ export default class UIScene extends Phaser.Scene {
 
   // ---- zone banner ------------------------------------------------------------
   showBanner(text) {
-    this.banner.setText(text).setVisible(true).setAlpha(0).setScale(0.8);
-    this.tweens.killTweensOf(this.banner);
-    this.tweens.add({ targets: this.banner, alpha: 1, scale: 1, duration: 350, ease: 'Back.easeOut' });
-    this.tweens.add({ targets: this.banner, alpha: 0, delay: 2200, duration: 500, onComplete: () => this.banner.setVisible(false) });
+    const banner = this.banner;
+    this.tweens.killTweensOf(banner);
+    // A delayed fade tween can pin alpha at 0 for its whole delay and hide the line.
+    // Show it at full strength immediately, then fade it out on a timer.
+    banner.setText(text).setVisible(true).setAlpha(1).setScale(1).setDepth(80);
+    banner.setScrollFactor(0);
+    if (banner.updateText) banner.updateText();
+    const token = (this.bannerToken = (this.bannerToken || 0) + 1);
+    this.time.delayedCall(2300, () => {
+      if (token !== this.bannerToken || !banner.visible) return;
+      this.tweens.add({
+        targets: banner, alpha: 0, duration: 450,
+        onComplete: () => { if (token === this.bannerToken) banner.setVisible(false); },
+      });
+    });
+  }
+
+  // ---- feedback (after game over, every 3rd run) ---------------------------
+  openFeedback() {
+    this.buildFeedback();
+    this.feedbackStep = 1;
+    this.feedbackOpen = true;
+    this.feedback.setVisible(true);
+    this.layoutFeedback();
+  }
+
+  hideFeedback() {
+    this.feedbackOpen = false;
+    if (this.feedback) this.feedback.setVisible(false);
+  }
+
+  buildFeedback() {
+    if (this.feedback) return;
+    const x = 860, y = 248, w = 390, h = 220;
+    this.fbBounds = { x, y, w, h };
+    const g = this.add.graphics();
+    g.fillStyle(0x120e14, 0.97).fillRoundedRect(x, y, w, h, 14);
+    g.lineStyle(3, 0xffd84a, 1).strokeRoundedRect(x + 1.5, y + 1.5, w - 3, h - 3, 12);
+    const label = (lx, ly, size, color, str) => this.add.text(lx, ly, str, {
+      fontFamily: FONT, fontSize: size + 'px', fontStyle: 'bold', color, align: 'center',
+      stroke: '#000000', strokeThickness: 4,
+    }).setOrigin(0.5);
+    this.fbTitle = label(x + w / 2, y + 52, 20, '#ffe08a', 'Enjoying GETAWAY?');
+    this.fbTitle.setWordWrapWidth(w - 36);
+    this.fbUp = label(x + 110, y + 148, 16, '#1a1208', 'THUMBS UP');
+    this.fbDown = label(x + 284, y + 148, 16, '#ffe08a', 'THUMBS DOWN');
+    const askG = this.add.graphics();
+    const paint = (gfx, bx, by, bw, bh, fill) => {
+      gfx.fillStyle(fill, 1).fillRoundedRect(bx, by, bw, bh, 8);
+      gfx.lineStyle(2, 0xffd84a, 1).strokeRoundedRect(bx + 1, by + 1, bw - 2, bh - 2, 7);
+      return { x: bx, y: by, w: bw, h: bh };
+    };
+    this.fbUpBounds = paint(askG, x + 24, y + 118, 172, 56, 0xffd23f);
+    this.fbDownBounds = paint(askG, x + 208, y + 118, 158, 56, 0x2c241c);
+    const moreG = this.add.graphics();
+    if (FEEDBACK_FORM_URL) {
+      this.fbTellBounds = paint(moreG, x + 24, y + 118, 160, 56, 0xffd23f);
+      this.fbCloseBounds = paint(moreG, x + 198, y + 118, 168, 56, 0x2c241c);
+      this.fbTell = label(x + 104, y + 146, 16, '#1a1208', 'TELL US');
+      this.fbClose = label(x + 282, y + 146, 16, '#ffe08a', 'CLOSE');
+    } else {
+      this.fbTellBounds = null;
+      this.fbTell = label(x + w / 2, y + 146, 16, '#1a1208', '');
+      this.fbCloseBounds = paint(moreG, x + 95, y + 118, 200, 56, 0x2c241c);
+      this.fbClose = label(x + w / 2, y + 146, 16, '#ffe08a', 'CLOSE');
+    }
+    this.fbX = label(x + w - 28, y + 26, 20, '#ffffff', 'X');
+    this.fbXBounds = { x: x + w - 48, y: y + 8, w: 40, h: 36 };
+    this.fbAskG = askG;
+    this.fbMoreG = moreG;
+    this.feedback = this.add.container(0, 0, [
+      g, askG, moreG, this.fbTitle, this.fbUp, this.fbDown, this.fbTell, this.fbClose, this.fbX,
+    ]).setDepth(80).setVisible(false);
+  }
+
+  layoutFeedback() {
+    const ask = this.feedbackStep === 1;
+    this.fbTitle.setText(ask ? 'Enjoying GETAWAY?' : 'What would make it better?');
+    this.fbAskG.setVisible(ask);
+    this.fbMoreG.setVisible(!ask);
+    this.fbUp.setVisible(ask);
+    this.fbDown.setVisible(ask);
+    const showTell = !ask && !!FEEDBACK_FORM_URL;
+    this.fbTell.setVisible(showTell);
+    this.fbClose.setVisible(!ask);
+  }
+
+  onFeedbackPointer(pointer) {
+    if (this.hits(pointer, this.fbXBounds, 4)) {
+      this.hideFeedback();
+      return;
+    }
+    if (this.feedbackStep === 1) {
+      if (this.hits(pointer, this.fbUpBounds, 4) || this.hits(pointer, this.fbDownBounds, 4)) {
+        this.feedbackStep = 2;
+        this.layoutFeedback();
+      }
+      return;
+    }
+    if (FEEDBACK_FORM_URL && this.hits(pointer, this.fbTellBounds, 4)) {
+      window.open(FEEDBACK_FORM_URL, '_blank', 'noopener');
+      this.hideFeedback();
+      return;
+    }
+    if (this.hits(pointer, this.fbCloseBounds, 4)) this.hideFeedback();
   }
 }
 

@@ -106,8 +106,10 @@ export default class Obstacle extends Entity {
 
   onPlayerHit(player, game) {
     if (this.zoneType) {
-      // spinifex / billabong: not solid, just slows you (same as a rough patch)
-      if (!player.airborne) player.onRough = true;
+      if (player.airborne) return;
+      // Ice only loosens grip. It must not slow the van.
+      if (this.zoneType === 'ice') player.onIce = true;
+      else player.onRough = true; // spinifex / billabong: a slowdown patch
       return;
     }
     if (!this.solid) return;

@@ -10,6 +10,7 @@
 import Phaser from 'phaser';
 import { ROAD_HALF, OUTBACK } from '../config.js';
 import { centerX } from './RoadPath.js';
+import { zoneAt } from './Zones.js';
 import { hash } from '../utils/math.js';
 
 const CELL = 160;
@@ -69,6 +70,7 @@ export default class Scenery {
       }
       const baseX = centerX(o.d) + o.side * o.offset;
       o.img.setPosition(baseX + (baseX - view.cx) * PARALLAX, -o.d);
+      o.img.setTint(zoneAt(o.d).farTint || 0xffffff);
     }
   }
 }

@@ -55,6 +55,34 @@ export function createTextures(scene) {
   bridgeRailing(scene);
   roadblockWarning(scene);
   polishTextures(scene);
+  icePatch(scene);
+  cattle(scene);
+}
+
+function icePatch(scene) {
+  const g = gfx(scene);
+  g.fillStyle(0xd7e8f6, 0.01);
+  g.fillEllipse(48, 29, 90, 50);
+  g.fillStyle(0xeef6ff, 0.95);
+  g.fillEllipse(48, 29, 86, 46);
+  g.fillStyle(0xb9d4ea, 0.55);
+  g.fillEllipse(40, 26, 34, 16);
+  g.fillStyle(0xffffff, 0.7);
+  g.fillEllipse(58, 34, 22, 8);
+  bake(g, 'ice', 96, 58);
+}
+
+function cattle(scene) {
+  const g = gfx(scene);
+  g.fillStyle(0x4a3424, 1);
+  g.fillEllipse(22, 16, 28, 16);
+  g.fillStyle(0xc4a06a, 1);
+  g.fillEllipse(20, 15, 22, 12);
+  g.fillStyle(0xf2efe6, 1);
+  g.fillEllipse(14, 14, 8, 6);
+  g.fillStyle(0x2a1c14, 1);
+  g.fillCircle(8, 12, 3.5);
+  bake(g, 'cattle', 40, 28);
 }
 
 // ---- Cars ------------------------------------------------------------------

@@ -3,11 +3,14 @@
 // and the high-score board. The old single "best" number is folded into the
 // board the first time it is read, so a previous record is not thrown away.
 // ---------------------------------------------------------------------------
-import { SCORE } from '../config.js';
+import { SCORE, FEEDBACK_EVERY } from '../config.js';
 import { vehicleById } from '../vehicles.js';
 
 const VEHICLE_KEY = 'getaway.vehicle';
 const CB_KEY = 'getaway.colourblind';
+const QUALITY_KEY = 'getaway.quality';
+const RUNS_KEY = 'getaway.runs';
+const RUN_LOG_KEY = 'getaway.runLog';
 
 export const BOARD_SIZE = SCORE.boardSize;
 
@@ -56,6 +59,57 @@ export function toggleColourblind() {
   return setColourblind(!colourblind);
 }
 
+/** 'high' or 'low'. Low skips heat haze and most weather particles. */
+export function quality() {
+  return read(QUALITY_KEY) === 'low' ? 'low' : 'high';
+}
+
+export function lowQuality() {
+  return quality() === 'low';
+}
+
+export function toggleQuality() {
+  const next = lowQuality() ? 'high' : 'low';
+  write(QUALITY_KEY, next);
+  return next;
+}
+
+/** Finished runs, counting from 1. Used to show feedback every 3rd run. */
+export function nextRunNumber() {
+  const n = (parseInt(read(RUNS_KEY) || '0', 10) || 0) + 1;
+  write(RUNS_KEY, String(n));
+  return n;
+}
+
+export function feedbackDue(n) {
+  return FEEDBACK_EVERY > 0 && n > 0 && n % FEEDBACK_EVERY === 0;
+}
+
+/**
+ * Every finished run, not only the ones that make the high-score board.
+ * pauseCount and pauseMs are kept for later prize-run checks. No cap.
+ */
+export function logRun(entry) {
+  let list = [];
+  try { list = JSON.parse(read(RUN_LOG_KEY) || '[]'); } catch (e) { list = []; }
+  if (!Array.isArray(list)) list = [];
+  list.push({
+    score: Math.max(0, Math.floor(entry.score) || 0),
+    distanceM: Math.max(0, Math.floor(entry.distanceM) || 0),
+    vehicleId: entry.vehicleId || 'van',
+    vehicleName: entry.vehicleName || '',
+    pauseCount: Math.max(0, Math.floor(entry.pauseCount) || 0),
+    pauseMs: Math.max(0, Math.floor(entry.pauseMs) || 0),
+    lap: Math.max(1, Math.floor(entry.lap) || 1),
+    zone: entry.zone || '',
+    reason: entry.reason || '',
+    runNumber: entry.runNumber || null,
+    date: Date.now(),
+  });
+  if (list.length > 40) list = list.slice(-40);
+  write(RUN_LOG_KEY, JSON.stringify(list));
+}
+
 function byScore(a, b) {
   return (b.score - a.score)
     || ((b.distanceM || 0) - (a.distanceM || 0))
@@ -72,6 +126,9 @@ function sanitise(list) {
     vehicleName: e.vehicleName || vehicleById(e.vehicleId || 'van').name,
     date: e.date || null,
     legacy: !!e.legacy,
+    pauseCount: Math.max(0, Math.floor(e.pauseCount) || 0),
+    pauseMs: Math.max(0, Math.floor(e.pauseMs) || 0),
+    lap: e.lap ? Math.max(1, Math.floor(e.lap) || 1) : null,
   }));
 }
 
@@ -114,7 +171,7 @@ function uid() {
  * Insert a finished run. Returns the board plus whether this run made the
  * list, took #1, or pushed someone off a full board ("cracked" it).
  */
-export function recordRun({ score, distanceM, vehicleId, vehicleName }) {
+export function recordRun({ score, distanceM, vehicleId, vehicleName, pauseCount, pauseMs, lap }) {
   const prev = loadBoard();
   const safe = Math.max(0, Math.floor(score) || 0);
   const bestBefore = prev[0]?.score || 0;
@@ -131,6 +188,9 @@ export function recordRun({ score, distanceM, vehicleId, vehicleName }) {
     vehicleName: vehicleName || vehicleById(vehicleId || 'van').name,
     date: Date.now(),
     legacy: false,
+    pauseCount: Math.max(0, Math.floor(pauseCount) || 0),
+    pauseMs: Math.max(0, Math.floor(pauseMs) || 0),
+    lap: Math.max(1, Math.floor(lap) || 1),
   };
   const merged = [...prev, row].sort(byScore);
   const rank = merged.findIndex((e) => e.id === row.id) + 1;
