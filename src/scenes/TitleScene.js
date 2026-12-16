@@ -12,7 +12,7 @@ import { audio } from '../systems/Audio.js';
 import { VEHICLES } from '../vehicles.js';
 import {
   loadVehicleId, saveVehicleId, isColourblind, toggleColourblind,
-  loadBoard,
+  quality, toggleQuality, loadBoard,
 } from '../systems/settings.js';
 import ControlsMenu from '../ui/ControlsMenu.js';
 import { controlsHint, matchesAction } from '../input/bindings.js';
@@ -48,6 +48,7 @@ export default class TitleScene extends Phaser.Scene {
     this.buildSelector(fixed);
     this.buildScores(fixed);
     this.buildColourblind(fixed);
+    this.buildQuality(fixed);
     this.controls = new ControlsMenu(this);
 
     this.controlsHint = fixed(this.add.text(W / 2, H - 92, controlsHint(), {
@@ -74,6 +75,7 @@ export default class TitleScene extends Phaser.Scene {
 
     this.refreshVehicle();
     this.refreshCb();
+    this.refreshQuality();
   }
 
   buildSelector(fixed) {
@@ -182,6 +184,19 @@ export default class TitleScene extends Phaser.Scene {
     this.cbText.setColor(on ? '#56B4E9' : '#ffffff');
   }
 
+  buildQuality(fixed) {
+    this.hitQuality = { x: W / 2 - 120, y: 492, w: 240, h: 32 };
+    this.qualityText = fixed(this.add.text(W / 2, 508, '', {
+      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '16px', fontStyle: 'bold', color: '#ffe08a',
+      stroke: '#000', strokeThickness: 4,
+    })).setOrigin(0.5).setDepth(44);
+  }
+
+  refreshQuality() {
+    if (!this.qualityText) return;
+    this.qualityText.setText(quality() === 'low' ? 'DETAIL  LOW' : 'DETAIL  HIGH');
+  }
+
   shift(dir) {
     if (this.started) return;
     const n = this.vehicles.length;
@@ -214,6 +229,7 @@ export default class TitleScene extends Phaser.Scene {
     if (k === 'arrowleft' || k === 'left') { this.shift(-1); return; }
     if (k === 'arrowright' || k === 'right') { this.shift(1); return; }
     if (k === 'c') { this.toggleCb(); return; }
+    if (k === 'q') { toggleQuality(); this.refreshQuality(); return; }
     if (k === ' ' || k === 'enter' || k === 'arrowup' || k === 'up') this.start();
   }
 
@@ -227,6 +243,7 @@ export default class TitleScene extends Phaser.Scene {
       if (this.hits(p, card.bounds)) { this.select(card.i); return; }
     }
     if (this.hits(p, this.hitCb)) { this.toggleCb(); return; }
+    if (this.hits(p, this.hitQuality)) { toggleQuality(); this.refreshQuality(); return; }
     if (this.hits(p, this.scoreBounds)) return;
     this.start();
   }

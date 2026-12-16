@@ -30,6 +30,7 @@ npm run preview    # serve the build locally
 
 The dev server also listens on your network (`host: true`), so you can open it on a phone on the same Wi-Fi.
 Add `?touch=1` to the URL to force the on-screen touch buttons on a desktop browser.
+`?dev=1` is a hidden test flag (not shown in the game). With it, `]` skips to the end of the current zone, and `?dev=1&zone=3` starts in that zone (1 to 8, or an id such as `pilbara`).
 
 The game is **1280x720** (16:9) and scales to fit your window. The car is locked in the middle of the screen
 (slightly below centre, so you see more road ahead) and the world scrolls past it.
@@ -129,9 +130,16 @@ Braking (Down) is a counter, not a full stop: cops that are pinning you overshoo
   further you go. Hitting one is flavour, not punishment: a small speed loss, a brief light wobble and tiny damage.
   It does not break drifts and barely touches the chase gap, so the speed keeps flowing.
 
-- **Zones**: you start in the **Red Centre**. After about 2,500 m (50,000 px) the landscape blends into the
-  **Top End** (greener: grass patches, pandanus, tall cathedral termite mounds, billabongs) with an
-  "ENTERING THE TOP END" banner, then alternates.
+- **Zones**: one lap is eight landscapes, about 6 minutes each at a steady pace, then the lap starts again.
+  Order: **Red Centre**, **Top End**, **Kimberley gorges**, **Pilbara mining town**, **Nullarbor**,
+  **Coastal highway**, **Snowy Mountains**, **Queensland cattle country**. Each has its own colours,
+  roadside props and traffic mix. The dirt road, crossing ramps and jump signs are in every zone, and
+  trees and posts stay off the jumps. The first time a run reaches a zone it shows
+  **NEW ZONE REACHED: <ZONE>** and plays a short sting. That banner does not come back on later laps.
+  There is no map and no preview of the next zone.
+- **Laps**: the HUD shows the lap and a score multiplier (lap 1 is x1, then x1.5, x2, ...). Points you
+  already earned stay as they were. Difficulty climbs gently through lap 1 — most runs end around 10 to
+  20 minutes — and sits higher on each lap after that. A clean driver can keep going for an hour or two.
 - **Croc rivers** (Top End): the river only cuts across the **off-road dirt on both sides**. The bitumen crosses it
   on a **bridge**, which is safe (the bridge railings narrow the road a little, a chokepoint when traffic is in the
   way). Off-road, you must hit one of the big red-bordered **ramps on the near bank** and jump the water. Miss the
@@ -154,6 +162,30 @@ Braking (Down) is a counter, not a full stop: cops that are pinning you overshoo
   pentatonic phrase). The christmas tree, weapons, pickups, jumps and crashes each have their own cue.
   Mute (**M** by default) silences the music and the effects, and that choice is saved. Pause suspends the loops
   with the run. Restart drops every voice.
+  Each zone has its own music loop. About 20 seconds before a zone ends the loop turns darker, then a
+  placeholder boss theme plays, then the next zone's music. No boss appears yet. The hook is
+  `BossGate` (`src/systems/BossGate.js`): `active` is the moment a later build can start a fight,
+  `hold()` keeps the theme up, and `finish()` hands back to the zone music.
+- **Day and night**: one lap is one day. Sunrise in the Red Centre, midday through the Top End, sunset
+  around the Pilbara, night on the Nullarbor, dawn by Queensland. At night the van's headlights light
+  the road and the cops' red and blue lights wash across it. The darkening sits under the cars, so
+  traffic and hazards stay readable.
+- **Weather**: dust and dust devils in the Red Centre, tropical rain and lightning in the Top End,
+  heat haze in the Kimberley, red dust off the mine trucks in the Pilbara, a clear starry night with
+  the odd crosswind on the Nullarbor, sea mist on the coastal highway, snow and icy patches in the
+  Snowy Mountains, and afternoon storms in Queensland. Wet and icy roads slide more. Weather never
+  slows the van and never hides traffic.
+- **Pause** is still allowed. Each finished run stores how many times you paused and for how long
+  (`getaway.runLog` in `localStorage`, and on the score row if the run makes the board). Nothing is
+  capped yet.
+- **Detail**: pause menu (and the title screen) has **DETAIL HIGH / LOW**. Low skips heat haze and
+  most weather particles if the frame rate drops. Headlights stay on.
+- **Feedback**: after every 3rd game over (never mid-run) a small card asks "Enjoying GETAWAY?" with
+  thumbs up and thumbs down, then "What would make it better?". The tell-us button opens
+  `FEEDBACK_FORM_URL` from `src/config.js`. While that string is empty the button is hidden. The card
+  closes instantly.
+- **Analytics**: `GOATCOUNTER_CODE` in `src/config.js` is a placeholder (`''`). The GoatCounter script
+  is added only when that code is set.
 
 ## Copyright
 
@@ -189,7 +221,9 @@ src/
     RoadPath.js             The road shape as pure functions of distance (curves, slope, difficulty)
     Road.js                 Draws red dirt everywhere, lilac bitumen, lines, rivers and bridge decks in strips
     Scenery.js              Distant backdrop scenery far beyond the soft limit
-    Zones.js                Red Centre <-> Top End zone layout and colour blending
+    Zones.js                Eight-zone lap, palettes, time of day
+    Weather.js              Per-zone weather (grip only, never a slowdown)
+    Lighting.js             Day/night veil, headlights, cop light on the road
     Spawner.js              Spawns moving traffic, ramps, roos, dirt scenery, rivers and potholes ahead
   systems/
     CameraRig.js            Locked camera, speed zoom-out, shake
@@ -199,7 +233,8 @@ src/
     Particles.js            Pooled smoke / dust / sparks / flames
     SkidMarks.js            Fading snake skids (black on bitumen, dust on dirt)
     bus.js                  Tiny event bus (game -> HUD popups)
-    Audio.js                Web Audio: per-ride engines, squeal, gravel, turbo, siren, music
+    Audio.js                Web Audio: engines, squeal, per-zone music, boss-theme hook
+    BossGate.js             Zone-end music phases. No boss is spawned yet.
   input/
     touchState.js           Shared touch input state
     bindings.js             Rebindable keys, saved in localStorage

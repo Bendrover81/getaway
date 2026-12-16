@@ -246,7 +246,7 @@ export default class CopManager {
     else c.wreck(game, kind);
     if (!wasActive || c.scored) return;
     c.scored = true;
-    const pts = COPS.score[kind] ?? 200;
+    const pts = Math.round((COPS.score[kind] ?? 200) * (game.lapMult || 1));
     this.kills++;
     this.killScore += pts;
     game.bonusBank += pts;

@@ -19,6 +19,48 @@ import { matchesAction, menuIsOpen } from '../input/bindings.js';
 const MUTE_KEY = 'getaway.muted';
 const MASTER = 0.74;
 
+// Original loops. Frequencies are Hertz. 0 is a rest. Not a recording of anything.
+const ZONE_MUSIC = {
+  red: {
+    drone: 73, eighth: 0.34, filter: 1400,
+    phrase: [110, 0, 146.83, 0, 164.81, 196, 0, 164.81, 220, 0, 196, 164.81, 146.83, 0, 130.81, 110],
+  },
+  topend: {
+    drone: 82, eighth: 0.3, filter: 1700,
+    phrase: [164.81, 196, 0, 246.94, 220, 0, 196, 164.81, 146.83, 0, 174.61, 196, 0, 220, 164.81, 0],
+  },
+  kimberley: {
+    drone: 65, eighth: 0.38, filter: 900,
+    phrase: [130.81, 0, 146.83, 0, 164.81, 0, 146.83, 130.81, 110, 0, 98, 110, 130.81, 0, 146.83, 0],
+  },
+  pilbara: {
+    drone: 55, eighth: 0.28, filter: 720,
+    phrase: [110, 110, 0, 82.41, 98, 0, 110, 130.81, 98, 82.41, 0, 73.42, 82.41, 98, 0, 110],
+  },
+  nullarbor: {
+    drone: 49, eighth: 0.46, filter: 480,
+    phrase: [98, 0, 0, 110, 0, 0, 87.31, 0, 98, 0, 0, 73.42, 0, 82.41, 0, 0],
+  },
+  coastal: {
+    drone: 98, eighth: 0.3, filter: 1900,
+    phrase: [196, 220, 246.94, 0, 220, 196, 174.61, 0, 164.81, 196, 220, 0, 246.94, 220, 196, 0],
+  },
+  snowy: {
+    drone: 87, eighth: 0.4, filter: 1200,
+    phrase: [174.61, 0, 164.81, 146.83, 0, 130.81, 146.83, 0, 164.81, 174.61, 0, 196, 174.61, 0, 146.83, 0],
+  },
+  queensland: {
+    drone: 78, eighth: 0.26, filter: 1500,
+    phrase: [156, 196, 0, 233, 196, 156, 0, 175, 196, 233, 0, 196, 175, 156, 0, 131],
+  },
+};
+
+// Placeholder boss theme. A later fight keeps this cue until BossGate.finish().
+const BOSS_THEME = {
+  drone: 46, eighth: 0.2, filter: 540,
+  phrase: [55, 0, 82.41, 0, 73.42, 65.41, 0, 55, 49, 0, 73.42, 0, 82.41, 98, 0, 73.42],
+};
+
 // Per-ride engine. Gains are fractions of the engine bus (engG), kept warm and
 // a bit soft so a long chase does not fatigue the ear.
 const ENGINES = {
@@ -194,6 +236,8 @@ class SoundManager {
     this.tyreA = 0;
     this.tyreD = 0;
     this.turboAmp = 0;
+    this.musicT = 0;
+    this.musicStep = -1;
     this.stopLoops();
     this.stopShots();
     if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
@@ -320,7 +364,7 @@ class SoundManager {
     this.renderTyres(state, dt);
     this.renderTurbo(state, dt);
     this.renderSiren(state, dt);
-    this.renderMusic(dt);
+    this.renderMusic(dt, state.music);
   }
 
   /** Title screen (and anywhere the game loop is not calling sync). */
@@ -328,7 +372,7 @@ class SoundManager {
     if (!this.unlocked || !this.ctx || this.failed || this.paused) return;
     if (this.sceneUp('Game')) return;
     this.ensureLoops();
-    this.renderMusic(dt || 0.016);
+    this.renderMusic(dt || 0.016, null);
   }
 
   ensureLoops() {
@@ -623,40 +667,90 @@ class SoundManager {
   }
 
   /**
-   * Original outback bed: a slow didgeridoo-like drone under a short
-   * pentatonic phrase. Synthesised here, not a recording.
+   * Original music, one loop per zone, all synthesized here.
+   * `music.cue` is 'drive' | 'approach' | 'boss' (see BossGate.js).
+   * Approach darkens the zone loop. Boss plays the placeholder theme.
+   * The title screen has no cue and uses the Red Centre loop.
    */
-  renderMusic(dt) {
+  renderMusic(dt, music) {
     const v = this.vox;
     if (!v?.drone) return;
+    const cue = music?.cue || 'drive';
+    const zone = music?.zone || 'red';
+    const boss = cue === 'boss';
+    const approach = cue === 'approach';
+    const theme = boss ? BOSS_THEME : (ZONE_MUSIC[zone] || ZONE_MUSIC.red);
     this.musicT = (this.musicT || 0) + (dt || 0.016);
-    const eighth = 0.32;
+    const eighth = theme.eighth * (approach ? 1.16 : 1);
     const step = Math.floor(this.musicT / eighth);
     if (step !== this.musicStep) {
       this.musicStep = step;
-      const phrase = [
-        110, 0, 146.83, 0, 164.81, 196, 0, 164.81,
-        220, 0, 196, 164.81, 146.83, 0, 130.81, 110,
-        146.83, 0, 110, 130.81, 164.81, 0, 196, 220,
-        196, 164.81, 0, 146.83, 130.81, 0, 110, 0,
-      ];
-      const f = phrase[step % phrase.length];
+      const phrase = theme.phrase;
+      let f = phrase[step % phrase.length];
+      if (f && approach) f *= 0.84;
+      const gain = (boss ? 0.04 : 0.028) * (approach ? 0.72 : 1);
+      const filter = theme.filter * (approach ? 0.55 : 1);
       if (f) {
-        this.tone({ type: 'triangle', freq: f, dur: 0.28, gain: 0.03, attack: 0.01, filter: 1400, q: 0.6 });
-        this.tone({ type: 'sine', freq: f / 2, dur: 0.22, gain: 0.018, attack: 0.008, filter: 600 });
+        this.tone({
+          type: boss ? 'square' : 'triangle', freq: f, dur: eighth * 0.86,
+          gain, attack: 0.012, filter, q: boss ? 0.4 : 0.6,
+        });
+        this.tone({
+          type: 'sine', freq: f / 2, dur: eighth * 0.7,
+          gain: gain * 0.55, attack: 0.01, filter: Math.min(700, filter),
+        });
       }
-      if (step % 2 === 0) {
+      if (boss && step % 8 === 0) {
+        this.tone({
+          type: 'sawtooth', freq: 415, dur: 0.12, gain: 0.012, attack: 0.004,
+          filter: 900, q: 0.5,
+        });
+      }
+      if (!boss && step % 2 === 0) {
         this.noise({
-          dur: 0.05, gain: step % 4 === 0 ? 0.018 : 0.008, attack: 0.002,
-          filter: 2400, filterType: 'highpass', q: 0.5,
+          dur: 0.045, gain: step % 4 === 0 ? 0.012 : 0.005, attack: 0.002,
+          filter: approach ? 900 : 2200, filterType: 'highpass', q: 0.5,
+        });
+      }
+      if (boss && step % 2 === 0) {
+        this.tone({
+          type: 'sine', freq: 49, dur: 0.08, gain: 0.03, attack: 0.004, filter: 180,
         });
       }
     }
     const t = this.ctx.currentTime;
-    const wob = 73 + 4 * Math.sin(t * 0.45) + 2.2 * Math.sin(t * 3.1);
-    this.glide(v.drone.frequency, wob, 0.08);
-    this.glide(v.droneF.frequency, 220 + 90 * (0.5 + 0.5 * Math.sin(t * 0.27)), 0.15);
-    this.glide(v.droneG.gain, 0.018 + 0.006 * Math.sin(t * 5.2), 0.1);
+    const base = theme.drone * (approach ? 0.9 : 1);
+    const wob = base + (approach ? 1.2 : 3) * Math.sin(t * (approach ? 0.28 : 0.45));
+    this.glide(v.drone.frequency, wob, 0.12);
+    this.glide(v.droneF.frequency, (approach || boss ? 140 : 220) + 70 * (0.5 + 0.5 * Math.sin(t * 0.27)), 0.2);
+    const droneGain = (boss ? 0.03 : 0.018) + (approach ? 0.008 : 0.004) * Math.sin(t * 4.2);
+    this.glide(v.droneG.gain, droneGain, 0.15);
+  }
+
+  /** Short original sting when a run reaches a zone for the first time. */
+  zoneSting() {
+    const notes = [392, 523.25, 659.25, 784];
+    for (let i = 0; i < notes.length; i++) {
+      this.tone({
+        type: 'triangle', freq: notes[i], dur: 0.2, gain: 0.06, attack: 0.008,
+        when: i * 0.07, filter: 2400, q: 0.4,
+      });
+    }
+  }
+
+  thunder() {
+    this.noise({
+      dur: 0.55, gain: 0.16, attack: 0.01,
+      filter: 280, filterTo: 80, filterType: 'lowpass', q: 0.4,
+    });
+    this.tone({ type: 'sine', freq: 70, freqTo: 32, dur: 0.6, gain: 0.1, attack: 0.01 });
+  }
+
+  gust() {
+    this.noise({
+      dur: 0.35, gain: 0.05, attack: 0.04,
+      filter: 900, filterTo: 400, filterType: 'bandpass', q: 0.5,
+    });
   }
 
   renderTurbo(state, dt) {

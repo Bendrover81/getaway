@@ -75,9 +75,25 @@ export const CURVES = {
   introEnd: 5200,
 };
 
-// Difficulty goes 0 -> 1 over this much distance and scales traffic, gaps, curves.
+// Difficulty is 0 (opening) -> 1 (the hard plateau). It is looked up from how
+// long a run has been going at LAP.typicalSpeed, not from a short ramp.
+// Lap 1 climbs gently: kind for the first few minutes, uncomfortable around
+// 10-20 minutes (where most runs end), still short of the plateau at the end
+// of the lap. Later laps sit higher, and the plateau is reached around the
+// end of lap 2. The plateau stays under the van's top speed, so a clean driver
+// can keep going; mistakes at that pace are what end a long run.
 export const DIFFICULTY = {
-  rampDistance: 100000, // px (= 5000 m at 20 px/m, roughly 3 minutes of driving)
+  keys: [
+    { min: 0, d: 0.06 },
+    { min: 4, d: 0.16 },
+    { min: 9, d: 0.34 },
+    { min: 14, d: 0.52 },
+    { min: 20, d: 0.66 },
+    { min: 32, d: 0.78 },
+    { min: 48, d: 0.86 },  // end of lap 1 (8 zones * 6 min)
+    { min: 70, d: 0.94 },
+    { min: 100, d: 1 },    // into lap 3; stays here afterwards
+  ],
 };
 
 // ---------------------------------------------------------------------------
@@ -272,6 +288,8 @@ export const OBSTACLES = {
   roo:     { tex: 'kangaroo', kind: 'knock', hitW: 44, hitH: 22, damage: 6, speedLoss: 0.08, depth: 14 },
   roosign: { tex: 'roo-sign', kind: 'static', hitW: 12, hitH: 12, damage: 3, speedLoss: 0.05, depth: 12 },
   jumpsign: { tex: 'jump-sign', kind: 'static', hitW: 10, hitH: 10, damage: 0, speedLoss: 0, depth: 8 },
+  ice:     { tex: 'ice', kind: 'zone', zone: 'ice', hitW: 96, hitH: 58, damage: 0, speedLoss: 0, depth: 2 },
+  cattle:  { tex: 'cattle', kind: 'knock', hitW: 28, hitH: 16, damage: 0, speedLoss: 0, depth: 8 },
   railing: { tex: 'railing', kind: 'static', hitW: 14, hitH: 40, damage: 16, speedLoss: 0.45, depth: 12 },
   civ:     { tex: 'civ-car', kind: 'traffic', hitW: 36, hitH: 70, damage: 10, speedLoss: 0.18,  depth: 10, speedMin: 150, speedMax: 250 },
   broken:  { tex: 'civ-car', kind: 'static',  hitW: 36, hitH: 70, damage: 12, speedLoss: 0.2, depth: 10 },
@@ -358,6 +376,7 @@ export const SCORE = {
   storageKey: 'getaway.best',   // legacy single best; still written so older reads keep working
   boardKey: 'getaway.records',  // top-score board (score, distance, vehicle, date)
   boardSize: 10,
+  lapStep: 0.5,                 // lap 1 is x1, each later lap adds this (x1.5, x2, ...)
 };
 
 // ---------------------------------------------------------------------------
@@ -453,26 +472,85 @@ export const ROO_SIGN = { shoulderOffset: 40 }; // px from the asphalt edge
 
 
 // ---------------------------------------------------------------------------
-// ZONES:  "Red Centre" (classic red outback)  <->  "Top End" (greener, tropical)
-// Distances in px (20 px = 1 m).  Zones alternate; each transition blends over
-// `blend` px so the colours fade instead of popping.
+// LAP OF AUSTRALIA
+// Eight zones, in this order, then back to the Red Centre for the next lap.
+// Each zone is about 6 minutes at LAP.typicalSpeed. One lap is one in-game
+// day (24 hours): sunrise as the Red Centre starts, midday in the Top End,
+// sunset through the Pilbara, night on the Nullarbor, dawn in Queensland.
+// Palettes, scenery and weather live with the zone list in world/Zones.js.
 // ---------------------------------------------------------------------------
-export const ZONES = {
-  firstTopEndD: 50000,   // 2500 m: where the Top End begins
-  segmentLen: 50000,     // 2500 m per zone, alternating after that
-  blend: 4000,           // 200 m of smooth colour blend at each boundary
-  bannerTime: 2.6,       // seconds the "ENTERING THE TOP END" banner stays
+export const LAP = {
+  typicalSpeed: 1080,   // px/s. Cruise is 1000; a driven run sits a little above that.
+  zoneSeconds: 360,     // 6 minutes
+  zones: 8,
+  dayStartHour: 6.5,    // sunrise at the start of every Red Centre
 };
 
-// Palette for the TOP END (tropical north). Values are blended with COLORS.
+export const ZONE_LEN = LAP.typicalSpeed * LAP.zoneSeconds;
+export const LAP_LEN = ZONE_LEN * LAP.zones;
+
+export const ZONES = {
+  len: ZONE_LEN,
+  count: LAP.zones,
+  blend: 7000,           // colour blend either side of a boundary (~6 s)
+  bannerTime: 2.6,
+};
+
+// River water colours. Only the Top End places rivers; the road still blends
+// every zone through world/Zones.js.
 export const TOPEND_COLORS = {
-  ground: 0x8a5236, groundAlt: 0x7e4a30,       // darker red/brown dirt
+  ground: 0x8a5236, groundAlt: 0x7e4a30,
   dirtA: 0x9a5b3a, dirtB: 0x8f5436,
-  grassPatch: 0x5f8f3a,                         // green grass patches
-  asphaltA: 0x7f768e, asphaltB: 0x77708a,
-  river: 0x5c6b3a, riverDeep: 0x43512c,         // muddy croc water
+  grassPatch: 0x5f8f3a,
+  asphaltA: 0x6e7468, asphaltB: 0x656b60,
+  river: 0x5c6b3a, riverDeep: 0x43512c,
   riverBank: 0x6b4a2e,
 };
+
+// ---------------------------------------------------------------------------
+// ZONE-END BOSS HOOK (no boss is spawned yet)
+// About 20 s before each zone ends, the music turns darker. At the boundary
+// a placeholder boss theme plays, then the next zone's music. The state
+// machine lives in systems/BossGate.js. A later build starts the fight from
+// boss.active and calls BossGate.hold() / finish().
+// ---------------------------------------------------------------------------
+export const BOSS = {
+  approachSeconds: 20,
+  placeholderSeconds: 16,
+};
+
+// Weather may loosen grip. It must not change top speed, accel, or drag.
+export const WEATHER = {
+  rainGrip: 0.68,
+  stormGrip: 0.64,
+  dustGrip: 0.84,
+  gustGrip: 0.86,
+  iceGrip: 0.52,
+  gustSpeed: 88,       // px/s of sideways push. Forward speed is not touched.
+  gustSeconds: 0.75,
+};
+
+// Night veil alpha cap. Sprites (traffic, hazards, the van) draw above it.
+export const NIGHT = {
+  veil: 0.30,
+  headlight: 0.55,
+};
+
+// ---------------------------------------------------------------------------
+// ANALYTICS
+// GoatCounter site code. Leave this as an empty string until a site exists.
+// The snippet in main.js is not added to the page while this is empty.
+// Example once you have a site: 'getaway' -> https://getaway.goatcounter.com/count
+// ---------------------------------------------------------------------------
+export const GOATCOUNTER_CODE = '';
+
+// ---------------------------------------------------------------------------
+// FEEDBACK
+// Shown after game over on every 3rd finished run. Never during a run.
+// The "tell us" button is hidden while the URL is empty.
+// ---------------------------------------------------------------------------
+export const FEEDBACK_FORM_URL = '';
+export const FEEDBACK_EVERY = 3;
 
 // ---------------------------------------------------------------------------
 // CROC RIVER CROSSINGS (Top End only)

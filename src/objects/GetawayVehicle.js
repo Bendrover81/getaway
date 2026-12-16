@@ -20,7 +20,7 @@
 //   driftStart, driftEnd, driftBoost, driftLost, hit, wall, launch, land, dead
 // ---------------------------------------------------------------------------
 import Phaser from 'phaser';
-import { CAR, TURBO, DRIFT, OFFROAD, ROUGH, OUTBACK, AIR, RAMP, ROAD_HALF, POTHOLE, SHALLOW, DIRT_HALF } from '../config.js';
+import { CAR, TURBO, DRIFT, OFFROAD, ROUGH, OUTBACK, AIR, RAMP, ROAD_HALF, POTHOLE, SHALLOW, DIRT_HALF, WEATHER } from '../config.js';
 import { centerX, roadAngle, dirtCenterX, dirtAngle } from '../world/RoadPath.js';
 import { clamp, lerp, approach, damp, dampAngle } from '../utils/math.js';
 import Airborne, { airTimeFor, peakHeightFor } from '../systems/Airborne.js';
@@ -80,6 +80,9 @@ export default class GetawayVehicle {
     this.airGuide = false;    // shortcut jump: keep the aimed launch vector
     this.far = 0;             // 0..1 how far out in the deep dirt (set every update; 0 before the first)
     this.onRough = false;     // set by GameScene when over a rough patch
+    this.onIce = false;       // snowy ice: looser grip, no speed loss
+    this.slick = 1;           // weather grip scale, 1 = normal. Never a speed scale.
+    this.wind = 0;            // sideways px/s from a gust. Forward speed is untouched.
     this.wallCooldown = 0;
     this.rampCooldown = 0;
 
@@ -245,6 +248,8 @@ export default class GetawayVehicle {
     this.potholeCooldown = Math.max(0, this.potholeCooldown - dt);
     this.x += this.vel.x * dt;
     this.d += this.vel.f * dt;
+    // A gust or dust devil shoves sideways only. Forward speed stays as it is.
+    if (!air && !this.dead && this.wind) this.x += this.wind * dt;
     this.softLimit();
 
 
@@ -268,7 +273,9 @@ export default class GetawayVehicle {
    */
   carveDrift(dt, rAng) {
     const S = this.stats;
-    const loose = this.dirtRoad > 0.4 || this.outback > 0.4;
+    const slick = this.gripScale();
+    const surfaceLoose = this.dirtRoad > 0.4 || this.outback > 0.4;
+    const loose = surfaceLoose || slick < 0.92;
     const dir = this.lastSteer || 1;
     const sideK = DRIFT.sideEase * (0.85 + 0.18 * Math.min(1.3, S.driftTurn));
     this.driftSide = damp(this.driftSide, dir, sideK, dt);
@@ -276,7 +283,8 @@ export default class GetawayVehicle {
     const anchor = this.dirtRoad > 0.5 ? dirtAngle(this.d) : rAng;
     let hang = DRIFT.holdSlip * Math.min(1.15, S.driftHeading);
     let path = 0.2 * Math.min(1.15, S.driftTurn);
-    if (loose) { hang *= 1.3; path *= 1.35; }
+    if (surfaceLoose) { hang *= 1.3; path *= 1.35; }
+    if (slick < 0.98) { hang *= 1 + (1 - slick) * 0.55; path *= 1 + (1 - slick) * 0.4; }
     const nose = dampAngle(this.heading, anchor + this.driftSide * hang, DRIFT.noseEase * (loose ? 0.85 : 1), dt);
     let rel = nose - anchor;
     const maxRel = Math.min(1.15, DRIFT.maxHeading * S.driftHeading);
@@ -290,6 +298,16 @@ export default class GetawayVehicle {
     this.vel.f = Math.cos(newTravel) * keep;
     this.slip = this.heading - newTravel;
     this.driftSlip = this.slip;
+  }
+
+  /**
+   * Weather and ice loosen grip only. 1 is a dry road.
+   * Callers must not use this as a speed multiplier.
+   */
+  gripScale() {
+    let s = clamp(this.slick ?? 1, 0.45, 1);
+    if (this.onIce) s *= WEATHER.iceGrip;
+    return clamp(s, 0.4, 1);
   }
 
   /** Ordinary steering and grip. Drifts do not come through here. */
@@ -323,6 +341,7 @@ export default class GetawayVehicle {
     if (air) grip = AIR.grip;
     if (air && this.airGuide) grip = 0;
     if (this.wobbleTimer > 0 && !air) grip *= POTHOLE.wobbleGripMult;
+    if (!air) grip *= this.gripScale();
     const killed = Math.abs(vS) * (1 - Math.exp(-grip * dt));
     vS *= Math.exp(-grip * dt);
     if (!air) vF = Math.max(0, vF - killed * CAR.sideScrub);

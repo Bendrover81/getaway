@@ -4,12 +4,13 @@
 // Everything (road drawing, scenery, traffic, spawner, car physics) asks these
 // functions where the road centre is, so they always agree with each other.
 // ---------------------------------------------------------------------------
-import { CURVES, DIFFICULTY, DIRT_ROAD } from '../config.js';
-import { TAU, clamp, lerp, smoothstep } from '../utils/math.js';
+import { CURVES, DIRT_ROAD } from '../config.js';
+import { TAU, lerp, smoothstep } from '../utils/math.js';
+import { difficultyAt } from './Zones.js';
 
-/** 0 (start) -> 1 (hardest). */
+/** 0 (opening) -> 1 (hard plateau). See DIFFICULTY in config.js. */
 export function difficulty(d) {
-  return clamp(d / DIFFICULTY.rampDistance, 0, 1);
+  return difficultyAt(d);
 }
 
 /** World x of the road centre line at distance d. */

@@ -408,8 +408,13 @@ export default class CopCar {
       if (this.flashT > 0) this.sprite.setTintFill(0xffffff); else this.sprite.clearTint();
     }
     const rad = ang / DEG;
-    const lx = Math.cos(rad) * 12, ly = Math.sin(rad) * 12;
-    this.glowR.setPosition(this.sprite.x - lx, this.sprite.y - ly).setAlpha(on ? (fl ? 0.85 : 0.25) : 0);
-    this.glowB.setPosition(this.sprite.x + lx, this.sprite.y + ly).setAlpha(on ? (fl ? 0.25 : 0.85) : 0);
+    const night = this.scene.night || 0;
+    const reach = 12 + night * 16;
+    const lx = Math.cos(rad) * reach, ly = Math.sin(rad) * reach;
+    const glow = 1.6 + night * 2.2;
+    this.glowR.setScale(glow);
+    this.glowB.setScale(glow);
+    this.glowR.setPosition(this.sprite.x - lx, this.sprite.y - ly).setAlpha(on ? (fl ? 0.9 : 0.28) : 0);
+    this.glowB.setPosition(this.sprite.x + lx, this.sprite.y + ly).setAlpha(on ? (fl ? 0.28 : 0.9) : 0);
   }
 }

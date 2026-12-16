@@ -9,8 +9,8 @@
 // All objects are added to the EntityManager, so later systems (cops, oil,
 // spikes) can live in the same world and use the same collision groups.
 // ---------------------------------------------------------------------------
-import { ROAD, ROAD_HALF, OFFROAD_HALF, DIRT_ROAD, DIRT_HALF, JUMP, SPAWN, OBSTACLES, laneCenter, ROO, ROO_SIGN, ROADTRAIN, RIVER, ZONES, OUTBACK, POTHOLE, PICKUP, RAMP } from '../config.js';
-import { topEndMix, topEndSegments } from './Zones.js';
+import { ROAD, ROAD_HALF, OFFROAD_HALF, DIRT_ROAD, DIRT_HALF, JUMP, SPAWN, OBSTACLES, laneCenter, ROO, ROO_SIGN, ROADTRAIN, RIVER, OUTBACK, POTHOLE, PICKUP, RAMP } from '../config.js';
+import { topEndSegments, zoneAt } from './Zones.js';
 import Kangaroo from '../objects/Kangaroo.js';
 import { centerX, roadSlope, roadCurvature, dirtOffset, dirtCenterX, crossingDistance } from './RoadPath.js';
 import { difficulty } from './RoadPath.js';
@@ -91,6 +91,7 @@ export default class Spawner {
 
     this.spawnRoos(horizon);
     this.spawnDirtScenery(horizon);
+    this.spawnIce(horizon);
     this.spawnPotholes(horizon);
     this.spawnPickups(horizon);
 
@@ -102,9 +103,18 @@ export default class Spawner {
     });
   }
 
-  /** Jump the spawn cursor forward (used by debug tools). */
+  /** Jump the spawn cursors forward (used by debug tools). */
   skipTo(d) {
     this.nextD = Math.max(this.nextD, d);
+    const behind = Math.max(0, d - 500);
+    if ((this.nextSceneryD ?? 0) < behind) this.nextSceneryD = behind;
+    if ((this.nextIceD ?? 0) < behind) this.nextIceD = behind;
+    if ((this.nextPotholeD ?? 0) < behind) this.nextPotholeD = behind;
+    if ((this.nextPickupD ?? 0) < behind) this.nextPickupD = behind;
+    if ((this.nextRooD ?? 0) < behind) this.nextRooD = behind;
+    let n = this.nextCrossN ?? 1;
+    while (crossingDistance(n) < d - 200) n++;
+    this.nextCrossN = n;
   }
 
   /** The next roadblock still ahead of the car (for the HUD warning). */
@@ -207,8 +217,10 @@ export default class Spawner {
   // ---- patterns ----------------------------------------------------------------
   spawnPattern(d) {
     const diff = difficulty(d);
+    const flavour = zoneAt(d).traffic ?? 1;
     const w = {
-      traffic: 10 + diff * 5,    // moving cars and road trains — kept sparse so speed never dies in traffic
+      // Still sparse: a zone can thin the traffic out, not pack it into a wall.
+      traffic: (10 + diff * 5) * flavour,
       offroad: 16,
       ramp: 14,
     };
@@ -225,11 +237,13 @@ export default class Spawner {
   }
 
   p_traffic(d, diff) {
-    if (chance(ROADTRAIN.patternChance)) return this.p_roadtrain(d, diff);
+    const zone = zoneAt(d);
+    const trainChance = zone.train != null ? zone.train : ROADTRAIN.patternChance;
+    if (chance(trainChance)) return this.p_roadtrain(d, diff, zone);
     // Some traffic lives on the dirt road, so a jump at a crossing has something underneath.
     if (chance(0.34) && !this.plannedRiverNear(d, 400)) {
-      const paint = pick(CIV_PAINTS);
       const def = OBSTACLES.civ;
+      const paint = this.zonePaint(d);
       this.obstacle('civ', 0, d, {
         road: 'dirt',
         lane: rand(-DIRT_HALF * 0.45, DIRT_HALF * 0.45),
@@ -252,7 +266,7 @@ export default class Spawner {
       if (used.some((u) => Math.abs(u - lane) < 3)) continue;
       used.push(lane);
       const def = OBSTACLES.civ;
-      const paint = pick(CIV_PAINTS);
+      const paint = this.zonePaint(d);
       this.obstacle('civ', laneCenter(lane), d + k * rand(80, 220), {
         tint: paint.tint,
         badge: paint.badge,
@@ -338,13 +352,26 @@ export default class Spawner {
   // spinifex (slowdown), windmills; in the Top End: pandanus, cathedral mounds,
   // billabongs. Everything you can see on the dirt is dodge-able or a patch.
   // =========================================================================
+  pickScenery(zone) {
+    const list = zone.scenery || [];
+    let total = 0;
+    for (const s of list) total += s.w;
+    let r = Math.random() * (total || 1);
+    for (const s of list) {
+      r -= s.w;
+      if (r <= 0) return s.key;
+    }
+    return list[0]?.key || 'bush';
+  }
+
   spawnDirtScenery(horizon) {
     if (this.nextSceneryD === undefined) this.nextSceneryD = 600;
     while (this.nextSceneryD < horizon) {
       const d = this.nextSceneryD;
-      this.nextSceneryD += rand(45, 110);   // denser outback scenery on the dirt
+      const zone = zoneAt(d);
+      const gap = zone.spacing || [50, 110];
+      this.nextSceneryD += rand(gap[0], gap[1]);
       if (this.plannedRiverNear(d, 320) || this.nearRoadblock(d) || this.inJumpClear(d, 30)) continue;
-      const top = topEndMix(d);
       const side = chance(0.5) ? -1 : 1;
       // distance out from the asphalt edge: mostly near, sometimes far
       const out = Math.pow(Math.random(), 1.6) * 1500 + 25;
@@ -355,20 +382,41 @@ export default class Spawner {
         off = dirt + dir * (DIRT_HALF + 120 + rand(10, 180));
       }
       if (Math.abs(off) < ROAD_HALF + 36) continue;
-      const r = Math.random();
-      let key;
-      if (top < 0.5) {
-        key = r < 0.36 ? 'gum' : r < 0.56 ? 'bush' : r < 0.74 ? 'rock' : r < 0.9 ? 'mound' : 'windmill';
-      } else {
-        key = r < 0.3 ? 'gum' : r < 0.5 ? 'pandanus' : r < 0.66 ? 'bush' : r < 0.8 ? 'cathedral' : r < 0.9 ? 'billabong' : 'rock';
-      }
+      const key = this.pickScenery(zone);
+      const tint = zone.propTint;
       if (key === 'gum') {
-        this.entities.add(new Obstacle(this.scene, 'gum', { x: this.at(off, d), d, angle: rand(0, 360) }));
+        this.entities.add(new Obstacle(this.scene, 'gum', { x: this.at(off, d), d, angle: rand(0, 360), tint }));
         const e = this.entities.all[this.entities.all.length - 1];
         e.sprite.setTexture(chance(0.5) ? 'gum0' : 'gum1').setScale(rand(0.85, 1.3));
+        if (tint) e.sprite.setTint(tint);
+      } else if (key === 'cattle') {
+        const e = this.obstacle('cattle', off, d, { angle: rand(-20, 20), solid: false, tint });
+        e.sprite.setScale(rand(0.85, 1.15));
       } else {
-        const e = this.obstacle(key, off, d, { angle: key === 'bush' ? rand(0, 360) : rand(-15, 15) });
+        const e = this.obstacle(key, off, d, { angle: key === 'bush' ? rand(0, 360) : rand(-15, 15), tint });
         if (key === 'bush' || key === 'pandanus') e.sprite.setScale(rand(0.8, 1.3));
+        if (tint && key !== 'billabong') e.sprite.setTint(tint);
+      }
+    }
+  }
+
+  /** Icy patches on the Snowy roads. Grip only — they do not slow the van. */
+  spawnIce(horizon) {
+    if (this.nextIceD === undefined) this.nextIceD = 4000;
+    while (this.nextIceD < horizon) {
+      const d = this.nextIceD;
+      this.nextIceD += rand(2400, 4200);
+      if (zoneAt(d).id !== 'snowy') continue;
+      if (this.plannedRiverNear(d, 400) || this.inJumpClear(d, 80)) continue;
+      const onDirt = chance(0.45);
+      const off = onDirt
+        ? dirtOffset(d) + rand(-DIRT_HALF * 0.4, DIRT_HALF * 0.4)
+        : rand(-(ROAD_HALF - 40), ROAD_HALF - 40);
+      const e = this.obstacle('ice', off, d, { angle: rand(-8, 8) });
+      e.sprite.setAlpha(0.42);
+      if (chance(0.35)) {
+        const e2 = this.obstacle('ice', off + rand(-80, 80), d + rand(70, 160), { angle: rand(-8, 8) });
+        e2.sprite.setAlpha(0.36);
       }
     }
   }
@@ -376,16 +424,23 @@ export default class Spawner {
   // =========================================================================
   // ROAD TRAINS
   // =========================================================================
-  p_roadtrain(d, diff) {
+  zonePaint(d) {
+    const paints = zoneAt(d).paints;
+    if (!paints || !paints.length) return pick(CIV_PAINTS);
+    return CIV_PAINTS[paints[randInt(0, paints.length - 1)]] || pick(CIV_PAINTS);
+  }
+
+  p_roadtrain(d, diff, zone) {
     const lanes = [1, 2, 3, 4];
     const lane = pick(lanes);
     const off = laneCenter(lane);
     const speed = rand(ROADTRAIN.speedMin, ROADTRAIN.speedMax) * (1 + diff * 0.2);
     const cabLen = 104, trailerLen = 128, gap = 14;
-    this.obstacle('rtcab', off, d, { speedF: speed });
+    const tint = zone?.id === 'pilbara' ? 0xffb090 : undefined;
+    this.obstacle('rtcab', off, d, { speedF: speed, tint });
     for (let t = 0; t < ROADTRAIN.trailers; t++) {
       const back = cabLen / 2 + gap + trailerLen / 2 + t * (trailerLen + gap);
-      const e = this.obstacle('rttrailer', off, d - back, { speedF: speed });
+      const e = this.obstacle('rttrailer', off, d - back, { speedF: speed, tint });
       e.wobbleT = t * 1.3;
     }
   }
