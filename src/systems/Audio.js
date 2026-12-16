@@ -14,6 +14,7 @@
 // ---------------------------------------------------------------------------
 import { bus } from './bus.js';
 import { clamp, damp } from '../utils/math.js';
+import { matchesAction, menuIsOpen } from '../input/bindings.js';
 
 const MUTE_KEY = 'getaway.muted';
 const MASTER = 0.74;
@@ -23,7 +24,7 @@ const MASTER = 0.74;
 const ENGINES = {
   v8: {
     base: 32, range: 74, cut: 220, cutRange: 560, lp: 480,
-    saw: 0.46, tri: 0.52, harm: 0.2, harmMul: 2.01, sub: 0.62,
+    saw: 0.5, tri: 0.55, harm: 0.22, harmMul: 2.01, sub: 0.68,
     noise: 0.028, whine: 0, whineBase: 400, whineRange: 200,
     throb: 0.2, throbHz: 27, gears: 4, shiftDip: 0.24, shiftTime: 0.14, bark: 0.11,
     flutter: 0, clatter: 0, clatterHz: 18,
@@ -31,7 +32,7 @@ const ENGINES = {
   blower: {
     base: 40, range: 98, cut: 300, cutRange: 920, lp: 760,
     saw: 0.5, tri: 0.26, harm: 0.32, harmMul: 2, sub: 0.4,
-    noise: 0.02, whine: 0.055, whineBase: 640, whineRange: 1760,
+    noise: 0.02, whine: 0.09, whineBase: 640, whineRange: 1900,
     throb: 0.1, throbHz: 34, gears: 4, shiftDip: 0.18, shiftTime: 0.11, bark: 0.16,
     flutter: 0, clatter: 0, clatterHz: 20,
   },
@@ -40,14 +41,14 @@ const ENGINES = {
     saw: 0.38, tri: 0.3, harm: 0.28, harmMul: 2.02, sub: 0.34,
     noise: 0.022, whine: 0.028, whineBase: 880, whineRange: 1500,
     throb: 0.08, throbHz: 44, gears: 5, shiftDip: 0.28, shiftTime: 0.1, bark: 0.18,
-    flutter: 0.05, clatter: 0, clatterHz: 24,
+    flutter: 0.08, clatter: 0, clatterHz: 24,
   },
   diesel: {
     base: 24, range: 46, cut: 150, cutRange: 340, lp: 320,
     saw: 0.2, tri: 0.58, harm: 0.1, harmMul: 2, sub: 0.78,
     noise: 0.04, whine: 0.012, whineBase: 360, whineRange: 420,
     throb: 0.24, throbHz: 16, gears: 3, shiftDip: 0.16, shiftTime: 0.16, bark: 0.07,
-    flutter: 0, clatter: 0.04, clatterHz: 21,
+    flutter: 0, clatter: 0.075, clatterHz: 22,
   },
 };
 
@@ -130,11 +131,11 @@ class SoundManager {
     const title = this.sceneUp('Title');
     const playing = this.sceneUp('Game');
     if (!title && !playing) return;
-    const k = String(e.key || '').toLowerCase();
     this.unlock();
-    // P, Esc and Y are handled by GameScene. M is the only key this owns,
-    // so a pause or restart press cannot toggle twice.
-    if (k === 'm') this.toggleMute();
+    // Pause and restart belong to the game. Mute is the only key this owns.
+    // The controls menu eats keys while it is open.
+    if (menuIsOpen()) return;
+    if (matchesAction('mute', e)) this.toggleMute();
   }
 
   unlock() {
@@ -319,6 +320,15 @@ class SoundManager {
     this.renderTyres(state, dt);
     this.renderTurbo(state, dt);
     this.renderSiren(state, dt);
+    this.renderMusic(dt);
+  }
+
+  /** Title screen (and anywhere the game loop is not calling sync). */
+  tick(dt) {
+    if (!this.unlocked || !this.ctx || this.failed || this.paused) return;
+    if (this.sceneUp('Game')) return;
+    this.ensureLoops();
+    this.renderMusic(dt || 0.016);
   }
 
   ensureLoops() {
@@ -458,17 +468,49 @@ class SoundManager {
     siren2.connect(siren2G); siren2G.connect(sirenF);
     sirenF.connect(this.loopsGain);
 
+    const gravel = ctx.createBiquadFilter();
+    gravel.type = 'bandpass';
+    gravel.frequency.value = 980;
+    gravel.Q.value = 1.35;
+    const gravelG = ctx.createGain();
+    gravelG.gain.value = 0;
+    noise.connect(gravel); gravel.connect(gravelG); gravelG.connect(this.loopsGain);
+
+    const squeal = ctx.createOscillator();
+    squeal.type = 'sawtooth';
+    squeal.frequency.value = 1400;
+    const squealF = ctx.createBiquadFilter();
+    squealF.type = 'bandpass';
+    squealF.frequency.value = 1800;
+    squealF.Q.value = 4;
+    const squealG = ctx.createGain();
+    squealG.gain.value = 0;
+    squeal.connect(squealF); squealF.connect(squealG); squealG.connect(this.loopsGain);
+
+    const drone = ctx.createOscillator();
+    drone.type = 'sawtooth';
+    drone.frequency.value = 73;
+    const droneF = ctx.createBiquadFilter();
+    droneF.type = 'lowpass';
+    droneF.frequency.value = 280;
+    droneF.Q.value = 3.2;
+    const droneG = ctx.createGain();
+    droneG.gain.value = 0.0001;
+    drone.connect(droneF); droneF.connect(droneG); droneG.connect(this.loopsGain);
+
     this.vox = {
       saw, tri, grit, gritG, sawG, triG, sub, harm, whine, subG, harmG, whineG,
       noise, engNoiseF, engNoiseG, engF, engG, clatterG, flutterG,
       asphalt, asphaltG, dirt, dirtG, turboF, turboG, turboSaw, turboSawG,
       siren, siren2, sirenG, siren2G,
+      gravel, gravelG, squeal, squealG, drone, droneF, droneG,
     };
-    this.sources = [saw, tri, grit, sub, harm, whine, noise, turboSaw, siren, siren2];
+    this.sources = [saw, tri, grit, sub, harm, whine, noise, turboSaw, siren, siren2, squeal, drone];
     this.loopNodes = [
       saw, tri, grit, sub, harm, whine, sawG, triG, gritG, subG, harmG, whineG,
       noise, engNoiseF, engNoiseG, engineMix, shaper, engF, engG, clatterF, clatterG, flutterF, flutterG,
       asphalt, asphaltG, dirt, dirtG, turboF, turboG, turboSaw, turboSawG, siren, siren2, sirenG, siren2G, sirenF,
+      gravel, gravelG, squeal, squealF, squealG, drone, droneF, droneG,
     ];
     for (const s of this.sources) {
       this.live.add(s);
@@ -568,10 +610,53 @@ class SoundManager {
     this.tyreD = damp(this.tyreD, gravel, dRate, dt);
     const t = this.ctx.currentTime;
     const crackle = 0.78 + 0.22 * Math.sin(t * 53);
-    this.glide(v.asphalt.frequency, 1300 + Math.min(1, state.speed || 0) * 800 + slip * 240, 0.05);
-    this.glide(v.asphaltG.gain, this.tyreA * 0.055, 0.04);
-    this.glide(v.dirt.frequency, 420 + Math.min(1, state.speed || 0) * 180, 0.08);
-    this.glide(v.dirtG.gain, this.tyreD * 0.04 * crackle, 0.05);
+    const speed = Math.min(1.2, state.speed || 0);
+    const roll = moving ? clamp(state.dirt || 0, 0, 1) * (0.28 + speed * 0.5) : 0;
+    this.glide(v.asphalt.frequency, 1300 + speed * 800 + slip * 240, 0.05);
+    this.glide(v.asphaltG.gain, this.tyreA * (1 - dirt) * 0.07, 0.04);
+    this.glide(v.dirt.frequency, 380 + speed * 160, 0.08);
+    this.glide(v.dirtG.gain, Math.max(this.tyreD, roll * 0.45) * 0.045 * crackle, 0.05);
+    this.glide(v.gravel.frequency, 720 + speed * 420 + slip * 180, 0.06);
+    this.glide(v.gravelG.gain, Math.max(this.tyreD * 0.8, roll) * 0.055 * crackle, 0.04);
+    this.glide(v.squeal.frequency, 980 + slip * 1600 + speed * 360, 0.05);
+    this.glide(v.squealG.gain, this.tyreA * (1 - dirt * 0.85) * 0.028, 0.04);
+  }
+
+  /**
+   * Original outback bed: a slow didgeridoo-like drone under a short
+   * pentatonic phrase. Synthesised here, not a recording.
+   */
+  renderMusic(dt) {
+    const v = this.vox;
+    if (!v?.drone) return;
+    this.musicT = (this.musicT || 0) + (dt || 0.016);
+    const eighth = 0.32;
+    const step = Math.floor(this.musicT / eighth);
+    if (step !== this.musicStep) {
+      this.musicStep = step;
+      const phrase = [
+        110, 0, 146.83, 0, 164.81, 196, 0, 164.81,
+        220, 0, 196, 164.81, 146.83, 0, 130.81, 110,
+        146.83, 0, 110, 130.81, 164.81, 0, 196, 220,
+        196, 164.81, 0, 146.83, 130.81, 0, 110, 0,
+      ];
+      const f = phrase[step % phrase.length];
+      if (f) {
+        this.tone({ type: 'triangle', freq: f, dur: 0.28, gain: 0.03, attack: 0.01, filter: 1400, q: 0.6 });
+        this.tone({ type: 'sine', freq: f / 2, dur: 0.22, gain: 0.018, attack: 0.008, filter: 600 });
+      }
+      if (step % 2 === 0) {
+        this.noise({
+          dur: 0.05, gain: step % 4 === 0 ? 0.018 : 0.008, attack: 0.002,
+          filter: 2400, filterType: 'highpass', q: 0.5,
+        });
+      }
+    }
+    const t = this.ctx.currentTime;
+    const wob = 73 + 4 * Math.sin(t * 0.45) + 2.2 * Math.sin(t * 3.1);
+    this.glide(v.drone.frequency, wob, 0.08);
+    this.glide(v.droneF.frequency, 220 + 90 * (0.5 + 0.5 * Math.sin(t * 0.27)), 0.15);
+    this.glide(v.droneG.gain, 0.018 + 0.006 * Math.sin(t * 5.2), 0.1);
   }
 
   renderTurbo(state, dt) {

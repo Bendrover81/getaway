@@ -16,6 +16,13 @@ export function approach(v, target, step) {
 }
 /** Frame-rate independent smoothing: ease `v` toward `target` with rate `k` (per second). */
 export const damp = (v, target, k, dt) => lerp(v, target, 1 - Math.exp(-k * dt));
+/** Same as damp, but `target` is an angle in radians (takes the short way around). */
+export function dampAngle(v, target, k, dt) {
+  let d = target - v;
+  while (d > Math.PI) d -= TAU;
+  while (d < -Math.PI) d += TAU;
+  return v + d * (1 - Math.exp(-k * dt));
+}
 export const rand = (a, b) => a + Math.random() * (b - a);
 export const randInt = (a, b) => Math.floor(rand(a, b + 1));
 export const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];

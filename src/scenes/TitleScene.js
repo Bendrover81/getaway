@@ -14,6 +14,8 @@ import {
   loadVehicleId, saveVehicleId, isColourblind, toggleColourblind,
   loadBoard,
 } from '../systems/settings.js';
+import ControlsMenu from '../ui/ControlsMenu.js';
+import { controlsHint, matchesAction } from '../input/bindings.js';
 
 export default class TitleScene extends Phaser.Scene {
   constructor() {
@@ -46,18 +48,24 @@ export default class TitleScene extends Phaser.Scene {
     this.buildSelector(fixed);
     this.buildScores(fixed);
     this.buildColourblind(fixed);
+    this.controls = new ControlsMenu(this);
 
-    fixed(this.add.text(W / 2, H - 78, 'ARROWS drive   SPACE drift   A oil   S spikes   D turbo   F gun   P pause   M mute', {
-      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '18px', fontStyle: 'bold', color: '#ffe08a',
+    this.controlsHint = fixed(this.add.text(W / 2, H - 92, controlsHint(), {
+      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '15px', fontStyle: 'bold', color: '#ffe08a',
       stroke: '#000000', strokeThickness: 4,
     })).setOrigin(0.5).setDepth(41);
 
-    this.prompt = fixed(this.add.text(W / 2, H - 38, 'SPACE  ·  ENTER  ·  UP  ·  PLAY', {
+    this.prompt = fixed(this.add.text(W / 2, H - 58, 'SPACE  ·  ENTER  ·  UP  ·  PLAY', {
       fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '28px', fontStyle: 'bold', color: '#ffffff',
       stroke: '#000000', strokeThickness: 6,
     })).setOrigin(0.5).setDepth(41);
     this.tweens.add({ targets: this.prompt, alpha: { from: 1, to: 0.3 }, duration: 650, yoyo: true, repeat: -1 });
-    this.playBounds = { x: W / 2 - 280, y: H - 64, w: 560, h: 52 };
+    this.playBounds = { x: W / 2 - 280, y: H - 78, w: 560, h: 40 };
+
+    fixed(this.add.text(W / 2, H - 16, '© 2026 Bendrover. All rights reserved.', {
+      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '13px', color: '#f3e6c8',
+      stroke: '#000000', strokeThickness: 3,
+    })).setOrigin(0.5).setDepth(41);
 
     this.time.delayedCall(250, () => {
       this.input.keyboard.on('keydown', (e) => this.onKey(e));
@@ -136,9 +144,14 @@ export default class TitleScene extends Phaser.Scene {
   }
 
   buildColourblind(fixed) {
-    this.hitCb = { x: W / 2 - 210, y: 452, w: 420, h: 40 };
-    this.cbText = fixed(this.add.text(W / 2, 472, '', {
-      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '18px', fontStyle: 'bold', color: '#ffffff',
+    this.hitCb = { x: W / 2 - 220, y: 448, w: 210, h: 36 };
+    this.hitControls = { x: W / 2 + 10, y: 448, w: 210, h: 36 };
+    this.cbText = fixed(this.add.text(W / 2 - 115, 466, '', {
+      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '16px', fontStyle: 'bold', color: '#ffffff',
+      stroke: '#000', strokeThickness: 4,
+    })).setOrigin(0.5).setDepth(44);
+    this.controlsBtn = fixed(this.add.text(W / 2 + 115, 466, 'CONTROLS', {
+      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '16px', fontStyle: 'bold', color: '#ffd23f',
       stroke: '#000', strokeThickness: 4,
     })).setOrigin(0.5).setDepth(44);
   }
@@ -165,7 +178,7 @@ export default class TitleScene extends Phaser.Scene {
 
   refreshCb() {
     const on = isColourblind();
-    this.cbText.setText(on ? 'COLOURBLIND MODE   ON' : 'COLOURBLIND MODE   OFF');
+    this.cbText.setText(on ? 'COLOURBLIND  ON' : 'COLOURBLIND  OFF');
     this.cbText.setColor(on ? '#56B4E9' : '#ffffff');
   }
 
@@ -195,8 +208,9 @@ export default class TitleScene extends Phaser.Scene {
 
   onKey(e) {
     if (this.started) return;
+    if (this.controls?.isOpen) { this.controls.handleKey(e); return; }
+    if (matchesAction('mute', e)) return;
     const k = String(e.key || '').toLowerCase();
-    if (k === 'm') return;
     if (k === 'arrowleft' || k === 'left') { this.shift(-1); return; }
     if (k === 'arrowright' || k === 'right') { this.shift(1); return; }
     if (k === 'c') { this.toggleCb(); return; }
@@ -205,6 +219,8 @@ export default class TitleScene extends Phaser.Scene {
 
   onPointer(p) {
     if (this.started) return;
+    if (this.controls?.isOpen) { this.controls.handlePointer(p); return; }
+    if (this.hits(p, this.hitControls)) { this.controls.open(); return; }
     if (this.hits(p, this.hitPrev)) { this.shift(-1); return; }
     if (this.hits(p, this.hitNext)) { this.shift(1); return; }
     for (const card of this.cards) {
@@ -224,6 +240,8 @@ export default class TitleScene extends Phaser.Scene {
 
   update(time, delta) {
     const dt = Math.min(delta, 50) / 1000;
+    audio.tick(dt);
+    if (this.controlsHint) this.controlsHint.setText(controlsHint());
     this.d += 520 * dt;
     const cy = -this.d;
     this.cameras.main.setScroll(-W / 2, cy - H / 2);

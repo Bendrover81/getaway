@@ -36,9 +36,9 @@ The game is **1280x720** (16:9) and scales to fit your window. The car is locked
 
 ## Controls
 
-| Action              | Keyboard                 | Touch                                       |
+| Action              | Keyboard (defaults)      | Touch                                       |
 |---------------------|--------------------------|---------------------------------------------|
-| Start               | any key                  | tap                                         |
+| Start               | Space, Enter or Up       | tap                                         |
 | Gas                 | Up arrow                 | touch anywhere (auto-gas)                   |
 | Brake               | Down arrow               | -                                           |
 | Steer               | Left / Right arrows      | hold the left / right half of the screen    |
@@ -50,8 +50,11 @@ The game is **1280x720** (16:9) and scales to fit your window. The car is locked
 | Pause / Resume      | P or Esc                 | PAUSE button (top right)                    |
 | Mute                | M                        | speaker button, just left of PAUSE          |
 | Restart             | Y                        | RESTART while paused, or tap game over      |
+| Controls            | title or pause menu      | CONTROLS button                             |
 
-`1`, `2` and `4` still fire oil, spikes and the gun if you reach for the old number keys. `W` / `A` / `S` / `D` do not drive: `A`, `S` and `D` are the gear row, so they never fight the arrows. On the title screen, `M` mutes instead of starting the run. Mute is saved in `localStorage`.
+`1`, `2` and `4` still fire oil, spikes and the gun until you bind those keys to something else. Every action can be rebound in the **Controls** menu (title screen, or pause during a run). The menu shows the current key, refuses a duplicate, and **Reset defaults** restores this table. Bindings are saved in `localStorage` (`getaway.controls`). On the title screen, the mute key does not start the run. Mute is saved in `localStorage`.
+
+Braking (Down) is a counter, not a full stop: cops that are pinning you overshoot or run into each other, a tailgater takes brake-check damage, and your speed punches back as soon as you let go.
 
 ## How to play
 
@@ -65,22 +68,32 @@ The game is **1280x720** (16:9) and scales to fit your window. The car is locked
   small gap puts them on your bumper (the camera eases up a little so you can see them), and when the gap is nearly
   gone they pull **alongside on both sides**, **ram** you and **shoot** at you (small damage - flow first). Boxed in
   from both sides for about 2.4 s (meter under the gap bar) = **BUSTED**. Up to 1-3 cops depending on the gap.
-  Their top speed (~295 km/h) is **below yours** (~325 km/h), so at or near top speed they can never catch you -
-  they only gain when you get slowed (crashes, potholes, dirt, roos...). Break free by speeding up, dropping gear or
-  shooting them. Cops can also botch ramps, fall short into croc rivers, and hit obstacles and roos.
+  Their top speed (~308 km/h) is **below yours** (~325 km/h), so at or near top speed they can never catch you -
+  they only gain when you get slowed (crashes, potholes, scrub, roos...). They follow you onto whichever road you
+  are on. About one in three is a **smart** cop: it aims where you are heading, takes the inside of a bend, and
+  tries to fill the open side of a box. The others are plain chasers. All of them stay slower than you.
+  Break free by speeding up, drift-ramming, braking so they overshoot, dropping gear or shooting them.
+  Cops can also botch ramps, fall short into croc rivers, and hit obstacles and roos. Crossing ramps they
+  land cleanly. A kangaroo you send flying comes a little closer to the camera, face first.
 - **Your gear.** Every run (and every restart) starts with **1 oil, 1 spike strip and 6 rounds**. Pickups top them up.
   The bottom strip is **[A] OIL**, **[S] SPIKES**, **[D] TURBO**, **[F] GUN**. The turbo slot shows the meter
   (0-100) and lights up when a burst is ready; hold the box on a touch screen to boost. There is no smoke screen.
-  - **A Oil**: a slick behind you. Cops that hit it **spin out** and drop out of the chase.
-  - **S Spikes**: a strip across the road behind you. Cops that hit it **crash**.
+  - **A Oil**: a slick behind you. The pickup and the roadside drums are plain blue metal barrels, with no brand
+    markings. Cops that hit the slick **spin out** and drop out of the chase. About one in three cops is smart
+    enough to swerve a slick it sees early; a drop on their bumper still catches them.
+  - **S Spikes**: a strip **two lanes wide** behind you. Cops that hit it **crash**.
   - **D Turbo**: the speed burst (Shift does the same). The meter also sits under the damage bar, labelled `[D]`.
-  - **F Gun**: side drive-by gun, shoots the nearest cop **alongside** (3 hits to take one out). Ammo comes from
-    ammo pickups (+6 each), short cooldown, hold to keep firing.
+  - **F Gun**: side drive-by gun, shoots the nearest cop **alongside** (3 hits to take a Highway Patrol car out).
+    The ammo pickup is a bold gun silhouette with a gold glow so it reads on the road. Firing shows the gun and a
+    muzzle burst. Ammo comes from those pickups (+6 each), short cooldown, hold to keep firing.
   - Kill scores: **GUN KILL +800**, spikes +400, oil +350; cops that wreck themselves: crocs +600,
     botched jump +400, crash/roo +250. Every kill also wins back a bit of chase gap. "COPS DOWN" shows in the HUD.
-- **Drift** (Space while steering, above ~85 km/h): the rear slides out, you leave skid marks and tyre smoke, and you
-  score drift points with a multiplier that climbs the longer you slide (x1 -> x6). Let go cleanly after about a second
-  for a **drift boost**. Crash mid-drift and the drift points are lost.
+- **Drift** (Space while steering, above ~85 km/h): the rear eases out instead of snapping, including on right-hand
+  bends. Hold Space and weave left-right to link drifts ("snakies") without losing speed. You leave a snake of
+  black skid marks on the bitumen (they fade), or brown dust marks and a dust cloud on dirt. Drift points climb
+  x1 -> x6. Let go cleanly after about a second for a **drift boost**. Crash mid-drift and the drift points are lost.
+  Sliding into a cop is a **drift ram**: they spin out and you do not slow down. Boxed in, drift-slam one side and
+  shoot the other.
 - **Turbo** is your catch-up tool: a big speed burst from the turbo meter. The meter fills from **drifting**,
   **airtime** and **close calls** (passing near an obstacle without touching it).
 - **Ramps** (more often on the dirt shoulders, sometimes on the bitumen): any contact launches you — centre,
@@ -93,10 +106,16 @@ The game is **1280x720** (16:9) and scales to fit your window. The car is locked
   lane along the top edge (compact and light for a car, wider amber double chevron for a road train). It grows
   and pulses as they close in, and disappears the moment they enter the view. Traffic is sparse: usually one
   car, with open lanes left to weave at top speed.
-- **The whole screen is drivable.** Red dirt runs from the road edges out past the screen edges. It's slower, looser
-  (longer slides), dusty and bumpy, with rough patches. There is no wall: the further you go from the bitumen, the
-  rougher and slower the dirt gets and the faster the chase gap drains, and at the extreme a gentle push steers you
-  back toward the road.
+- **Two roads, one run.** A packed dirt road runs beside the bitumen and weaves across it in long X shapes. Stay on
+  either road for the whole run (the Baja Rig is happy on the dirt). Same leaderboard, not a separate mode. Dirt is
+  looser — it slides more easily — and it does **not** cost you speed. The open scrub between and beyond the roads is
+  still the slow, bumpy outback.
+- **Crossings.** Just before the roads cross, each road has a ramp and a yellow jump sign. Hit it and you jump your
+  own road: no damage, no slowdown, and the usual +5% speed kick. Traffic and cops on the other road pass underneath.
+  Miss the ramp and you can drive straight through. There are no posts or trees on the approach or the landing.
+- **The scrub is still drivable.** Red dirt runs past the roads. It is slower, dusty and bumpy. There is no wall: the
+  further you go from both roads, the rougher it gets and the faster the chase gap drains, and at the extreme a gentle
+  push steers you back.
 - **Outback scenery** sits on the dirt as things to dodge: gum trees, termite mounds and red rocks are solid,
   spinifex is a slowdown patch.
 - **Kangaroos** are an occasional hazard, smaller than the van. Usually one bounds in from the shoulder and hops
@@ -119,7 +138,8 @@ The game is **1280x720** (16:9) and scales to fit your window. The car is locked
   ramp or fall short and it's game over: **TAKEN BY CROCS**. A "CROC CROSSING ... m" warning shows ahead with a
   recommended speed; it only turns big, red and blinking when you're off-road. Landing the jump pays
   **CROC JUMP +1000** and turbo.
-- **Pickups** float and spin on the road and dirt; drive through them to collect (also while airborne if you're low).
+- **Pickups** float on both roads; drive through them to collect (also while airborne if you're low).
+  The gun pickup is a large outlined carbine with a gold glow, and it stays readable instead of squashing flat.
   Collecting never slows you. They are placed to reward skill: on drift lines on the outside of bends, just after
   ramps, and on risky off-road spots.
   - **Health** (rarer): repairs the van.
@@ -127,7 +147,18 @@ The game is **1280x720** (16:9) and scales to fit your window. The car is locked
   - **Oil, Spikes, Ammo**: inventory items (see *Your gear* above). Counts are shown in the HUD strip at the
     bottom centre, next to the turbo meter.
 - Health (damage bar, top left) hits 0 -> **WRECKED**. Best score is saved in `localStorage`.
-- **Sound** is synthesized in the browser (no audio files): a warm V8 rumble that revs on the start line and rises with speed, tyre screech on the bitumen and a softer hiss on the dirt, a turbo roar, and a two-tone siren that fades in only as the cops close. The christmas tree, weapons, pickups, jumps and crashes each have their own cue. **P** / **Esc** / **PAUSE** suspends the loops with the run. **Y** restarts and drops every voice.
+- **Sound** is synthesized in the browser (no audio files, no copyrighted samples). Each ride has its own engine —
+  the Getaway Van's V8, the Outback Interceptor's blower, the Drift Ute's turbo, the Baja Rig's diesel — and the
+  pitch climbs with speed and drops on each gear change. Drifts squeal on bitumen. Dirt crunches. Turbo whooshes.
+  A two-tone siren fades in only as the cops close. Underneath is a short original outback bed (drone and a
+  pentatonic phrase). The christmas tree, weapons, pickups, jumps and crashes each have their own cue.
+  Mute (**M** by default) silences the music and the effects, and that choice is saved. Pause suspends the loops
+  with the run. Restart drops every voice.
+
+## Copyright
+
+© 2026 Bendrover. All rights reserved. The line is on the title screen, in the game footer, and in
+[`COPYRIGHT`](COPYRIGHT). Nothing in this repository is licensed for reuse.
 
 ## File overview
 
@@ -166,10 +197,14 @@ src/
     CopManager.js           Spawns cops from the gap, boxed-in BUSTED meter, oil / spikes drops, the gun, kill scores
     Airborne.js             Reusable jump state (air time, height) for any vehicle
     Particles.js            Pooled smoke / dust / sparks / flames
-    SkidMarks.js            Fading tyre marks
+    SkidMarks.js            Fading snake skids (black on bitumen, dust on dirt)
     bus.js                  Tiny event bus (game -> HUD popups)
-    Audio.js                Web Audio sound: engine, tyres, turbo, siren, one-shots, mute
-  input/touchState.js       Shared touch input state
+    Audio.js                Web Audio: per-ride engines, squeal, gravel, turbo, siren, music
+  input/
+    touchState.js           Shared touch input state
+    bindings.js             Rebindable keys, saved in localStorage
+  ui/
+    ControlsMenu.js         Controls menu (title and pause)
   art/textures.js           All placeholder textures (van, cars, props, ramp...)
   art/plate.js              The big GETAWAY number plate (title + game over)
   utils/math.js             clamp / lerp / damp / hash...
@@ -180,7 +215,8 @@ src/
 - **World**: distance `d` grows as you drive up the screen (world y = -d). The road centre is a sum of slow sine waves
   of `d` (`RoadPath.centerX`), so everything (road, scenery, traffic, spawner) agrees on where the road is.
 - **Driving**: the van has a *heading* (where the nose points) and a *velocity* (where it really goes). **Grip** pulls the
-  velocity toward the heading. Handbrake drops the grip a lot -> they disagree -> a drift. Dirt lowers grip too.
+  velocity toward the heading. Handbrake eases the tail out and keeps your speed, so a left-right link stays smooth.
+  The dirt road lowers grip without lowering speed. `RoadPath.dirtCenterX` is the second road.
 - **Camera**: locked to the van; it zooms out with speed (and turbo) so you still see enough road ahead.
 - **Collisions**: every `Entity` belongs to a group (`solid`, `ramp`, `zone`, `hazard` = potholes, reserved `pursuer`).
   `EntityManager.query(group, rect)` finds overlaps. Airborne = no ground collisions.

@@ -23,11 +23,11 @@ import { clamp, rand, chance } from '../utils/math.js';
 const DEG = 180 / Math.PI;
 
 const KILL_TEXT = {
-  gun: 'GUN KILL', spikes: 'SPIKED', oil: 'SPUN OUT',
+  gun: 'GUN KILL', spikes: 'SPIKED', oil: 'SPUN OUT', drift: 'DRIFT RAM', check: 'BRAKE CHECK',
   crash: 'COP CRASHED', jump: 'BOTCHED JUMP', crocs: 'TAKEN BY CROCS', roo: 'ROO STRIKE',
 };
 const KILL_COLOR = {
-  gun: '#ffdd55', spikes: '#e0e0e0', oil: '#c08cff',
+  gun: '#ffdd55', spikes: '#e0e0e0', oil: '#c08cff', drift: '#ffb02e', check: '#ffd27a',
   crash: '#ff9a5a', jump: '#ff9a5a', crocs: '#8fe07a', roo: '#ffb86b',
 };
 
@@ -45,6 +45,7 @@ export default class CopManager {
     this.tracers = [];
     this.forceJumpFail = false; // debug/test: make every cop botch the jump
     this.variantCursor = 0;
+    this.spawnIndex = 0;
     this.g = scene.add.graphics().setDepth(30);
     this.noTargetT = 0;
   }
@@ -56,7 +57,11 @@ export default class CopManager {
     this.noTargetT = Math.max(0, this.noTargetT - dt);
     if (!game.launchActive && !game.gameOver) this.spawnLogic(dt, game);
 
-    for (const c of this.cops) c.update(dt, game, this);
+    for (const c of this.cops) {
+      c.checkT = Math.max(0, (c.checkT || 0) - dt);
+      c.pinchT = Math.max(0, (c.pinchT || 0) - dt);
+      c.update(dt, game, this);
+    }
     // lost them: fell far behind (top speed wins)
     for (const c of this.cops) {
       if (c.alive && c.d < p.d - COPS.despawnBehind) c.remove();
@@ -65,6 +70,7 @@ export default class CopManager {
 
     this.updateDrops(dt, game);
     this.updatePlayerContact(dt, game);
+    this.updatePinch(game);
     this.updateBox(dt, game);
     this.drawTracers(dt);
     // camera eases up when a cop (or a drop with cops near it) is close behind
@@ -94,10 +100,12 @@ export default class CopManager {
     const activeIds = new Set(this.cops.filter((c) => c.active).map((c) => c.variant?.id));
     let id = COP_ORDER.find((k) => !activeIds.has(k));
     if (!id) id = COP_ORDER[this.variantCursor++ % COP_ORDER.length];
+    this.spawnIndex += 1;
     const cop = new CopCar(this.scene, {
       x, d: p.d - dBehind, slot,
-      speed: Math.min(COPS.maxSpeed, Math.max(p.vel.f, 400)),
+      speed: Math.min(COPS.maxSpeed * (copVariant(id).speed || 1), Math.max(p.vel.f, 400)),
       variant: copVariant(id),
+      smart: this.spawnIndex % 3 === 0,
     });
     this.cops.push(cop);
     this.spawnTimer = COPS.spawnCooldown;
@@ -116,6 +124,30 @@ export default class CopManager {
       if (!(r.l < pr.r && r.r > pr.l && r.t < pr.b && r.b > pr.t)) continue;
       const ox = Math.min(pr.r, r.r) - Math.max(pr.l, r.l);
       const oy = Math.min(pr.b, r.b) - Math.max(pr.t, r.t);
+      // Sliding into a cop is a ram: they spin, you do not slow down.
+      if (p.drifting && Math.abs(p.slip) > 0.1) {
+        if (ox < oy) {
+          const side = c.x < p.x ? -1 : 1;
+          c.x += side * (ox + 6);
+        } else if (c.d < p.d) c.d -= oy + 4;
+        else c.d += oy + 4;
+        for (let i = 0; i < 8; i++) game.spark((c.x + p.x) / 2, (c.y + p.y) / 2);
+        this.kill(c, 'drift', game);
+        continue;
+      }
+      // Brake-check: a tailgater eats the hit. Your speed comes back on its own.
+      if (p.braking && c.d + 8 < p.d) {
+        c.d -= Math.max(oy, 6);
+        c.vel.f = Math.min(c.vel.f, Math.max(180, p.vel.f * 0.88));
+        if ((c.checkT || 0) <= 0) {
+          c.checkT = 0.5;
+          c.hp -= COPS.brakeCheckDamage;
+          for (let i = 0; i < 6; i++) game.spark(c.x, c.y + 20);
+          if (c.hp <= 0) this.kill(c, 'check', game);
+          else bus.emit('popup', { text: 'BRAKE CHECK', color: '#ffd27a', size: 22 });
+        }
+        continue;
+      }
       if (ox < oy) {
         const side = c.x < p.x ? -1 : 1;           // which side the cop is on
         c.x += side * ox * 0.6; p.x -= side * ox * 0.4;
@@ -139,6 +171,34 @@ export default class CopManager {
       } else {
         c.d += oy; // you rear-ended a cop: it moves out of the way
         c.vel.f = Math.max(c.vel.f, p.vel.f);
+      }
+    }
+  }
+
+  /** Cops that overshoot a brake and meet in front of you collide with each other. */
+  updatePinch(game) {
+    const p = game.player;
+    if (!p.braking || p.dead) return;
+    const live = this.cops.filter((c) => c.active && !c.airborne && (c.pinchT || 0) <= 0);
+    for (let i = 0; i < live.length; i++) {
+      for (let j = i + 1; j < live.length; j++) {
+        const a = live[i], b = live[j];
+        if (Math.abs(a.d - p.d) > 170 || Math.abs(b.d - p.d) > 170) continue;
+        const ra = a.rect(), rb = b.rect();
+        if (!(ra.l < rb.r && ra.r > rb.l && ra.t < rb.b && ra.b > rb.t)) continue;
+        a.pinchT = 0.45;
+        b.pinchT = 0.45;
+        const side = Math.sign(a.x - b.x) || 1;
+        a.x += side * 16;
+        b.x -= side * 16;
+        a.vel.x += side * 220;
+        b.vel.x -= side * 220;
+        a.hp -= 1;
+        b.hp -= 1;
+        for (let n = 0; n < 8; n++) game.spark((a.x + b.x) / 2, (a.y + b.y) / 2);
+        if (a.hp <= 0) this.kill(a, 'check', game);
+        if (b.hp <= 0 && b.active) this.kill(b, 'check', game);
+        else if (a.active || b.active) bus.emit('popup', { text: 'THEY COLLIDE', color: '#ffd27a', size: 22 });
       }
     }
   }
@@ -182,7 +242,7 @@ export default class CopManager {
     if (c.state === 'croc' || c.state === 'gone') return;
     const wasActive = c.active || c.state === 'spin';
     if (kind === 'crocs') c.sinkInCrocs(game, river);
-    else if (kind === 'oil') c.spinOut();
+    else if (kind === 'oil' || kind === 'drift') c.spinOut();
     else c.wreck(game, kind);
     if (!wasActive || c.scored) return;
     c.scored = true;
@@ -223,8 +283,9 @@ export default class CopManager {
   dropSpikes(game) {
     const p = game.player;
     const d = p.d - COPS.dropBehind;
-    const sprite = this.scene.add.image(p.x, -d, 'spike-strip').setDepth(3).setAngle(roadAngle(d) * DEG).setScale(0.2, 1);
-    this.scene.tweens.add({ targets: sprite, scaleX: 1, duration: 220, ease: 'Cubic.easeOut' });
+    const sc = COPS.spikeWidth / 240;
+    const sprite = this.scene.add.image(p.x, -d, 'spike-strip').setDepth(3).setAngle(roadAngle(d) * DEG).setScale(0.15, 1);
+    this.scene.tweens.add({ targets: sprite, scaleX: sc, duration: 220, ease: 'Cubic.easeOut' });
     this.drops.push({ type: 'spikes', x: p.x, d, w: COPS.spikeWidth, life: COPS.spikeLife, sprite });
   }
 
@@ -275,12 +336,14 @@ export default class CopManager {
       return false;
     }
     this.gunCooldown = COPS.gunCooldown;
-    const side = Math.sign(best.x - p.x);
-    const mx = p.x + side * 26, my = p.y - 6;
+    const side = Math.sign(best.x - p.x) || 1;
+    const mx = p.x + side * 28, my = p.y - 4;
     const hit = chance(COPS.gunHitChance);
     const tx = best.x + (hit ? rand(-8, 8) : rand(-40, 40)), ty = best.y + (hit ? rand(-20, 20) : rand(-60, 60));
+    const ang = Math.atan2(ty - my, tx - mx) * (180 / Math.PI);
     this.tracer(mx, my, tx, ty, 0xffe066);
-    this.flash(mx, my, 0xffd040);
+    this.muzzle(mx, my, ang);
+    this.flash(mx + Math.cos(ang * Math.PI / 180) * 10, my + Math.sin(ang * Math.PI / 180) * 10, 0xfff1a8);
     game.camRig.kick(2);
     if (hit) {
       best.hp -= 1;
@@ -292,6 +355,23 @@ export default class CopManager {
   }
 
   tracer(x1, y1, x2, y2, color) { this.tracers.push({ x1, y1, x2, y2, color, life: 0.13 }); }
+
+  muzzle(x, y, angle) {
+    const star = this.scene.add.image(x, y, 'muzzle').setDepth(33).setBlendMode(Phaser.BlendModes.ADD).setAngle(angle).setScale(0.35);
+    this.scene.tweens.add({ targets: star, alpha: 0, scale: 1.35, duration: 90, onComplete: () => star.destroy() });
+    const gun = this.scene.add.image(x, y, 'side-gun').setDepth(22).setAngle(angle).setScale(0.7);
+    this.scene.tweens.add({ targets: gun, alpha: 0, x: x - Math.cos(angle * Math.PI / 180) * 6, duration: 110, delay: 30, onComplete: () => gun.destroy() });
+    const rad = angle * Math.PI / 180;
+    for (let i = 0; i < 4; i++) {
+      const spark = this.scene.add.image(x, y, 'spark').setDepth(32).setBlendMode(Phaser.BlendModes.ADD).setTint(0xffe07a).setScale(0.6);
+      this.scene.tweens.add({
+        targets: spark,
+        x: x + Math.cos(rad) * rand(12, 36) + rand(-8, 8),
+        y: y + Math.sin(rad) * rand(8, 28) + rand(-8, 8),
+        alpha: 0, scale: 0.15, duration: 80, onComplete: () => spark.destroy(),
+      });
+    }
+  }
 
   flash(x, y, color) {
     const img = this.scene.add.image(x, y, 'puff').setDepth(31).setBlendMode(Phaser.BlendModes.ADD).setTint(color).setScale(1.8);

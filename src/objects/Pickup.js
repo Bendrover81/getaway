@@ -44,8 +44,15 @@ export default class Pickup extends Entity {
     const tex = pickupTex(this.type);
     if (this.sprite.texture.key !== tex) this.sprite.setTexture(tex);
     const bob = Math.sin(this.t * 3) * 5;
-    const spin = Math.abs(Math.cos(this.t * 2.4));
-    this.sprite.setPosition(this.x, this.y - 10 - bob).setScale((0.35 + 0.65 * spin) * PICKUP.drawScale, PICKUP.drawScale);
+    // The gun stays broad so the silhouette reads. Other pickups keep the squash-spin.
+    if (this.type === 'ammo') {
+      this.sprite.setPosition(this.x, this.y - 10 - bob)
+        .setScale(PICKUP.drawScale * 1.2)
+        .setAngle(Math.sin(this.t * 1.5) * 7);
+    } else {
+      const spin = Math.abs(Math.cos(this.t * 2.4));
+      this.sprite.setPosition(this.x, this.y - 10 - bob).setAngle(0).setScale((0.35 + 0.65 * spin) * PICKUP.drawScale, PICKUP.drawScale);
+    }
     this.shadow.setPosition(this.x, this.y + 8);
   }
 

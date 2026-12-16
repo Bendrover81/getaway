@@ -162,6 +162,7 @@ export default class Kangaroo extends Entity {
     this.flingSide = Math.sign(this.x - player.x) || (Math.random() < 0.5 ? -1 : 1);
     this.spinDir = Math.random() < 0.5 ? -1 : 1;
     this.sprite.setDepth(36);
+    this.face = this.scene.add.image(this.x, this.y, 'roo-face-0').setDepth(48).setScale(0.45);
   }
 
   fling(dt, game) {
@@ -188,13 +189,24 @@ export default class Kangaroo extends Entity {
     // Peak just as it clears the roof, then come down behind.
     const arc = Math.sin(Math.PI * Math.min(1, u / 0.82));
     const lift = ROO.flingHeight * arc;
-    const scale = ROO.drawScale * (1 + ROO.flingScale * arc);
+    const closer = 1 + 0.38 * arc;
+    const scale = ROO.drawScale * (1 + ROO.flingScale * arc) * closer;
     const fade = u < 0.78 ? 1 : clamp(1 - (u - 0.78) / 0.22, 0, 1);
     this.sprite
       .setPosition(this.x, this.y - lift)
       .setScale(scale)
       .setAngle(this.flingAngle + this.spinDir * ROO.flingSpin * u)
       .setAlpha(fade);
+    if (this.face) {
+      const faceName = u < 0.28 ? 'roo-face-0' : u < 0.62 ? 'roo-face-1' : 'roo-face-2';
+      if (this.face.texture.key !== faceName) this.face.setTexture(faceName);
+      const faceScale = 0.42 + arc * 0.85;
+      this.face
+        .setPosition(this.x, this.sprite.y - 8 * closer)
+        .setScale(faceScale)
+        .setAngle(Math.sin(u * 14) * 10)
+        .setAlpha(fade);
+    }
     const sh = 1 - arc * 0.55;
     this.shadow
       .setPosition(this.x + lift * 0.25, this.y + lift * 0.15)
@@ -209,5 +221,6 @@ export default class Kangaroo extends Entity {
     this.alive = false;
     this.sprite.destroy();
     if (this.shadow) this.shadow.destroy();
+    if (this.face) this.face.destroy();
   }
 }

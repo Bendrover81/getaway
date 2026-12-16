@@ -4,7 +4,7 @@
 // Everything (road drawing, scenery, traffic, spawner, car physics) asks these
 // functions where the road centre is, so they always agree with each other.
 // ---------------------------------------------------------------------------
-import { CURVES, DIFFICULTY } from '../config.js';
+import { CURVES, DIFFICULTY, DIRT_ROAD } from '../config.js';
 import { TAU, clamp, lerp, smoothstep } from '../utils/math.js';
 
 /** 0 (start) -> 1 (hardest). */
@@ -39,4 +39,31 @@ export function roadAngle(d) {
  */
 export function roadCurvature(d) {
   return roadSlope(d + 48) - roadSlope(d - 48);
+}
+
+/** Sideways offset of the dirt road from the bitumen centre. Long sine = long X crossings. */
+export function dirtOffset(d) {
+  return Math.sin((TAU * d) / DIRT_ROAD.waveLength + DIRT_ROAD.phase) * DIRT_ROAD.amplitude;
+}
+
+/** World x of the dirt-road centre at distance d. */
+export function dirtCenterX(d) {
+  return centerX(d) + dirtOffset(d);
+}
+
+export function dirtSlope(d) {
+  return (dirtCenterX(d + 6) - dirtCenterX(d - 6)) / 12;
+}
+
+export function dirtAngle(d) {
+  return Math.atan(dirtSlope(d));
+}
+
+export function dirtCurvature(d) {
+  return dirtSlope(d + 48) - dirtSlope(d - 48);
+}
+
+/** Distance of crossing n (1-based). The roads cross twice per weave. */
+export function crossingDistance(n) {
+  return (n - 0.5) * DIRT_ROAD.waveLength / 2;
 }
