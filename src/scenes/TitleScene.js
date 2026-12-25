@@ -365,7 +365,7 @@ export default class TitleScene extends Phaser.Scene {
     if (this.ageGate?.isOpen) { this.ageGate.handleKey(e); return; }
     if (this.potPanel?.isOpen) { this.potPanel.handleKey(e); return; }
     if (this.controls?.isOpen) { this.controls.handleKey(e); return; }
-    if (matchesAction('mute', e)) return;
+    if (matchesAction('mute', e) || matchesAction('radio', e)) return;
     const k = String(e.key || '').toLowerCase();
     if (k === 'arrowleft' || k === 'left') { this.shift(-1); return; }
     if (k === 'arrowright' || k === 'right') { this.shift(1); return; }

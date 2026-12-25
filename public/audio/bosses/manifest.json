@@ -1,0 +1,12 @@
+{
+  "bosses": {
+    "kev": { "enabled": false, "file": "" },
+    "swoop": { "enabled": false, "file": "" },
+    "ronnie": { "enabled": false, "file": "" },
+    "duke": { "enabled": false, "file": "" },
+    "warlord": { "enabled": false, "file": "" },
+    "barry": { "enabled": false, "file": "" },
+    "reg": { "enabled": false, "file": "" },
+    "roadhog": { "enabled": false, "file": "" }
+  }
+}

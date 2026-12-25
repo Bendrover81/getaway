@@ -13,6 +13,9 @@ import {
   loadTouchPreference, saveTouchPreference, touchControlsEnabled,
 } from '../input/touchLayout.js';
 import { setLayoutEdit, refreshTouchOverlay } from './TouchOverlay.js';
+import { getMusicVolume, getSfxVolume, setMusicVolume, setSfxVolume } from '../systems/volumes.js';
+import { radio } from '../systems/Radio.js';
+import { audio } from '../systems/Audio.js';
 
 const FONT = 'Arial, Helvetica, sans-serif';
 
@@ -54,7 +57,7 @@ export default class ControlsMenu {
 
   build() {
     const depth = 80;
-    const cardW = 860, cardH = 680;
+    const cardW = 860, cardH = 708;
     const cardX = (W - cardW) / 2, cardY = (H - cardH) / 2 + 4;
     const g = this.scene.add.graphics();
     g.fillStyle(0x000000, 0.62).fillRect(0, 0, W, H);
@@ -73,8 +76,8 @@ export default class ControlsMenu {
     const headKey = text(cardX + 430, cardY + 80, 12, '#9be7ff', 'KEY');
     const headPad = text(cardX + 640, cardY + 80, 12, '#9be7ff', 'PAD');
 
-    const rowH = 32;
-    const y0 = cardY + 94;
+    const rowH = 28;
+    const y0 = cardY + 88;
     this.rows = ACTIONS.map((a, i) => {
       const y = y0 + i * rowH;
       const label = text(cardX + 28, y + rowH / 2, 16, '#f4f1ea', a.label, 0);
@@ -99,6 +102,11 @@ export default class ControlsMenu {
     this.touchText = text(this.touchBounds.x + this.touchBounds.w / 2, this.touchBounds.y + 17, 14, '#ffe08a', '');
     this.layoutText = text(this.layoutBounds.x + this.layoutBounds.w / 2, this.layoutBounds.y + 17, 14, '#9be7ff', 'MOVE TOUCH BUTTONS');
 
+    this.musicSlider = { x: cardX + 36, y: extraY + 42, w: 370, h: 26 };
+    this.sfxSlider = { x: cardX + 430, y: extraY + 42, w: 370, h: 26 };
+    this.musicVolText = text(this.musicSlider.x + this.musicSlider.w / 2, this.musicSlider.y + 13, 13, '#9be7ff', '');
+    this.sfxVolText = text(this.sfxSlider.x + this.sfxSlider.w / 2, this.sfxSlider.y + 13, 13, '#9be7ff', '');
+
     const btn = (cx, labelStr) => {
       const w = 220, h = 40;
       const x = cx - w / 2, y = cardY + cardH - 52;
@@ -110,11 +118,12 @@ export default class ControlsMenu {
     this.resetBtn = btn(W / 2 - 130, 'RESET DEFAULTS');
     this.backBtn = btn(W / 2 + 130, 'BACK');
 
+    this.volG = this.scene.add.graphics();
     this.highlight = this.scene.add.graphics();
     this.root = this.scene.add.container(0, 0, [
-      g, this.highlight, title, help, this.noteText, headKey, headPad,
+      g, this.volG, this.highlight, title, help, this.noteText, headKey, headPad,
       ...this.rows.flatMap((r) => [r.label, r.key, r.pad]),
-      this.touchText, this.layoutText,
+      this.touchText, this.layoutText, this.musicVolText, this.sfxVolText,
       this.resetBtn.t, this.backBtn.t,
     ]).setDepth(depth).setScrollFactor(0);
     this.refresh();
@@ -154,6 +163,19 @@ export default class ControlsMenu {
       r.label.setColor(on ? '#ffffff' : '#f4f1ea');
     });
     if (this.touchText) this.touchText.setText(this.touchLabel());
+    if (this.musicVolText) this.musicVolText.setText(`MUSIC (RADIO)  ${Math.round(getMusicVolume() * 100)}%`);
+    if (this.sfxVolText) this.sfxVolText.setText(`SFX (ENGINE & CHASE)  ${Math.round(getSfxVolume() * 100)}%`);
+    if (this.volG && this.musicSlider && this.sfxSlider) {
+      const vg = this.volG;
+      vg.clear();
+      const draw = (s, v) => {
+        vg.fillStyle(0x2c241c, 1).fillRoundedRect(s.x, s.y, s.w, s.h, 6);
+        vg.lineStyle(2, 0x9be7ff, 0.9).strokeRoundedRect(s.x + 1, s.y + 1, s.w - 2, s.h - 2, 5);
+        vg.fillStyle(0x39f3ff, 0.8).fillRoundedRect(s.x + 3, s.y + 4, Math.max(4, (s.w - 6) * v), s.h - 8, 4);
+      };
+      draw(this.musicSlider, getMusicVolume());
+      draw(this.sfxSlider, getSfxVolume());
+    }
     this.noteText.setText(this.note);
   }
 
@@ -240,6 +262,22 @@ export default class ControlsMenu {
       return true;
     }
     if (hit(this.touchBounds)) { this.cycleTouch(); return true; }
+    if (hit(this.musicSlider)) {
+      const t = Math.max(0, Math.min(1, (p.x - this.musicSlider.x) / this.musicSlider.w));
+      setMusicVolume(t);
+      radio.applyVolume();
+      this.note = `Music (Radio) ${Math.round(t * 100)}%.`;
+      this.refresh();
+      return true;
+    }
+    if (hit(this.sfxSlider)) {
+      const t = Math.max(0, Math.min(1, (p.x - this.sfxSlider.x) / this.sfxSlider.w));
+      setSfxVolume(t);
+      audio.applySfxVolume();
+      this.note = `SFX (Engine & Chase) ${Math.round(t * 100)}%.`;
+      this.refresh();
+      return true;
+    }
     if (hit(this.layoutBounds)) {
       this.close();
       saveTouchPreference('on');

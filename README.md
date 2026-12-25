@@ -55,6 +55,7 @@ The game is **1280x720** (16:9) and scales to fit your window. The car is locked
 | **Side gun**        | **F** (hold to keep firing) | hold **GUN**                             | LB                           |
 | Pause / Resume      | P or Esc                 | PAUSE button (top corner)                   | Start                        |
 | Mute                | M                        | speaker button, just left of PAUSE          | bind in Controls             |
+| Radio               | R                        | radio button, left of mute, when tracks exist | bind in Controls           |
 | Restart             | Y                        | RESTART while paused, or tap game over      | Back                         |
 | Controls            | title or pause menu      | CONTROLS button                             | —                            |
 
@@ -179,7 +180,10 @@ Braking (Down) is a counter, not a full stop: cops that are pinning you overshoo
   Mute (**M** by default) silences the music and the effects, and that choice is saved. Pause suspends the loops
   with the run. Restart drops every voice.
   Each zone has its own music loop. About 20 seconds before a zone ends the loop turns darker, then
-  that zone's boss appears with a short intro card, a plain-English clue, its own theme, and a health bar.
+  that zone's boss appears with a flashy arcade intro banner (about 2.2 seconds, kept in the upper HUD band so the road stays clear), a plain-English clue, its own theme, and a health bar.
+  Optional boss one-liners live in `public/audio/bosses/` (see that folder's README). Slots ship disabled, so the game never requests a missing clip.
+  The in-car radio reads `public/radio/playlist.json`. Drop `.ogg` / `.mp3` files into `public/radio/` and list them there. **R** toggles or skips a track. **Music (Radio)** and **SFX (Engine & Chase)** sliders sit on pause and in Controls, and both respect Mute.
+  Civilian traffic now includes unbranded tradie utes, P-plater hatchbacks, and 4WDs towing a tinnie. Each zone also has a few distant roadside landmarks, placed well off the driving band.
   Each boss telegraphs an attack, then strikes. Hits flash, and defeat pays a big score bonus before the
   next zone begins. The hook is `BossGate` (`src/systems/BossGate.js`):
   `active` starts the fight, `hold()` keeps the theme up, and `finish()` hands back to the zone music.

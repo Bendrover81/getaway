@@ -15,6 +15,8 @@
 import { bus } from './bus.js';
 import { clamp, damp } from '../utils/math.js';
 import { matchesAction, menuIsOpen } from '../input/bindings.js';
+import { getSfxVolume, onVolumeChange } from './volumes.js';
+import { radio } from './Radio.js';
 import { onPadFrame } from '../input/runtime.js';
 
 const MUTE_KEY = 'getaway.muted';
@@ -166,6 +168,7 @@ class SoundManager {
     bus.on('pickup', (o) => this.pickup(o && o.type));
     bus.on('copKill', (o) => this.copDown(o && o.kind));
     bus.on('turboStart', () => this.turboPunch());
+    onVolumeChange(() => this.applySfxVolume());
   }
 
   /** Unlock when this scene receives a real gesture. Safe to call twice. */
@@ -214,7 +217,18 @@ class SoundManager {
     this.muted = !this.muted;
     saveMuted(this.muted);
     this.applyMute();
+    radio.applyVolume();
     return this.muted;
+  }
+
+  applySfxVolume() {
+    const v = getSfxVolume();
+    if (this.sfx) this.sfx.gain.value = 0.9 * v;
+    if (this.loopsGain && this.ctx && !this.loopsSilenced) {
+      const t = this.ctx.currentTime;
+      this.loopsGain.gain.cancelScheduledValues(t);
+      this.loopsGain.gain.setValueAtTime(Math.max(0.0001, v), t);
+    }
   }
 
   applyMute() {
@@ -298,7 +312,7 @@ class SoundManager {
     this.loopsGain = ctx.createGain();
     this.loopsGain.gain.value = 1;
     this.sfx = ctx.createGain();
-    this.sfx.gain.value = 0.9;
+    this.sfx.gain.value = 0.9 * getSfxVolume();
 
     const hp = ctx.createBiquadFilter();
     hp.type = 'highpass';
