@@ -22,7 +22,7 @@ export default class River {
       for (let i = 0; i < RIVER.crocCount; i++) {
         const off = side * (ROAD_HALF + 70 + i * 150 + simRand(-30, 30));
         const dd = d + simRand(-RIVER.waterWidth * 0.3, RIVER.waterWidth * 0.3);
-        const img = scene.add.image(0, 0, 'croc-eyes').setDepth(6).setAlpha(0);
+        const img = scene.add.image(0, 0, 'croc').setDepth(6).setAlpha(0.15).setScale(0.55);
         this.crocs.push({
           img, side, off, dd,
           timer: rand(0.5, 3),
@@ -54,8 +54,8 @@ export default class River {
           c.visible = true;
           c.snapping = simRandom() < 0.3;
           c.timer = rand(1.0, 2.2);
-          c.img.setTexture(c.snapping ? 'croc-open' : 'croc-eyes');
-          c.img.setScale(c.snapping ? 0.7 : 1);
+          c.img.setTexture(c.snapping ? 'croc-open' : 'croc');
+          c.img.setScale(c.snapping ? 0.72 : 0.58);
           this.scene.tweens.add({ targets: c.img, alpha: 1, duration: 300 });
         }
       }
@@ -65,6 +65,7 @@ export default class River {
       c.img.setAngle(c.angle + (c.snapping ? Math.sin(this.animT * (1000 / 60)) * 6 : 0));
       // don't draw crocs that are far off-screen sideways
       c.img.setVisible(Math.abs(x - player.x) < 1600);
+      if (!c.visible) c.img.setAlpha(0.22);
     }
   }
 

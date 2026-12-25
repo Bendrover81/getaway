@@ -104,14 +104,36 @@ function snackTextures(scene) {
   cb('pk-snack-cb', 'pk-pie', 'H');
 }
 
+function paintCruiser(g, ox, oy, body, rider) {
+  // Heavy classic cruiser, nose up: raked fork, ape-hanger bars, twin pipes, chunky rear tyre.
+  g.fillStyle(0x111114, 1);
+  g.fillEllipse(ox + 22, oy + 14, 16, 18);          // front tyre
+  g.fillEllipse(ox + 22, oy + 62, 20, 24);          // chunky rear tyre
+  g.lineStyle(3, 0x8a9098, 1);
+  g.lineBetween(ox + 22, oy + 16, ox + 14, oy + 34); // raked fork
+  g.lineBetween(ox + 22, oy + 16, ox + 30, oy + 34);
+  g.fillStyle(body, 1);
+  g.fillRoundedRect(ox + 12, oy + 28, 20, 30, 6);    // low stretched tank/frame
+  g.fillStyle(0xc8ccd0, 1);
+  g.fillRect(ox + 8, oy + 40, 4, 18);                // twin chrome pipes
+  g.fillRect(ox + 32, oy + 40, 4, 18);
+  g.fillStyle(0xfff3b0, 1); g.fillCircle(ox + 22, oy + 8, 3.2); // headlight
+  g.lineStyle(3, 0x2a2a30, 1);
+  g.lineBetween(ox + 8, oy + 26, ox + 36, oy + 26);  // wide ape-hanger bars
+  g.lineBetween(ox + 8, oy + 26, ox + 10, oy + 20);
+  g.lineBetween(ox + 36, oy + 26, ox + 34, oy + 20);
+  g.fillStyle(rider, 1);
+  g.fillRoundedRect(ox + 14, oy + 34, 16, 16, 4);    // leather jacket, leaning back
+  g.fillStyle(0x1a1a1e, 1); g.fillCircle(ox + 22, oy + 30, 6); // helmet
+  g.fillStyle(0x9fd3e8, 0.85); g.fillRect(ox + 18, oy + 28, 8, 3);
+}
+
 function enemyTextures(scene) {
-  // bikie: dark bike, no badges
+  // bikie: heavy classic cruiser + leather rider, no badges
   let g = gfx(scene);
-  g.fillStyle(0x1a1a1e, 1); g.fillRoundedRect(16, 8, 16, 52, 6);
-  g.fillStyle(0x3a3a44, 1); g.fillCircle(24, 14, 8); g.fillCircle(24, 54, 8);
-  g.fillStyle(0xc8a070, 1); g.fillCircle(24, 22, 6);
-  g.fillStyle(0x222228, 1); g.fillRect(18, 28, 12, 16);
-  bake(g, 'en-bikie', 48, 68);
+  paintCruiser(g, 6, 4, 0x2a2a34, 0x3a2418);
+  g.fillStyle(0xc8ccd0, 1); g.fillRect(12, 44, 5, 20); g.fillRect(39, 44, 5, 20);
+  bake(g, 'en-bikie', 56, 86);
 
   g = gfx(scene);
   g.fillStyle(0x6a3a22, 1); g.fillRoundedRect(10, 10, 28, 50, 6);
@@ -166,75 +188,119 @@ function enemyTextures(scene) {
 }
 
 function bossTextures(scene) {
-  // Big Kev cab + trailer
+  // Big Kev cab + trailer: bullbar, stacks, orange road-train bulk
   let g = gfx(scene);
-  g.fillStyle(0xc45a18, 1); g.fillRoundedRect(8, 6, 52, 90, 8);
-  g.fillStyle(0x9fd3e8, 1); g.fillRect(14, 14, 40, 16);
-  g.fillStyle(0x1a1a1a, 1); g.fillRect(10, 78, 12, 14); g.fillRect(46, 78, 12, 14);
-  g.fillStyle(0xffe14a, 1); g.fillRect(16, 4, 10, 6); g.fillRect(42, 4, 10, 6);
-  bake(g, 'boss-kev-cab', 68, 100);
+  g.fillStyle(0x1a1a1a, 1); g.fillRect(6, 86, 14, 16); g.fillRect(48, 86, 14, 16);
+  g.fillStyle(0xc45a18, 1); g.fillRoundedRect(8, 8, 52, 88, 8);
+  g.fillStyle(0x9fd3e8, 1); g.fillRect(14, 16, 40, 16);
+  g.fillStyle(0xc0c4c8, 1); g.fillRect(8, 4, 52, 8);
+  g.fillStyle(0xffe14a, 1); g.fillRect(16, 6, 10, 5); g.fillRect(42, 6, 10, 5);
+  g.fillStyle(0x8a3a10, 1); g.fillRect(4, 28, 6, 22); g.fillRect(58, 28, 6, 22);
+  bake(g, 'boss-kev-cab', 68, 104);
 
   g = gfx(scene);
   g.fillStyle(0xb84e14, 1); g.fillRoundedRect(6, 4, 56, 118, 6);
   g.fillStyle(0x8a3a10, 1); g.fillRect(10, 20, 48, 8); g.fillRect(10, 56, 48, 8); g.fillRect(10, 92, 48, 8);
+  g.fillStyle(0xffe14a, 0.8); g.fillRect(12, 8, 44, 4);
   bake(g, 'boss-kev-trailer', 68, 126);
 
-  // chopper
+  // police helicopter: fuselage, glass, tail boom, skids. Rotor / shadow / light are separate.
   g = gfx(scene);
-  g.fillStyle(0x2a4a6a, 1); g.fillEllipse(40, 36, 50, 28);
-  g.fillStyle(0x9fd3e8, 1); g.fillEllipse(52, 34, 18, 14);
-  g.fillStyle(0x1a1a1a, 1); g.fillRect(8, 32, 18, 6);
-  g.lineStyle(3, 0xd0d8e0, 0.9); g.lineBetween(4, 18, 76, 18);
-  g.fillStyle(0xff3b30, 1); g.fillCircle(18, 36, 3);
-  bake(g, 'boss-chopper', 80, 64);
+  g.lineStyle(7, 0xd8dee6, 0.38);
+  g.lineBetween(8, 46, 128, 46);
+  g.lineBetween(68, 6, 68, 86);
+  g.fillStyle(0x1a3048, 1); g.fillRoundedRect(46, 32, 58, 30, 12);     // sleek fuselage
+  g.fillStyle(0x2a4a6a, 1); g.fillRoundedRect(50, 34, 50, 26, 10);
+  g.fillStyle(0x9fd3e8, 0.95); g.fillEllipse(90, 46, 24, 18);          // cockpit glass
+  g.fillStyle(0x163044, 1); g.fillRect(16, 42, 34, 9);                 // tail boom
+  g.fillStyle(0x2a4a6a, 1); g.fillTriangle(6, 46, 20, 34, 20, 58);     // tail fin
+  g.fillStyle(0xc8d0d8, 1); g.fillCircle(12, 46, 8);                   // tail rotor hub
+  g.lineStyle(3, 0xd0d8e0, 0.95); g.lineBetween(12, 32, 12, 60);
+  g.lineStyle(3, 0x8a9098, 1);
+  g.lineBetween(54, 64, 98, 64);                                       // landing skids
+  g.lineBetween(60, 56, 60, 66); g.lineBetween(92, 56, 92, 66);
+  g.fillStyle(0xf4f4f4, 1); g.fillRect(56, 38, 30, 5);                 // police stripe
+  g.fillStyle(0x1a3a8a, 1); g.fillRect(56, 38, 12, 5);
+  bake(g, 'boss-chopper', 136, 92);
 
-  // giant roo
   g = gfx(scene);
-  g.fillStyle(0xb07a4a, 1); g.fillEllipse(40, 70, 36, 50);
-  g.fillStyle(0xc49262, 1); g.fillCircle(40, 32, 18);
-  g.fillStyle(0x8a5a32, 1); g.fillTriangle(28, 18, 22, 4, 34, 16); g.fillTriangle(52, 18, 58, 4, 46, 16);
-  g.fillStyle(0x1a1008, 1); g.fillCircle(34, 32, 3); g.fillCircle(46, 32, 3);
-  g.fillStyle(0xb07a4a, 1); g.fillEllipse(22, 88, 16, 22); g.fillEllipse(58, 88, 16, 22);
-  bake(g, 'boss-roo', 80, 110);
+  g.lineStyle(8, 0xe8eef4, 0.72);
+  g.lineBetween(6, 50, 134, 50);
+  g.lineBetween(70, 6, 70, 94);
+  g.fillStyle(0x2a2a30, 0.9); g.fillCircle(70, 50, 8);
+  bake(g, 'boss-chopper-rotor', 140, 100);
 
-  // Duke bike
   g = gfx(scene);
-  g.fillStyle(0x1a1a22, 1); g.fillRoundedRect(14, 6, 20, 70, 6);
-  g.fillStyle(0xffd23f, 1); g.fillRect(18, 28, 12, 8);
-  g.fillStyle(0xc8a070, 1); g.fillCircle(24, 20, 7);
-  bake(g, 'boss-duke', 48, 82);
+  g.fillStyle(0x000000, 0.55); g.fillEllipse(40, 18, 70, 22);
+  bake(g, 'boss-chopper-shadow', 80, 36);
 
-  // war rig
   g = gfx(scene);
+  g.fillStyle(0xfff3b0, 0.28);
+  g.fillTriangle(40, 4, 8, 90, 72, 90);
+  g.fillStyle(0xfff8d0, 0.18);
+  g.fillTriangle(40, 4, 18, 90, 62, 90);
+  bake(g, 'boss-chopper-light', 80, 96);
+
+  g = gfx(scene);
+  g.fillStyle(0xffffff, 1); g.fillCircle(10, 10, 6);
+  bake(g, 'boss-chopper-strobe', 20, 20);
+
+  // giant roo: big hind feet, ears, tail
+  g = gfx(scene);
+  g.fillStyle(0x7a3e1a, 1); g.fillEllipse(40, 96, 10, 28);
+  g.fillStyle(0xb07a4a, 1); g.fillEllipse(40, 68, 38, 52);
+  g.fillStyle(0xc49262, 1); g.fillCircle(40, 30, 18);
+  g.fillStyle(0x8a5a32, 1); g.fillTriangle(28, 16, 20, 2, 34, 14); g.fillTriangle(52, 16, 60, 2, 46, 14);
+  g.fillStyle(0x1a1008, 1); g.fillCircle(34, 30, 3); g.fillCircle(46, 30, 3);
+  g.fillStyle(0x3a2210, 1); g.fillEllipse(18, 78, 16, 28); g.fillEllipse(62, 78, 16, 28);
+  g.fillStyle(0xb07a4a, 1); g.fillEllipse(24, 52, 10, 16); g.fillEllipse(56, 52, 10, 16);
+  bake(g, 'boss-roo', 80, 112);
+
+  // Duke: bigger cruiser, gold tank, leather rider
+  g = gfx(scene);
+  paintCruiser(g, 6, 4, 0x3a2410, 0x1a100c);
+  g.fillStyle(0xffd23f, 1); g.fillRect(20, 36, 16, 6);
+  bake(g, 'boss-duke', 56, 86);
+
+  // war rig: armour plates, fuel tanks, night lamps
+  g = gfx(scene);
+  g.fillStyle(0x2a2a2a, 1); g.fillRect(6, 92, 16, 18); g.fillRect(50, 92, 16, 18);
   g.fillStyle(0x3a342c, 1); g.fillRoundedRect(6, 8, 60, 100, 6);
   g.fillStyle(0x6a6050, 1); g.fillRect(12, 16, 48, 14);
-  g.fillStyle(0xc45a18, 1); g.fillCircle(18, 70, 8); g.fillCircle(54, 70, 8);
-  g.fillStyle(0x2a2a2a, 1); g.fillRect(8, 88, 14, 16); g.fillRect(50, 88, 14, 16);
+  g.fillStyle(0xc45a18, 1); g.fillCircle(18, 70, 9); g.fillCircle(54, 70, 9);
+  g.fillStyle(0xffe08a, 1); g.fillRect(16, 6, 8, 4); g.fillRect(48, 6, 8, 4);
+  g.lineStyle(2, 0x8a8070, 1); g.strokeRect(10, 36, 52, 24);
   bake(g, 'boss-warrig', 72, 114);
 
-  // caravan rig
+  // caravan rig: holiday stripes, windows, roof rack
   g = gfx(scene);
+  g.fillStyle(0x333333, 1); g.fillRect(8, 114, 16, 16); g.fillRect(58, 114, 16, 16);
   g.fillStyle(0xe8e0d0, 1); g.fillRoundedRect(6, 8, 70, 120, 8);
   g.fillStyle(0x7aa0b8, 1); g.fillRect(14, 20, 22, 16); g.fillRect(46, 20, 22, 16);
   g.fillStyle(0xc45a40, 1); g.fillRect(10, 70, 62, 10);
-  g.fillStyle(0x333333, 1); g.fillRect(10, 108, 14, 14); g.fillRect(58, 108, 14, 14);
+  g.fillStyle(0x3a7aaa, 1); g.fillRect(10, 48, 62, 6);
+  g.fillStyle(0xc0c4c8, 1); g.fillRect(16, 4, 50, 6);
   bake(g, 'boss-caravan', 82, 134);
 
-  // Rage Reg 4WD, unbranded boxy
+  // Rage Reg 4WD, unbranded boxy, roof rack and snorkel
   g = gfx(scene);
-  g.fillStyle(0x3a5a38, 1); g.fillRoundedRect(8, 6, 44, 78, 6);
-  g.fillStyle(0x9fd3e8, 1); g.fillRect(14, 14, 32, 14);
-  g.fillStyle(0x1a1a1a, 1); g.fillRect(8, 64, 12, 16); g.fillRect(40, 64, 12, 16);
+  g.fillStyle(0x1a1a1a, 1); g.fillRect(6, 68, 14, 18); g.fillRect(40, 68, 14, 18);
+  g.fillStyle(0x3a5a38, 1); g.fillRoundedRect(8, 8, 44, 76, 6);
+  g.fillStyle(0x9fd3e8, 1); g.fillRect(14, 16, 32, 14);
   g.fillStyle(0xd0d0d0, 1); g.fillRect(12, 4, 36, 6);
-  bake(g, 'boss-reg', 60, 90);
+  g.fillStyle(0x2a2a2a, 1); g.fillRect(50, 20, 5, 28);
+  g.fillStyle(0xffe14a, 1); g.fillRect(14, 8, 8, 4); g.fillRect(38, 8, 8, 4);
+  bake(g, 'boss-reg', 60, 92);
 
-  // Clive bullbar rig
+  // Clive bullbar rig: cattle crate and chrome bar
   g = gfx(scene);
-  g.fillStyle(0x6a4a28, 1); g.fillRoundedRect(8, 10, 52, 92, 6);
-  g.fillStyle(0x9fd3e8, 1); g.fillRect(14, 22, 40, 14);
-  g.fillStyle(0xc0c4c8, 1); g.fillRect(6, 4, 56, 10);
-  g.fillStyle(0x1a1a1a, 1); g.fillRect(10, 84, 12, 14); g.fillRect(46, 84, 12, 14);
-  bake(g, 'boss-clive', 68, 108);
+  g.fillStyle(0x1a1a1a, 1); g.fillRect(8, 90, 14, 16); g.fillRect(46, 90, 14, 16);
+  g.fillStyle(0x6a4a28, 1); g.fillRoundedRect(8, 12, 52, 90, 6);
+  g.fillStyle(0x9fd3e8, 1); g.fillRect(14, 24, 40, 14);
+  g.fillStyle(0xc0c4c8, 1); g.fillRect(4, 4, 60, 12);
+  g.lineStyle(2, 0xc4a06a, 1); g.strokeRect(14, 48, 40, 32);
+  g.fillStyle(0xc4a06a, 1); g.fillEllipse(24, 64, 10, 8); g.fillEllipse(44, 64, 10, 8);
+  bake(g, 'boss-clive', 68, 110);
 }
 
 function portraitTextures(scene) {

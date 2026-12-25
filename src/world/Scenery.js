@@ -70,7 +70,7 @@ export default class Scenery {
       }
       const baseX = centerX(o.d) + o.side * o.offset;
       o.img.setPosition(baseX + (baseX - view.cx) * PARALLAX, -o.d);
-      o.img.setTint(zoneAt(o.d).farTint || 0xffffff);
+      o.img.setTint(zoneAt(o.d).id === 'snowy' ? 0xe7eef5 : (zoneAt(o.d).farTint || 0xffffff));
     }
   }
 }

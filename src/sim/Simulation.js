@@ -8,6 +8,7 @@ import {
 } from '../config.js';
 import EnemyManager from '../systems/EnemyManager.js';
 import BossFight from '../systems/BossFight.js';
+import FirePuddles from '../systems/FirePuddles.js';
 import CopManager from '../systems/CopManager.js';
 import River from '../objects/River.js';
 import { zoneAt, zoneName, zoneEnd, zoneStartDistance, lapIndex, lapMultiplier, zoneOrdinal } from '../world/Zones.js';
@@ -62,6 +63,7 @@ export default class Simulation {
     this.cops = new CopManager(this.scene);
     this.enemies = new EnemyManager(this.scene);
     this.fight = new BossFight(this.scene);
+    this.fires = new FirePuddles(this.scene);
     this.pendingZoneBanner = false;
     this.devBossQueued = !!opts.startBoss;
     this.rivers = [];
@@ -148,6 +150,7 @@ export default class Simulation {
     this.handleCollisions();
     this.cops.update(dt, this);
     this.enemies.update(dt, this);
+    this.fires.update(dt, this);
     this.checkNearMisses();
 
     if (!this.gameOver && !this.launchActive) {
@@ -292,7 +295,7 @@ export default class Simulation {
 
   triggerDevBoss() {
     if (!this.dev || this.gameOver) return;
-    if (this.fight.active) this.fight.abort();
+    if (this.fight.active) this.fight.abort(this);
     const zone = zoneAt(this.player.d);
     this.boss.hold();
     this.fight.start(zone.id, this, lapIndex(this.player.d));
@@ -547,7 +550,8 @@ export default class Simulation {
     p.heading = roadAngle(d);
     this.spawner.skipTo(d + 300);
     this.enemies?.skipTo(d);
-    this.fight?.abort();
+    this.fight?.abort(this);
+    this.fires?.clear();
     if (this.boss) this.boss.sync(d);
     this.spawner.nextRoadblockD = Math.max(this.spawner.nextRoadblockD, d + 4000);
     this.entities.cull(d - 100);

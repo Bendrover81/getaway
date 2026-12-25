@@ -18,7 +18,7 @@ export const GAME_WIDTH = 1280;
 export const GAME_HEIGHT = 720;
 
 // Replay / anti-cheat. Bump when simulation rules change.
-export const GAME_VERSION = '1.4.0';
+export const GAME_VERSION = '1.5.0';
 
 export const WEEKLY = {
   salt: 'GETAWAY-WEEK',
@@ -453,12 +453,12 @@ export const ROO = {
   // so on screen it is about 32px along the road and 62px nose-to-tail — smaller than the van (46x96).
   drawScale: 0.5,
   hitW: 44, hitH: 22,     // across the road x along the road; inside the scaled sprite, not the old oversized box
-  damage: 6,
-  speedLoss: 0.08,        // light bump: a few percent off the top, the run keeps flowing
+  damage: 2,
+  speedLoss: 0,           // comedy clip: the van never bogs down
 
-  // Hit reaction: the roo arcs up over the van (growing as it passes overhead),
-  // tumbles, and comes down behind you.
-  flingTime: 0.95,
+  // Hit reaction: the animal spins up toward the camera, shocked face first,
+  // then tumbles off to the side so the road ahead stays readable.
+  flingTime: 0.78,
   flingOver: 40,          // px ahead of the van at the top of the arc
   flingBehind: 300,       // px behind the van where the tumble ends
   flingHeight: 120,       // visual lift at the top (px)
@@ -530,7 +530,7 @@ export const TOPEND_COLORS = {
 export const BOSS = {
   approachSeconds: 20,
   placeholderSeconds: 16,
-  introSeconds: 1.7,
+  introSeconds: 2.4,
   defeatBonus: 4000,
   hitDamage: 1,
   driftDamage: 2,
@@ -539,6 +539,24 @@ export const BOSS = {
   spikeDamage: 2,
   scrapeDamage: 5,
   scrapeSpeedLoss: 0.04,
+  hurtCooldown: 0.34,
+  telegraphMin: 0.72,
+};
+
+export const FIRE = {
+  radius: 48,
+  life: 4.2,
+  damage: 3,
+  tick: 0.45,
+};
+
+export const WILDLIFE = {
+  firstD: 2400,
+  intervalStart: 2800,
+  intervalEnd: 1900,
+  damage: 2,
+  speedLoss: 0,
+  flingTime: 0.76,
 };
 
 // Zone enemies. Hits scrape; they never stop the van. Emu clips never slow.

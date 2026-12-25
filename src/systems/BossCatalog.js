@@ -1,44 +1,52 @@
-// Boss names, catchphrases, portraits. Plain English, no brand names.
+// Boss names, catchphrases, clues, portraits. Plain English, no brand names.
 export const BOSSES = {
   red: {
     id: 'kev', zone: 'red', name: 'BIG KEV',
     phrase: 'This road is mine.',
-    portrait: 'port-kev', music: 'kev', hp: 16, score: 4000,
+    clue: 'When the cab flashes, ram it or shoot it. The trailers are just bulk.',
+    portrait: 'port-kev', music: 'kev', hp: 28, score: 4000,
   },
   topend: {
     id: 'swoop', zone: 'topend', name: 'SERGEANT SWOOP',
     phrase: 'Eyes up. The sky is watching.',
-    portrait: 'port-swoop', music: 'swoop', hp: 14, score: 4200,
+    clue: 'When the searchlight locks on, shoot the spotlight and slide out of the beam.',
+    portrait: 'port-swoop', music: 'swoop', hp: 30, score: 4200,
   },
   kimberley: {
     id: 'ronnie', zone: 'kimberley', name: 'RONNIE THE ROO',
     phrase: 'Stand still and take the hit.',
-    portrait: 'port-ronnie', music: 'ronnie', hp: 14, score: 4400,
+    clue: 'He crouches before the hop. Drift-ram him as he lands.',
+    portrait: 'port-ronnie', music: 'ronnie', hp: 32, score: 4400,
   },
   pilbara: {
     id: 'duke', zone: 'pilbara', name: 'DUKE AND THE DINGO RIDERS',
     phrase: 'Ride or get run down.',
-    portrait: 'port-duke', music: 'duke', hp: 18, score: 4600,
+    clue: 'Oil the pack when they flash, then take Duke. Watch the flying chains.',
+    portrait: 'port-duke', music: 'duke', hp: 34, score: 4600,
   },
   nullarbor: {
     id: 'warlord', zone: 'nullarbor', name: 'THE WARLORD',
     phrase: 'Burn the highway.',
-    portrait: 'port-warlord', music: 'warlord', hp: 16, score: 4800,
+    clue: 'Molotovs leave fire on the road. Shoot the tanks on the rig.',
+    portrait: 'port-warlord', music: 'warlord', hp: 36, score: 4800,
   },
   coastal: {
     id: 'barry', zone: 'coastal', name: 'BARRY AND BERYL',
     phrase: 'Holiday traffic. Our rules.',
-    portrait: 'port-barry', music: 'barry', hp: 15, score: 5000,
+    clue: 'They chuck the holiday gear first. Drift-ram the caravan after the flash.',
+    portrait: 'port-barry', music: 'barry', hp: 38, score: 5000,
   },
   snowy: {
     id: 'reg', zone: 'snowy', name: 'RAGE REG',
     phrase: 'Get off my road.',
+    clue: 'Spin him out three times. Drift, pin, oil, or shoot after the flash.',
     portrait: 'port-reg', music: 'reg', hp: 3, score: 5200, spins: true,
   },
   queensland: {
     id: 'clive', zone: 'queensland', name: 'CATTLE BARON CLIVE',
     phrase: 'The herd owns this highway.',
-    portrait: 'port-clive', music: 'clive', hp: 16, score: 5400,
+    clue: 'The herd is a distraction. Hit Clive after the dust-up flash.',
+    portrait: 'port-clive', music: 'clive', hp: 40, score: 5400,
   },
 };
 

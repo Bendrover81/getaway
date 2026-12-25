@@ -12,14 +12,14 @@ import { audio } from './Audio.js';
 import { bus } from './bus.js';
 
 const ZONE_KINDS = {
-  red: ['emu'],
-  topend: ['dropbear'],
-  kimberley: ['emu', 'dropbear'],
+  red: [],
+  topend: [],
+  kimberley: [],
   pilbara: ['bikie'],
-  nullarbor: ['raider', 'emu'],
+  nullarbor: ['raider'],
   coastal: ['nomad', 'dog'],
   snowy: ['rager'],
-  queensland: ['emu', 'cattle'],
+  queensland: [],
 };
 
 export default class EnemyManager {
@@ -80,7 +80,8 @@ export default class EnemyManager {
       const lap = lapIndex(d);
       this.nextD += lerp(ENEMY.spacingStart, ENEMY.spacingEnd, diff) * rand(0.75, 1.25) / (1 + lap * 0.12);
       const zone = zoneAt(d).id;
-      const kinds = ZONE_KINDS[zone] || ['emu'];
+      const kinds = ZONE_KINDS[zone] || [];
+      if (!kinds.length) continue;
       const kind = kinds[randInt(0, kinds.length - 1)];
       this.spawnPack(kind, d, lap);
     }
@@ -127,7 +128,7 @@ export default class EnemyManager {
     this.shots.push({
       sprite, x: enemy.x, d: enemy.d,
       vx: (p.x - enemy.x) * 0.8, vd: -80,
-      life: 1.6, kind: enemy.kind,
+      life: 1.6, kind: enemy.kind, molotov: tex === 'hz-molotov',
     });
     audio.enemy(enemy.kind);
   }
@@ -143,10 +144,15 @@ export default class EnemyManager {
       const hit = Math.abs(s.x - p.x) < 28 && Math.abs(s.d - p.d) < 36 && !p.airborne && !p.dead;
       if (hit) {
         p.takeHit({ damage: 3, speedLoss: 0.03, x: s.x, y: -s.d, soft: true });
+        if (s.molotov) game.fires?.spawn(s.x, s.d);
         s.sprite.destroy();
         continue;
       }
-      if (s.life <= 0) { s.sprite.destroy(); continue; }
+      if (s.life <= 0) {
+        if (s.molotov) game.fires?.spawn(s.x, s.d);
+        s.sprite.destroy();
+        continue;
+      }
       keep.push(s);
     }
     this.shots = keep;

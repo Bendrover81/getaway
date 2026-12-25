@@ -10,6 +10,7 @@ export function dummySprite(tex = '') {
     texture: { key: tex },
     setDepth() { return spr; },
     setTint() { return spr; },
+    setTintFill() { return spr; },
     clearTint() { return spr; },
     setAngle(a) { spr.angle = a; return spr; },
     setScale() { return spr; },
@@ -37,6 +38,9 @@ export function dummyGraphics() {
   g.strokeRoundedRect = () => g;
   g.fillCircle = () => g;
   g.strokeCircle = () => g;
+  g.fillTriangle = () => g;
+  g.fillEllipse = () => g;
+  g.fillPoints = () => g;
   g.beginPath = () => g;
   g.moveTo = () => g;
   g.lineTo = () => g;
