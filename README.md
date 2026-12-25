@@ -58,7 +58,7 @@ The game is **1280x720** (16:9) and scales to fit your window. The car is locked
 | Restart             | Y                        | RESTART while paused, or tap game over      |
 | Controls            | title or pause menu      | CONTROLS button                             |
 
-`1`, `2` and `4` still fire oil, spikes and the gun until you bind those keys to something else. Every action can be rebound in the **Controls** menu (title screen, or pause during a run). The menu shows the current key, refuses a duplicate, and **Reset defaults** restores this table. Bindings are saved in `localStorage` (`getaway.controls`). On the title screen, the mute key does not start the run. Mute is saved in `localStorage`.
+`1`, `2` and `4` still fire oil, spikes and the gun until you bind those keys to something else. Every action can be rebound in the **Controls** menu (title screen, or pause during a run). The menu shows the current key, refuses a duplicate, and **Reset defaults** restores this table. Bindings are saved in `localStorage` (`getaway.controls`). The same menu cycles **TOUCH: AUTO / ON / OFF**. On a touch device, AUTO hides the on-screen DRIFT and TURBO buttons while a Bluetooth or USB gamepad is actively used. On the title screen, the mute key does not start the run. Mute is saved in `localStorage`.
 
 Braking (Down) is a counter, not a full stop: cops that are pinning you overshoot or run into each other, a tailgater takes brake-check damage, and your speed punches back as soon as you let go.
 
@@ -116,9 +116,12 @@ Braking (Down) is a counter, not a full stop: cops that are pinning you overshoo
   either road for the whole run (the Baja Rig is happy on the dirt). Same leaderboard, not a separate mode. Dirt is
   looser — it slides more easily — and it does **not** cost you speed. The open scrub between and beyond the roads is
   still the slow, bumpy outback.
-- **Crossings.** Just before the roads cross, each road has a ramp and a yellow jump sign. Hit it and you jump your
+- **Crossings.** Just before the roads cross, each road has a ramp. Every other crossing also has a red octagonal
+  Bendrover sign on the shoulder, well off the bitumen, dirt road, and crossover strip. Hit the ramp and you jump your
   own road: no damage, no slowdown, and the usual +5% speed kick. Traffic and cops on the other road pass underneath.
   Miss the ramp and you can drive straight through. There are no posts or trees on the approach or the landing.
+  A jump out of a drift stays over the road: sideways surge is clamped, and while airborne the van tracks the curve
+  underneath instead of sliding off into the scrub.
 - **The scrub is still drivable.** Red dirt runs past the roads. It is slower, dusty and bumpy. There is no wall: the
   further you go from both roads, the rougher it gets and the faster the chase gap drains, and at the extreme a gentle
   push steers you back.
@@ -137,14 +140,16 @@ Braking (Down) is a counter, not a full stop: cops that are pinning you overshoo
 - **Zone wildlife.** Each landscape has its own road animal: kangaroos in the Red Centre, saltwater crocs in
   Top End creeks plus water buffalo on the dry highway, dingoes in the Kimberley, emus in the Pilbara, wild
   camels on the Nullarbor, swooping magpies on the coastal highway, wombats and drop bears in the Snowies, and
-  stray bulls in Queensland cattle country. Clip one and the van keeps its speed. The animal spins up toward
-  the camera with a shocked cartoon face, then tumbles off to the side so the road ahead stays readable.
-  Miss the Top End bridge and veer into the creek and the crocs still snap.
+  smaller feral hogs in Queensland. Each animal has a lively gait: bounding hops, heavy strides, gallops, long-legged
+  sprints, swinging camel walks, flapping magpie dives, wombat waddles, tumbling drop bears, and hog dust puffs.
+  Clip one and the van keeps its speed. The animal spins up toward the camera with a shocked cartoon face, then
+  tumbles off to the side so the road ahead stays readable.
+  Miss the Top End bridge and veer into the creek and the crocs still snap, tails and jaws working.
 
 - **Zones**: one lap is eight landscapes, about 6 minutes each at a steady pace, then the lap starts again.
   Order: **Red Centre**, **Top End**, **Kimberley gorges**, **Pilbara mining town**, **Nullarbor**,
   **Coastal highway**, **Snowy Mountains**, **Queensland cattle country**. Each has its own colours,
-  roadside props and traffic mix. The dirt road, crossing ramps and jump signs are in every zone, and
+  roadside props and traffic mix. The dirt road, crossing ramps and Bendrover crossroads signs are in every zone, and
   trees and posts stay off the jumps. The first time a run reaches a zone it shows
   **NEW ZONE REACHED: <ZONE>** and plays a short sting. That banner does not come back on later laps.
   There is no map and no preview of the next zone.
@@ -178,8 +183,11 @@ Braking (Down) is a counter, not a full stop: cops that are pinning you overshoo
   Each boss telegraphs an attack, then strikes. Hits flash, and defeat pays a big score bonus before the
   next zone begins. The hook is `BossGate` (`src/systems/BossGate.js`):
   `active` starts the fight, `hold()` keeps the theme up, and `finish()` hands back to the zone music.
-  Zone enemies match the landscape: bikies, raiders, grey nomads, and road ragers. Molotovs leave a
-  burning puddle on the bitumen.
+  Zone enemies match the landscape: bikies, raiders, grey nomads, and road ragers. Molotovs burst into
+  burning puddles on the bitumen. Big Kev snakes his trailers across the highway; dirt-road jumps let you
+  shoot over them. Sergeant Swoop banks smoothly and can only be hit from a jump, dropping bouncing pipe
+  bombs that leave scorch marks. Ronnie the Roo hops high and slams a readable landing shadow. Road Hog,
+  a tusked razorback, charges Queensland.
 - **Day and night**: one lap is one day. Sunrise in the Red Centre, midday through the Top End, sunset
   around the Pilbara, night on the Nullarbor, dawn by Queensland. At night the van's headlights light
   the road and the cops' red and blue lights wash across it. The darkening sits under the cars, so

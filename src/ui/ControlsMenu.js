@@ -7,6 +7,7 @@ import {
   ACTIONS, bindingLabel, setBinding, resetBindings, codeFromEvent,
   pushMenu, popMenu, setCapturing,
 } from '../input/bindings.js';
+import { cycleTouchMode, touchModeLabel } from '../input/touchOverlay.js';
 
 const FONT = 'Arial, Helvetica, sans-serif';
 
@@ -73,21 +74,22 @@ export default class ControlsMenu {
     });
 
     const btn = (cx, labelStr) => {
-      const w = 220, h = 44;
+      const w = 200, h = 44;
       const x = cx - w / 2, y = cardY + cardH - 58;
       g.fillStyle(0x2c241c, 1).fillRoundedRect(x, y, w, h, 10);
       g.lineStyle(2, 0xffd84a, 1).strokeRoundedRect(x + 1, y + 1, w - 2, h - 2, 9);
       const t = text(cx, y + h / 2, 16, '#ffe08a', labelStr);
       return { bounds: { x, y, w, h }, t };
     };
-    this.resetBtn = btn(W / 2 - 130, 'RESET DEFAULTS');
-    this.backBtn = btn(W / 2 + 130, 'BACK');
+    this.resetBtn = btn(W / 2 - 230, 'RESET DEFAULTS');
+    this.touchBtn = btn(W / 2, touchModeLabel());
+    this.backBtn = btn(W / 2 + 230, 'BACK');
 
     this.highlight = this.scene.add.graphics();
     this.root = this.scene.add.container(0, 0, [
       g, this.highlight, title, help, this.noteText,
       ...this.rows.flatMap((r) => [r.label, r.key]),
-      this.resetBtn.t, this.backBtn.t,
+      this.resetBtn.t, this.touchBtn.t, this.backBtn.t,
     ]).setDepth(depth).setScrollFactor(0);
     this.refresh();
   }
@@ -107,6 +109,7 @@ export default class ControlsMenu {
       r.label.setColor(on ? '#ffffff' : '#f4f1ea');
     });
     this.noteText.setText(this.note);
+    this.touchBtn?.t?.setText(touchModeLabel());
   }
 
   beginCapture(i = this.index) {
@@ -154,6 +157,12 @@ export default class ControlsMenu {
       this.captureId = null;
       setCapturing(false);
       this.note = 'Defaults restored.';
+      this.refresh();
+      return true;
+    }
+    if (hit(this.touchBtn.bounds)) {
+      cycleTouchMode();
+      this.note = 'Touch overlay setting saved.';
       this.refresh();
       return true;
     }

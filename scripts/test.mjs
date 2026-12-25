@@ -275,7 +275,7 @@ for (let z = 1; z <= 8; z++) {
       if (nan) break;
       if (Date.now() - t0 > 5000) { threw = 'timeout'; break; }
     }
-    if (!threw && !nan && sim.fight.active) {
+      if (!threw && !nan && sim.fight.active) {
       if (sim.fight.def?.spins) {
         for (let i = 0; i < 4 && sim.fight.active; i++) {
           sim.fight.addSpin(sim);
@@ -283,7 +283,10 @@ for (let z = 1; z <= 8; z++) {
         }
       } else {
         let guard = 0;
-        while (sim.fight.active && guard++ < 80) sim.fight.hurt(sim, 4, 'gun');
+        while (sim.fight.active && guard++ < 80) {
+          if (sim.fight.def?.id === 'swoop') sim.player.air.start(1.2, 80);
+          sim.fight.hurt(sim, 4, 'gun');
+        }
       }
       for (let t = 0; t < 30; t++) sim.step(bossDriver(t));
     }
@@ -310,6 +313,133 @@ for (let z = 1; z <= 8; z++) {
     threw = e && (e.message || String(e));
   }
   check('dropbear latch does not throw', !threw, threw || '');
+}
+
+// --- Build 8: bosses, jump physics, touch overlay ---
+{
+  const sim = new Simulation({
+    seed: 801, mode: 'practice', vehicleId: 'van', headless: true, dev: true, startZone: '1', startBoss: true,
+  });
+  const input = { throttle: true, brake: false, steer: 0, handbrake: false, turbo: false, oil: false, spikes: false, gun: false };
+  for (let t = 0; t < 60 * 5; t++) sim.step(input);
+  const trailers = sim.fight.parts.filter((p) => p.tex === 'boss-kev-trailer');
+  const spread = trailers.length >= 2 ? Math.abs(trailers[0].dx - trailers[trailers.length - 1].dx) : 0;
+  check('big kev snakes trailers', sim.fight.def?.id === 'kev' && trailers.length >= 3 && spread > 8, `spread=${spread} n=${trailers.length}`);
+  const dirtRamps = sim.entities.all.filter((e) => e.group === 'ramp' || e.constructor?.name === 'Ramp');
+  check('big kev dirt jump ramps', dirtRamps.length >= 1, `ramps=${dirtRamps.length}`);
+}
+
+{
+  const sim = new Simulation({
+    seed: 802, mode: 'practice', vehicleId: 'van', headless: true, dev: true, startZone: '2', startBoss: true,
+  });
+  const input = { throttle: true, brake: false, steer: 0, handbrake: false, turbo: false, oil: false, spikes: false, gun: false };
+  let maxJump = 0;
+  let prevX = null;
+  let chopJump = 0;
+  for (let t = 0; t < 60 * 8; t++) {
+    sim.step(input);
+    if (!sim.fight.active) continue;
+    const part = sim.fight.parts[0];
+    if (part && prevX != null) chopJump = Math.max(chopJump, Math.abs(part.x - prevX));
+    if (part) prevX = part.x;
+    maxJump = Math.max(maxJump, chopJump);
+  }
+  check('swoop smooth motion', sim.fight.def?.id === 'swoop' && maxJump < 80, `jump=${maxJump}`);
+  const hp0 = sim.fight.hp;
+  const grounded = sim.fight.fire(sim);
+  check('swoop ground gun misses', grounded === false && sim.fight.hp === hp0, `fired=${grounded} hp=${sim.fight.hp}`);
+  sim.player.air.start(1.1, 70);
+  const airHit = sim.fight.fire(sim);
+  check('swoop jump-only hit', airHit === true && sim.fight.hp < hp0, `fired=${airHit} hp=${sim.fight.hp}/${hp0}`);
+  let pipes = 0;
+  let bounced = false;
+  for (let t = 0; t < 60 * 4; t++) {
+    sim.step(input);
+    for (const s of sim.fight.shots) {
+      if (s.kind === 'pipe') {
+        pipes++;
+        if ((s.bounces || 0) >= 1) bounced = true;
+      }
+    }
+  }
+  check('swoop bouncing pipe bombs', pipes > 0 && bounced, `pipes=${pipes} bounced=${bounced}`);
+}
+
+{
+  const sim = new Simulation({
+    seed: 803, mode: 'practice', vehicleId: 'van', headless: true, dev: true, startZone: '3', startBoss: true,
+  });
+  const input = { throttle: true, brake: false, steer: 0, handbrake: false, turbo: false, oil: false, spikes: false, gun: false };
+  let peak = 0;
+  for (let t = 0; t < 60 * 9; t++) {
+    sim.step(input);
+    peak = Math.max(peak, sim.fight.roo?.height || 0);
+  }
+  check('ronnie hops with height', sim.fight.def?.id === 'ronnie' && peak > 20, `peak=${peak}`);
+}
+
+{
+  const sim = new Simulation({
+    seed: 805, mode: 'practice', vehicleId: 'van', headless: true, dev: true, startZone: '5', startBoss: true,
+  });
+  const input = { throttle: true, brake: false, steer: 0, handbrake: false, turbo: false, oil: false, spikes: false, gun: false };
+  let sawFire = false;
+  for (let t = 0; t < 60 * 10; t++) {
+    sim.step(input);
+    if (sim.fires.list.length > 0 || sim.fight.shots.some((s) => s.molotov)) sawFire = true;
+  }
+  check('warlord fire puddles', sim.fight.def?.id === 'warlord' && sawFire,
+    `fires=${sim.fires.list.length} shots=${sim.fight.shots.length}`);
+}
+
+{
+  const sim = new Simulation({
+    seed: 808, mode: 'practice', vehicleId: 'van', headless: true, dev: true, startZone: '8', startBoss: true,
+  });
+  const input = { throttle: true, brake: false, steer: 0.1, handbrake: false, turbo: false, oil: false, spikes: false, gun: false };
+  let nan = false;
+  for (let t = 0; t < 60 * 6; t++) {
+    sim.step(input);
+    if (sim.fight.parts[0] && (!Number.isFinite(sim.player.x) || !Number.isFinite(sim.fight.parts[0]?.x))) nan = true;
+  }
+  check('zone 8 road hog', sim.fight.def?.id === 'roadhog' && sim.fight.def?.name === 'ROAD HOG');
+  check('road hog runs clean', !nan && sim.fight.active);
+}
+
+{
+  const { wildlifeForZone } = await import('../src/objects/Wildlife.js');
+  check('zone 8 wildlife hogs', wildlifeForZone('queensland') === 'hog');
+}
+
+{
+  const sim = new Simulation({ seed: 88, mode: 'practice', vehicleId: 'van', headless: true });
+  const go = { throttle: true, brake: false, steer: 0, handbrake: false, turbo: false, oil: false, spikes: false, gun: false };
+  for (let t = 0; t < 220; t++) sim.step(go);
+  const p = sim.player;
+  p.drifting = true;
+  p.slideTime = 1.1;
+  p.driftPoints = 40;
+  p.heading = 0.7;
+  p.vel.x = 520;
+  p.vel.f = 980;
+  const beforeLat = Math.abs(p.vel.x);
+  p.launch(Math.hypot(p.vel.x, p.vel.f));
+  const afterLat = Math.abs(p.vel.x);
+  check('drift takeoff clamps sideways surge', afterLat < beforeLat * 0.35 && afterLat < 140, `lat ${beforeLat} -> ${afterLat}`);
+  const startOff = p.x - (await import('../src/world/RoadPath.js')).centerX(p.d);
+  for (let t = 0; t < 40; t++) sim.step(go);
+  const { centerX } = await import('../src/world/RoadPath.js');
+  const midOff = p.airborne ? p.x - centerX(p.d) : startOff;
+  check('airborne stays aligned over curve', p.airborne ? Math.abs(midOff - p.airOff) < 36 : true, `off=${midOff} airOff=${p.airOff}`);
+}
+
+{
+  const { touchOverlayVisible } = await import('../src/input/touchOverlay.js');
+  check('touch overlay auto shows on touch', touchOverlayVisible({ touchDevice: true, mode: 'auto' }) === true);
+  check('touch overlay hides for active gamepad', touchOverlayVisible({ touchDevice: true, gamepadActive: true, mode: 'auto' }) === false);
+  check('touch overlay on overrides gamepad hide', touchOverlayVisible({ touchDevice: true, gamepadActive: true, mode: 'on' }) === true);
+  check('touch overlay off hides', touchOverlayVisible({ touchDevice: true, mode: 'off' }) === false);
 }
 
 // --- Build 6: demo cap, transparency page, launch hooks ---

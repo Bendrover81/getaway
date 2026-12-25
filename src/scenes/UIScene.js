@@ -16,6 +16,8 @@ import { isColourblind, toggleColourblind, quality, toggleQuality, CB, formatSco
 import { pickupTex } from '../objects/Pickup.js';
 import { createPlate } from '../art/plate.js';
 import { clearDrivingTouch, touchState } from '../input/touchState.js';
+import { gamepadActive, pollGamepad } from '../input/gamepad.js';
+import { loadTouchMode, touchOverlayVisible } from '../input/touchOverlay.js';
 import ControlsMenu from '../ui/ControlsMenu.js';
 import { bindingLabel, controlsHint, keyLabel, primaryKey, onBindingsChange } from '../input/bindings.js';
 import { clamp, lerp, rand } from '../utils/math.js';
@@ -204,6 +206,7 @@ export default class UIScene extends Phaser.Scene {
     this.input.on('pointerdown', (pointer) => this.onPointerDown(pointer));
 
     this.showTouch = !!(this.sys.game.device.input.touch) || /[?&]touch/.test(location.search);
+    this.touchForced = /[?&]touch/.test(location.search);
     this.pendingOver = 0;
   }
 
@@ -286,6 +289,17 @@ export default class UIScene extends Phaser.Scene {
   }
 
   // ---- touch ---------------------------------------------------------------
+  overlayVisible() {
+    pollGamepad(1 / 60);
+    return touchOverlayVisible({
+      touchDevice: !!(this.sys.game.device.input.touch),
+      touchForced: !!this.touchForced,
+      touchUsed: !!touchState.used,
+      gamepadActive: gamepadActive(),
+      mode: loadTouchMode(),
+    });
+  }
+
   readTouch() {
     this.releaseSwallowed();
     // While the run is frozen, a finger on the screen must not become gas on resume.
@@ -327,7 +341,10 @@ export default class UIScene extends Phaser.Scene {
   drawTouchButtons() {
     const g = this.btnG;
     g.clear();
-    if (!(this.showTouch || touchState.used)) return;
+    const show = this.overlayVisible();
+    BTN_DRIFT.text?.setVisible(show);
+    BTN_TURBO.text?.setVisible(show);
+    if (!show) return;
     const draw = (b, color, label, down) => {
       g.fillStyle(color, down ? 0.55 : 0.25).fillCircle(b.x, b.y, b.r);
       g.lineStyle(4, color, 0.9).strokeCircle(b.x, b.y, b.r);

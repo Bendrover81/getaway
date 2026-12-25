@@ -245,16 +245,30 @@ function bossTextures(scene) {
   g.fillStyle(0xffffff, 1); g.fillCircle(10, 10, 6);
   bake(g, 'boss-chopper-strobe', 20, 20);
 
-  // giant roo: big hind feet, ears, tail
+  // Ronnie: muscular kangaroo — long hind legs, thick tail, upright ears, snout, boxing paws
   g = gfx(scene);
-  g.fillStyle(0x7a3e1a, 1); g.fillEllipse(40, 96, 10, 28);
-  g.fillStyle(0xb07a4a, 1); g.fillEllipse(40, 68, 38, 52);
-  g.fillStyle(0xc49262, 1); g.fillCircle(40, 30, 18);
-  g.fillStyle(0x8a5a32, 1); g.fillTriangle(28, 16, 20, 2, 34, 14); g.fillTriangle(52, 16, 60, 2, 46, 14);
-  g.fillStyle(0x1a1008, 1); g.fillCircle(34, 30, 3); g.fillCircle(46, 30, 3);
-  g.fillStyle(0x3a2210, 1); g.fillEllipse(18, 78, 16, 28); g.fillEllipse(62, 78, 16, 28);
-  g.fillStyle(0xb07a4a, 1); g.fillEllipse(24, 52, 10, 16); g.fillEllipse(56, 52, 10, 16);
-  bake(g, 'boss-roo', 80, 112);
+  g.fillStyle(0x5a3014, 1); g.fillEllipse(40, 118, 12, 36);
+  g.fillStyle(0x8a4e24, 1); g.fillEllipse(40, 116, 9, 32);
+  g.fillStyle(0x3a2210, 1); g.fillEllipse(16, 78, 18, 40); g.fillEllipse(64, 78, 18, 40);
+  g.fillStyle(0x6a3a18, 1); g.fillEllipse(18, 96, 14, 22); g.fillEllipse(62, 96, 14, 22);
+  g.fillStyle(0xb86a38, 1); g.fillEllipse(40, 70, 40, 54);
+  g.fillStyle(0xd49258, 1); g.fillEllipse(40, 74, 22, 32);
+  g.fillStyle(0x8a4e24, 1); g.fillEllipse(22, 52, 12, 20); g.fillEllipse(58, 52, 12, 20);
+  g.fillStyle(0xc47a42, 1); g.fillCircle(18, 44, 7); g.fillCircle(62, 44, 7);
+  g.fillStyle(0xc47a42, 1); g.fillEllipse(40, 28, 22, 26);
+  g.fillStyle(0xe0b080, 1); g.fillEllipse(40, 16, 12, 12);
+  g.fillStyle(0x2a1408, 1); g.fillCircle(40, 10, 2.6);
+  g.fillStyle(0x7a3e1a, 1); g.fillEllipse(28, 8, 7, 22); g.fillEllipse(52, 8, 7, 22);
+  g.fillStyle(0xf0c4a0, 1); g.fillEllipse(28, 8, 3, 14); g.fillEllipse(52, 8, 3, 14);
+  g.fillStyle(0x1a1008, 1); g.fillCircle(33, 26, 2.6); g.fillCircle(47, 26, 2.6);
+  bake(g, 'boss-roo', 80, 140);
+  g = gfx(scene);
+  g.fillStyle(0x000000, 0.5); g.fillEllipse(36, 16, 64, 24);
+  bake(g, 'boss-roo-shadow', 72, 32);
+  g = gfx(scene);
+  g.fillStyle(0xffe08a, 0.22); g.fillEllipse(40, 22, 72, 36);
+  g.lineStyle(3, 0xffb02e, 0.85); g.strokeEllipse(40, 22, 68, 32);
+  bake(g, 'boss-roo-land', 80, 44);
 
   // Duke: bigger cruiser, gold tank, leather rider
   g = gfx(scene);
@@ -292,15 +306,28 @@ function bossTextures(scene) {
   g.fillStyle(0xffe14a, 1); g.fillRect(14, 8, 8, 4); g.fillRect(38, 8, 8, 4);
   bake(g, 'boss-reg', 60, 92);
 
-  // Clive bullbar rig: cattle crate and chrome bar
+  // Road Hog: massive tusked razorback, pumping legs, bristled ridge
   g = gfx(scene);
-  g.fillStyle(0x1a1a1a, 1); g.fillRect(8, 90, 14, 16); g.fillRect(46, 90, 14, 16);
-  g.fillStyle(0x6a4a28, 1); g.fillRoundedRect(8, 12, 52, 90, 6);
-  g.fillStyle(0x9fd3e8, 1); g.fillRect(14, 24, 40, 14);
-  g.fillStyle(0xc0c4c8, 1); g.fillRect(4, 4, 60, 12);
-  g.lineStyle(2, 0xc4a06a, 1); g.strokeRect(14, 48, 40, 32);
-  g.fillStyle(0xc4a06a, 1); g.fillEllipse(24, 64, 10, 8); g.fillEllipse(44, 64, 10, 8);
-  bake(g, 'boss-clive', 68, 110);
+  g.fillStyle(0x2a1a10, 1); g.fillEllipse(46, 78, 58, 78);
+  g.fillStyle(0x5a3824, 1); g.fillEllipse(46, 80, 52, 72);
+  g.fillStyle(0x3a2418, 1); g.fillEllipse(46, 86, 18, 40);
+  g.fillStyle(0x4a3020, 1); g.fillEllipse(46, 32, 30, 28);
+  g.fillStyle(0xc4a070, 1); g.fillEllipse(46, 16, 18, 14);
+  g.fillStyle(0x2a1408, 1); g.fillEllipse(46, 12, 8, 6);
+  g.fillStyle(0x3a2418, 1); g.fillTriangle(32, 28, 26, 18, 38, 26); g.fillTriangle(60, 28, 66, 18, 54, 26);
+  g.fillStyle(0xf0e0b8, 1);
+  g.fillTriangle(34, 20, 28, 14, 40, 18);
+  g.fillTriangle(58, 20, 64, 14, 52, 18);
+  g.fillStyle(0x1a1008, 1); g.fillCircle(36, 32, 3.2); g.fillCircle(56, 32, 3.2);
+  g.fillStyle(0x2a1a10, 1);
+  g.fillRoundedRect(20, 108, 10, 28, 3); g.fillRoundedRect(34, 114, 10, 28, 3);
+  g.fillRoundedRect(50, 114, 10, 28, 3); g.fillRoundedRect(64, 108, 10, 28, 3);
+  g.lineStyle(4, 0x3a2418, 1); g.lineBetween(46, 112, 46, 142);
+  g.fillStyle(0x6a4430, 1);
+  for (let i = 0; i < 5; i++) g.fillTriangle(40, 52 + i * 8, 46, 44 + i * 8, 52, 52 + i * 8);
+  g.generateTexture('boss-roadhog', 92, 148);
+  g.generateTexture('boss-clive', 92, 148);
+  g.destroy();
 }
 
 function portraitTextures(scene) {
@@ -356,10 +383,15 @@ function portraitTextures(scene) {
     g.fillStyle(0x1a1008, 1); g.fillCircle(40, 50, 4); g.fillCircle(56, 50, 4);
     g.lineStyle(3, 0x8a2020, 1); g.lineBetween(36, 66, 60, 66);
   });
+  face('port-roadhog', (g) => {
+    g.fillStyle(0x4a3020, 1); g.fillCircle(48, 54, 26);
+    g.fillStyle(0xc4a070, 1); g.fillEllipse(48, 62, 14, 10);
+    g.fillStyle(0xe8d8b0, 1); g.fillTriangle(30, 58, 22, 50, 36, 56); g.fillTriangle(66, 58, 74, 50, 60, 56);
+    g.fillStyle(0x1a1008, 1); g.fillCircle(38, 50, 3); g.fillCircle(58, 50, 3);
+  });
   face('port-clive', (g) => {
-    g.fillStyle(0xc48a58, 1); g.fillCircle(48, 52, 24);
-    g.fillStyle(0x6a4a28, 1); g.fillRect(22, 24, 52, 14);
-    g.fillStyle(0x1a1008, 1); g.fillCircle(40, 52, 3); g.fillCircle(56, 52, 3);
-    g.fillStyle(0xc0c4c8, 1); g.fillRect(20, 76, 56, 8);
+    g.fillStyle(0x4a3020, 1); g.fillCircle(48, 54, 26);
+    g.fillStyle(0xe8d8b0, 1); g.fillTriangle(30, 58, 22, 50, 36, 56); g.fillTriangle(66, 58, 74, 50, 60, 56);
+    g.fillStyle(0x1a1008, 1); g.fillCircle(38, 50, 3); g.fillCircle(58, 50, 3);
   });
 }

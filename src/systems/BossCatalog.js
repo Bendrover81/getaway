@@ -3,19 +3,19 @@ export const BOSSES = {
   red: {
     id: 'kev', zone: 'red', name: 'BIG KEV',
     phrase: 'This road is mine.',
-    clue: 'When the cab flashes, ram it or shoot it. The trailers are just bulk.',
+    clue: 'Dive onto the dirt jumps and shoot over his swinging trailers.',
     portrait: 'port-kev', music: 'kev', hp: 28, score: 4000,
   },
   topend: {
     id: 'swoop', zone: 'topend', name: 'SERGEANT SWOOP',
     phrase: 'Eyes up. The sky is watching.',
-    clue: 'When the searchlight locks on, shoot the spotlight and slide out of the beam.',
+    clue: 'Hit the jumps to get a clear shot at the chopper. Watch the bouncing pipe bombs.',
     portrait: 'port-swoop', music: 'swoop', hp: 30, score: 4200,
   },
   kimberley: {
     id: 'ronnie', zone: 'kimberley', name: 'RONNIE THE ROO',
     phrase: 'Stand still and take the hit.',
-    clue: 'He crouches before the hop. Drift-ram him as he lands.',
+    clue: 'Watch the landing shadow. He crouches, then slams down on your lane.',
     portrait: 'port-ronnie', music: 'ronnie', hp: 32, score: 4400,
   },
   pilbara: {
@@ -27,7 +27,7 @@ export const BOSSES = {
   nullarbor: {
     id: 'warlord', zone: 'nullarbor', name: 'THE WARLORD',
     phrase: 'Burn the highway.',
-    clue: 'Molotovs leave fire on the road. Shoot the tanks on the rig.',
+    clue: 'Molotovs burst into burning puddles. Steer around the fire and shoot the tanks.',
     portrait: 'port-warlord', music: 'warlord', hp: 36, score: 4800,
   },
   coastal: {
@@ -43,10 +43,10 @@ export const BOSSES = {
     portrait: 'port-reg', music: 'reg', hp: 3, score: 5200, spins: true,
   },
   queensland: {
-    id: 'clive', zone: 'queensland', name: 'CATTLE BARON CLIVE',
-    phrase: 'The herd owns this highway.',
-    clue: 'The herd is a distraction. Hit Clive after the dust-up flash.',
-    portrait: 'port-clive', music: 'clive', hp: 40, score: 5400,
+    id: 'roadhog', zone: 'queensland', name: 'ROAD HOG',
+    phrase: 'This highway is my wallow.',
+    clue: 'He snorts, then charges. Drift-ram or shoot after the flash.',
+    portrait: 'port-roadhog', music: 'clive', hp: 40, score: 5400,
   },
 };
 

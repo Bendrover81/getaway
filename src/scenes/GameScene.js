@@ -28,6 +28,7 @@ import { currentWeekly } from '../sim/weekly.js';
 import { randomSeed } from '../sim/rng.js';
 import { FIXED_DT, MAX_STEPS_PER_FRAME, TICK_HZ } from '../sim/clock.js';
 import { clearDrivingTouch, touchState } from '../input/touchState.js';
+import { pollGamepad } from '../input/gamepad.js';
 import { keysFor, onBindingsChange, matchesAction, menuIsOpen, codeFromEvent, isPrimary } from '../input/bindings.js';
 import { clamp, rand } from '../utils/math.js';
 import { submitCompletedRun, submitSnapshot } from '../chain/submit.js';
@@ -373,19 +374,20 @@ export default class GameScene extends Phaser.Scene {
   readInput() {
     if (this.sim?.gameOver) return { throttle: false, brake: false, steer: 0, handbrake: false, turbo: false, oil: false, spikes: false, gun: false };
     const down = (keys) => keys.some((k) => k.isDown);
+    const pad = pollGamepad(1 / 60);
     let steer = 0;
-    if (down(this.keys.left) || touchState.left) steer -= 1;
-    if (down(this.keys.right) || touchState.right) steer += 1;
-    const brake = down(this.keys.down);
+    if (down(this.keys.left) || touchState.left || pad.steer < 0) steer -= 1;
+    if (down(this.keys.right) || touchState.right || pad.steer > 0) steer += 1;
+    const brake = down(this.keys.down) || pad.brake;
     return {
       steer,
       brake,
-      throttle: down(this.keys.up) || (touchState.any && !brake),
-      handbrake: down(this.keys.handbrake) || touchState.handbrake,
-      turbo: down(this.keys.turbo) || touchState.turbo,
-      oil: down(this.keys.useOil) || !!touchState.useOil,
-      spikes: down(this.keys.useSpikes) || !!touchState.useSpikes,
-      gun: down(this.keys.shoot) || !!touchState.shoot,
+      throttle: down(this.keys.up) || pad.throttle || (touchState.any && !brake),
+      handbrake: down(this.keys.handbrake) || touchState.handbrake || pad.handbrake,
+      turbo: down(this.keys.turbo) || touchState.turbo || pad.turbo,
+      oil: down(this.keys.useOil) || !!touchState.useOil || pad.oil,
+      spikes: down(this.keys.useSpikes) || !!touchState.useSpikes || pad.spikes,
+      gun: down(this.keys.shoot) || !!touchState.shoot || pad.gun,
     };
   }
 

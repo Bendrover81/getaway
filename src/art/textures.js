@@ -809,17 +809,39 @@ function polishTextures(scene) {
 }
 
 function jumpSign(scene) {
+  bendSign(scene);
+}
+
+/** Red octagonal stop-style sign with a white bend-over pictogram. */
+function bendSign(scene) {
   const g = gfx(scene);
-  g.fillStyle(0x000000, 0.3); g.fillRect(6, 8, 40, 40);
-  g.fillStyle(0x3a2a1a, 1); g.fillRect(23, 22, 4, 28);
-  g.fillStyle(0x111111, 1);
-  g.fillPoints([{ x: 25, y: 0 }, { x: 50, y: 25 }, { x: 25, y: 50 }, { x: 0, y: 25 }], true);
-  g.fillStyle(0xffd21a, 1);
-  g.fillPoints([{ x: 25, y: 4 }, { x: 46, y: 25 }, { x: 25, y: 46 }, { x: 4, y: 25 }], true);
-  g.fillStyle(0x111111, 1);
-  g.fillTriangle(25, 10, 36, 22, 14, 22);
-  g.fillTriangle(25, 20, 36, 32, 14, 32);
-  bake(g, 'jump-sign', 52, 52);
+  const oct = (cx, cy, r) => {
+    const pts = [];
+    for (let i = 0; i < 8; i++) {
+      const a = Math.PI / 8 + (i * Math.PI) / 4;
+      pts.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+    }
+    return pts;
+  };
+  g.fillStyle(0x000000, 0.28); g.fillPoints(oct(46, 40, 36), true);
+  g.fillStyle(0x8a9098, 1); g.fillRect(41, 70, 8, 32);
+  g.fillStyle(0xd5dbe2, 1); g.fillRect(43, 70, 3, 32);
+  g.fillStyle(0xffffff, 1); g.fillPoints(oct(44, 38, 35), true);
+  g.fillStyle(0xc41818, 1); g.fillPoints(oct(44, 38, 30), true);
+  // White crawling / bend-over stick figure: head on the right, arched back, hands and knees down.
+  g.fillStyle(0xffffff, 1);
+  g.fillCircle(60, 28, 5.2);
+  g.lineStyle(3.6, 0xffffff, 1);
+  g.lineBetween(55, 32, 40, 38);
+  g.lineBetween(40, 38, 30, 48);
+  g.lineBetween(40, 38, 38, 52);
+  g.lineBetween(30, 48, 22, 52);
+  g.lineBetween(38, 52, 46, 54);
+  g.fillCircle(22, 52, 2.4);
+  g.fillCircle(46, 54, 2.4);
+  g.generateTexture('bend-sign', 88, 104);
+  g.generateTexture('jump-sign', 88, 104);
+  g.destroy();
 }
 
 function sideGun(scene) {
