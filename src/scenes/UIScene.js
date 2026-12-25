@@ -271,6 +271,7 @@ export default class UIScene extends Phaser.Scene {
       if (this.swallowed?.has(p.id)) continue;
       if (this.pauseBtn?.visible && this.hits(p, this.pauseBtnBounds, 14)) continue;
       if (this.hits(p, MUTE_BTN, 10)) continue;
+      if (this.devEngineBtns && this.devEngineBtns.some((btn) => this.hits(p, btn, 6))) continue;
       if (this.pauseOverlay?.visible && (this.hits(p, this.resumeBounds) || this.hits(p, this.restartBounds))) continue;
       any = true;
       // inventory boxes are touch buttons (oil, spikes, turbo hold, gun)
@@ -804,6 +805,15 @@ export default class UIScene extends Phaser.Scene {
       audio.toggleMute();
       return;
     }
+    if (this.devEngineBtns) {
+      for (const btn of this.devEngineBtns) {
+        if (this.hits(pointer, btn, 6)) {
+          this.swallow(pointer);
+          audio.setEngineProfile(btn.id);
+          return;
+        }
+      }
+    }
     if (this.pauseOverlay?.visible) {
       if (this.hits(pointer, this.controlsBounds, 6)) {
         this.swallow(pointer);
@@ -1097,6 +1107,9 @@ UIScene.prototype.drawBossHud = function (s) {
 UIScene.prototype.drawDevHud = function (s) {
   if (!s.dev) {
     if (this.devHud) this.devHud.setVisible(false);
+    if (this.devEngineG) this.devEngineG.setVisible(false);
+    if (this.devEngineLabels) for (const t of this.devEngineLabels) t.setVisible(false);
+    this.devEngineBtns = null;
     return;
   }
   if (!this.devHud) {
@@ -1104,7 +1117,30 @@ UIScene.prototype.drawDevHud = function (s) {
       fontFamily: FONT, fontSize: '12px', fontStyle: 'bold', color: '#9be7ff', stroke: '#000', strokeThickness: 3,
     }).setOrigin(0, 1).setDepth(70);
   }
-  this.devHud.setText(`DEV  INELIGIBLE  zone ${s.dev.zone}  ] next  B boss`).setVisible(true);
+  this.devHud.setText(`DEV  zone ${s.dev.zone}  ] next  B boss`).setVisible(true);
+
+  const labels = ['1 Classic V8', '2 Deep Muscle', '3 Rally Coupe', '4 Raw Race'];
+  if (!this.devEngineG) {
+    this.devEngineG = this.add.graphics().setDepth(70);
+    this.devEngineLabels = labels.map((label, i) => this.add.text(0, 0, label, {
+      fontFamily: FONT, fontSize: '11px', fontStyle: 'bold', color: '#e8f7ff', stroke: '#000', strokeThickness: 3,
+    }).setOrigin(0.5).setDepth(71));
+  }
+  this.devEngineG.setVisible(true);
+  this.devEngineG.clear();
+  this.devEngineBtns = [];
+  const w = 108, h = 22, gap = 6;
+  const total = labels.length * w + (labels.length - 1) * gap;
+  const x0 = Math.round((W - total) / 2);
+  const y0 = H - 48;
+  for (let i = 0; i < labels.length; i++) {
+    const x = x0 + i * (w + gap);
+    const on = (s.dev.engineId || 1) === i + 1;
+    this.devEngineG.fillStyle(0x000000, 0.55).fillRoundedRect(x, y0, w, h, 6);
+    this.devEngineG.lineStyle(2, on ? 0x9be7ff : 0x4a6a78, 1).strokeRoundedRect(x, y0, w, h, 6);
+    this.devEngineLabels[i].setPosition(x + w / 2, y0 + h / 2).setVisible(true);
+    this.devEngineBtns.push({ id: i + 1, x, y: y0, w, h });
+  }
 };
 
 UIScene.prototype.drawTree = function () {

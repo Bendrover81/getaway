@@ -1,20 +1,34 @@
 // ---------------------------------------------------------------------------
-// Audio.js  -  All sound for GETAWAY, synthesized with the Web Audio API.
-// No audio files. A single AudioContext is created on the first key or
-// pointer gesture (browser autoplay rules), then shared across restarts.
+// Audio.js  -  All sound for GETAWAY.
+// Recorded CC0 engine / tyre / turbo / siren / impact samples play through
+// the Web Audio API. Synth voices stay as the fallback if a file fails.
+// A single AudioContext is created on the first key or pointer gesture
+// (browser autoplay rules), then shared across restarts.
 //
 //   master chain:  loops + one-shots -> highpass -> soft clip -> lowpass
 //                  -> gentle compressor -> master gain
-//   continuous:    V8 rumble, tyre screech / dirt hiss, turbo roar, siren
+//   continuous:    recorded engine loop, siren
+//   gated:         tyre screech while drifting or hard-braking,
+//                  turbo whoosh while boosting
 //   one-shots:     launch tree, weapons, pickups, jumps, crashes, stings
 //
-// Loops sit on their own gain. Pause suspends the context. Game over and
-// scene shutdown fade those loops out and stop every oscillator so a
-// restart cannot leave a voice running.
+// Continuous filtered-noise road / wind / dirt hiss stays muted while
+// driving. Loops sit on their own gain. Pause suspends the context.
+// Game over and scene shutdown fade those loops out and stop every
+// oscillator so a restart cannot leave a voice running.
 // ---------------------------------------------------------------------------
 import { bus } from './bus.js';
 import { clamp, damp } from '../utils/math.js';
 import { matchesAction, menuIsOpen } from '../input/bindings.js';
+import { devOn } from '../dev.js';
+
+// Four recorded engine loops. Normal play always uses Classic V8.
+export const ENGINE_PROFILES = [
+  { id: 1, key: 'engine', highKey: 'engineHigh', name: 'Classic V8', file: 'audio/engine.ogg', highFile: 'audio/engine-high.ogg' },
+  { id: 2, key: 'engineMuscle', name: 'Deep Muscle', file: 'audio/engine-muscle.ogg' },
+  { id: 3, key: 'engineRally', name: 'Rally Coupe', file: 'audio/engine-rally.ogg' },
+  { id: 4, key: 'engineRace', name: 'Raw Race', file: 'audio/engine-race.ogg' },
+];
 
 const MUTE_KEY = 'getaway.muted';
 const MASTER = 0.74;
@@ -144,6 +158,8 @@ class SoundManager {
     this.samplesReady = false;
     this.sampleLoadStarted = false;
     this.sampleNodes = null;
+    this.engineProfile = 0;
+    this.brakeHeld = false;
   }
 
   // -------------------------------------------------------------------------
@@ -251,6 +267,7 @@ class SoundManager {
     this.tyreA = 0;
     this.tyreD = 0;
     this.turboAmp = 0;
+    this.brakeHeld = false;
     this.musicT = 0;
     this.musicStep = -1;
     this.stopLoops();
@@ -374,6 +391,7 @@ class SoundManager {
       return;
     }
     this.ensureLoops();
+    this.brakeHeld = !!state.brake;
     const dt = state.dt || 0.016;
     this.renderEngine(state, dt);
     this.renderTyres(state, dt);
@@ -483,7 +501,7 @@ class SoundManager {
     asphalt.frequency.value = 1600;
     asphalt.Q.value = 2.1;
     const asphaltG = ctx.createGain();
-    asphaltG.gain.value = 0;
+    asphaltG.gain.value = 0.0001;
     noise.connect(asphalt); asphalt.connect(asphaltG); asphaltG.connect(this.loopsGain);
 
     const dirt = ctx.createBiquadFilter();
@@ -491,7 +509,7 @@ class SoundManager {
     dirt.frequency.value = 520;
     dirt.Q.value = 0.65;
     const dirtG = ctx.createGain();
-    dirtG.gain.value = 0;
+    dirtG.gain.value = 0.0001;
     noise.connect(dirt); dirt.connect(dirtG); dirtG.connect(this.loopsGain);
 
     const turboF = ctx.createBiquadFilter();
@@ -499,7 +517,7 @@ class SoundManager {
     turboF.frequency.value = 700;
     turboF.Q.value = 0.75;
     const turboG = ctx.createGain();
-    turboG.gain.value = 0;
+    turboG.gain.value = 0.0001;
     noise.connect(turboF); turboF.connect(turboG); turboG.connect(this.loopsGain);
 
     const turboSaw = ctx.createOscillator();
@@ -532,7 +550,7 @@ class SoundManager {
     gravel.frequency.value = 980;
     gravel.Q.value = 1.35;
     const gravelG = ctx.createGain();
-    gravelG.gain.value = 0;
+    gravelG.gain.value = 0.0001;
     noise.connect(gravel); gravel.connect(gravelG); gravelG.connect(this.loopsGain);
 
     const squeal = ctx.createOscillator();
@@ -588,6 +606,9 @@ class SoundManager {
     const files = {
       engine: 'audio/engine.ogg',
       engineHigh: 'audio/engine-high.ogg',
+      engineMuscle: 'audio/engine-muscle.ogg',
+      engineRally: 'audio/engine-rally.ogg',
+      engineRace: 'audio/engine-race.ogg',
       tire: 'audio/tire.ogg',
       turbo: 'audio/turbo.ogg',
       siren: 'audio/siren.ogg',
@@ -608,30 +629,74 @@ class SoundManager {
     });
   }
 
+  currentEngineProfile() {
+    return ENGINE_PROFILES[this.engineProfile] || ENGINE_PROFILES[0];
+  }
+
+  engineProfileLabel() {
+    const p = this.currentEngineProfile();
+    return `${p.id} ${p.name}`;
+  }
+
+  /** Dev-only live swap. Normal play always stays on Classic V8. */
+  setEngineProfile(id) {
+    if (!devOn()) return this.engineProfile + 1;
+    const idx = ENGINE_PROFILES.findIndex((p) => p.id === Number(id));
+    if (idx < 0) return this.engineProfile + 1;
+    this.engineProfile = idx;
+    if (this.sampleNodes) this.swapEngineSample();
+    return this.engineProfile + 1;
+  }
+
+  mkLoop(buf, loop) {
+    if (!buf || !this.ctx) return null;
+    const ctx = this.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = !!loop;
+    const g = ctx.createGain();
+    g.gain.value = 0.0001;
+    src.connect(g);
+    g.connect(this.loopsGain);
+    src.start();
+    this.live.add(src);
+    this.sources.push(src);
+    this.loopNodes.push(src, g);
+    return { src, g };
+  }
+
+  stopLoopVoice(voice) {
+    if (!voice) return;
+    try { voice.src.stop(); } catch (e) { /* already stopped */ }
+    try { voice.src.disconnect(); voice.g.disconnect(); } catch (e) { /* already gone */ }
+    this.live.delete(voice.src);
+    this.sources = this.sources.filter((s) => s !== voice.src);
+    this.loopNodes = this.loopNodes.filter((n) => n !== voice.src && n !== voice.g);
+  }
+
+  swapEngineSample() {
+    if (!this.sampleNodes) return;
+    const profile = this.currentEngineProfile();
+    const buf = this.samples[profile.key] || this.samples.engine;
+    this.stopLoopVoice(this.sampleNodes.engine);
+    this.stopLoopVoice(this.sampleNodes.engineHigh);
+    this.sampleNodes.engine = this.mkLoop(buf, true);
+    const highBuf = profile.highKey ? this.samples[profile.highKey] : null;
+    this.sampleNodes.engineHigh = highBuf ? this.mkLoop(highBuf, true) : null;
+  }
+
   ensureSampleLoops() {
     if (!this.ctx || this.sampleNodes || !this.samples.engine) return;
-    const ctx = this.ctx;
-    const mk = (buf, loop) => {
-      if (!buf) return null;
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      src.loop = !!loop;
-      const g = ctx.createGain();
-      g.gain.value = 0.0001;
-      src.connect(g);
-      g.connect(this.loopsGain);
-      src.start();
-      this.live.add(src);
-      this.sources.push(src);
-      this.loopNodes.push(src, g);
-      return { src, g };
-    };
+    if (!devOn()) this.engineProfile = 0;
+    const profile = this.currentEngineProfile();
+    const engineBuf = this.samples[profile.key] || this.samples.engine;
+    const highBuf = profile.highKey ? this.samples[profile.highKey] : null;
     this.sampleNodes = {
-      engine: mk(this.samples.engine, true),
-      engineHigh: mk(this.samples.engineHigh, true),
-      tire: mk(this.samples.tire, true),
-      turbo: mk(this.samples.turbo, true),
-      siren: mk(this.samples.siren, true),
+      engine: this.mkLoop(engineBuf, true),
+      engineHigh: highBuf ? this.mkLoop(highBuf, true) : null,
+      tire: this.mkLoop(this.samples.tire, true),
+      turbo: this.mkLoop(this.samples.turbo, true),
+      siren: this.mkLoop(this.samples.siren, true),
     };
   }
 
@@ -701,22 +766,13 @@ class SoundManager {
     this.glide(v.triG.gain, profile.tri, 0.1);
     this.glide(v.subG.gain, profile.sub, 0.1);
     this.glide(v.harmG.gain, profile.harm * drive, 0.1);
-    this.glide(v.engNoiseG.gain, profile.noise * (0.4 + drive), 0.1);
-    this.glide(v.whineG.gain, profile.whine * drive * drive, 0.08);
+    // Continuous engine / flutter / clatter noise is the driving hiss. Keep it off.
+    this.glide(v.engNoiseG.gain, 0.0001, 0.08);
+    this.glide(v.whineG.gain, 0.0001, 0.08);
     const bark = this.barkT > 0 ? profile.bark * (this.barkT / 0.09) : (state.turbo ? profile.bark * 0.35 : 0);
     this.glide(v.gritG.gain, bark, 0.03);
-
-    let clack = 0;
-    if (profile.clatter) {
-      const ph = (t * profile.clatterHz * (0.7 + drive)) % 1;
-      clack = ph < 0.05 ? profile.clatter : 0;
-    }
-    this.glide(v.clatterG.gain, clack, 0.012);
-    let flut = 0;
-    if (profile.flutter && (this.shiftT > 0 || (state.turbo && Math.sin(t * 70) > 0.2))) {
-      flut = Math.sin(t * 95) > 0 ? profile.flutter : profile.flutter * 0.15;
-    }
-    this.glide(v.flutterG.gain, flut, 0.02);
+    this.glide(v.clatterG.gain, 0.0001, 0.04);
+    this.glide(v.flutterG.gain, 0.0001, 0.04);
 
     // Real recorded V8 loop, pitch-shifted with RPM. Synth stays muted while this runs.
     const sn = this.sampleNodes;
@@ -738,38 +794,41 @@ class SoundManager {
     const moving = (state.speed || 0) > 0.12 && !state.airborne && !state.launch;
     const slip = clamp(state.slip || 0, 0, 1.2);
     const dirt = clamp((state.dirt - 0.22) / 0.5, 0, 1);
+    const hardBrake = !!(state.brake || this.brakeHeld) && (state.speed || 0) > 0.38;
     let asphalt = 0;
     let gravel = 0;
+    // Screech only while the tyres are actually sliding: drift or a hard stop.
     if (moving && state.drift && slip > 0.08) {
       const inten = clamp(slip / 0.42, 0, 1) * (0.42 + Math.min(1, state.speed) * 0.58);
       asphalt = inten * (1 - dirt);
       gravel = inten * dirt;
-    } else if (moving && slip > 0.12 && state.dirt > 0.45) {
-      gravel = clamp(slip / 0.5, 0, 1) * (0.32 + Math.min(1, state.speed) * 0.4) * clamp(state.dirt, 0, 1);
+    } else if (moving && hardBrake) {
+      const inten = clamp(((state.speed || 0) - 0.38) / 0.5, 0.25, 1);
+      asphalt = inten * (1 - dirt) * 0.72;
+      gravel = inten * dirt * 0.72;
     }
-    const aRate = asphalt > this.tyreA ? 22 : 8;
-    const dRate = gravel > this.tyreD ? 16 : 7;
+    const aRate = asphalt > this.tyreA ? 22 : 10;
+    const dRate = gravel > this.tyreD ? 16 : 9;
     this.tyreA = damp(this.tyreA, asphalt, aRate, dt);
     this.tyreD = damp(this.tyreD, gravel, dRate, dt);
-    const t = this.ctx.currentTime;
-    const crackle = 0.78 + 0.22 * Math.sin(t * 53);
+    if (this.tyreA < 0.02) this.tyreA = 0;
+    if (this.tyreD < 0.02) this.tyreD = 0;
     const speed = Math.min(1.2, state.speed || 0);
-    const roll = moving ? clamp(state.dirt || 0, 0, 1) * (0.28 + speed * 0.5) : 0;
+    // Road / dirt / gravel noise beds stay muted. They were the constant wind hiss.
     this.glide(v.asphalt.frequency, 1300 + speed * 800 + slip * 240, 0.05);
-    this.glide(v.asphaltG.gain, this.tyreA * (1 - dirt) * 0.07, 0.04);
+    this.glide(v.asphaltG.gain, 0.0001, 0.05);
     this.glide(v.dirt.frequency, 380 + speed * 160, 0.08);
-    this.glide(v.dirtG.gain, Math.max(this.tyreD, roll * 0.45) * 0.045 * crackle, 0.05);
+    this.glide(v.dirtG.gain, 0.0001, 0.05);
     this.glide(v.gravel.frequency, 720 + speed * 420 + slip * 180, 0.06);
-    this.glide(v.gravelG.gain, Math.max(this.tyreD * 0.8, roll) * 0.055 * crackle, 0.04);
+    this.glide(v.gravelG.gain, 0.0001, 0.05);
     this.glide(v.squeal.frequency, 980 + slip * 1600 + speed * 360, 0.05);
-    this.glide(v.squealG.gain, this.tyreA * (1 - dirt * 0.85) * 0.028, 0.04);
+    const screech = Math.max(this.tyreA, this.tyreD * 0.7);
+    this.glide(v.squealG.gain, screech * (1 - dirt * 0.85) * 0.028, 0.04);
     const tire = this.sampleNodes?.tire;
     if (tire) {
-      const amt = Math.max(this.tyreA, this.tyreD * 0.7);
-      this.glide(tire.g.gain, amt * 0.34, amt > 0.05 ? 0.04 : 0.1);
+      this.glide(tire.g.gain, screech > 0 ? screech * 0.34 : 0.0001, screech > 0.05 ? 0.04 : 0.08);
       this.glide(tire.src.playbackRate, 0.92 + slip * 0.28 + speed * 0.08, 0.06);
       this.glide(v.squealG.gain, 0.0001, 0.05);
-      this.glide(v.asphaltG.gain, this.tyreA * 0.02, 0.05);
     }
   }
 
@@ -863,16 +922,17 @@ class SoundManager {
   renderTurbo(state, dt) {
     const v = this.vox;
     const on = !!state.turbo && !state.airborne;
-    this.turboAmp = damp(this.turboAmp, on ? 1 : 0, on ? 16 : 5.5, dt);
+    this.turboAmp = damp(this.turboAmp, on ? 1 : 0, on ? 16 : 8, dt);
+    if (!on && this.turboAmp < 0.03) this.turboAmp = 0;
     const t = this.ctx.currentTime;
     const whoosh = 560 + (0.5 + 0.5 * Math.sin(t * 5.5)) * 780;
     this.glide(v.turboF.frequency, whoosh, 0.06);
-    this.glide(v.turboG.gain, this.turboAmp * 0.07, 0.05);
+    this.glide(v.turboG.gain, this.turboAmp > 0 ? this.turboAmp * 0.07 : 0.0001, 0.05);
     this.glide(v.turboSaw.frequency, 58 + this.turboAmp * 28, 0.08);
-    this.glide(v.turboSawG.gain, this.turboAmp * 0.035, 0.06);
+    this.glide(v.turboSawG.gain, this.turboAmp > 0 ? this.turboAmp * 0.035 : 0.0001, 0.06);
     const turbo = this.sampleNodes?.turbo;
     if (turbo) {
-      this.glide(turbo.g.gain, this.turboAmp * 0.28, 0.05);
+      this.glide(turbo.g.gain, this.turboAmp > 0 ? this.turboAmp * 0.28 : 0.0001, 0.05);
       this.glide(turbo.src.playbackRate, 0.95 + this.turboAmp * 0.2, 0.06);
       this.glide(v.turboG.gain, 0.0001, 0.05);
       this.glide(v.turboSawG.gain, 0.0001, 0.05);
@@ -1280,6 +1340,8 @@ class SoundManager {
       sources: this.sources.length,
       shots: this.shots.size,
       live: this.live.size,
+      engineProfile: this.engineProfile + 1,
+      engineName: this.currentEngineProfile().name,
     };
   }
 }

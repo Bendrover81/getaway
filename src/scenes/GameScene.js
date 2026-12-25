@@ -56,6 +56,7 @@ export default class GameScene extends Phaser.Scene {
     this.tweens.resumeAll();
     this.tweens.prevTime = Date.now();
     clearDrivingTouch();
+    this.lastBrake = false;
     this.cameras.main.setBackgroundColor(COLORS.ground);
 
     // --- world (render) ---
@@ -156,6 +157,7 @@ export default class GameScene extends Phaser.Scene {
     this.simAcc += frameDt;
     let steps = 0;
     const input = this.readInput();
+    this.lastBrake = !!input.brake;
     const launchThrottle = input.throttle || input.turbo;
     while (this.simAcc >= FIXED_DT && steps < MAX_STEPS_PER_FRAME) {
       this.recorder.capture(this.sim.tick, input);
@@ -222,6 +224,12 @@ export default class GameScene extends Phaser.Scene {
         this.triggerDevBoss();
         return;
       }
+      // Dev-only engine tester. 1-4 stay weapon extras in normal play.
+      if (devOn() && (code === 'ONE' || code === 'TWO' || code === 'THREE' || code === 'FOUR')) {
+        event?.preventDefault?.();
+        audio.setEngineProfile(Number({ ONE: 1, TWO: 2, THREE: 3, FOUR: 4 }[code]));
+        return;
+      }
     };
     kb.on('keydown', this.onAnyKey);
     this.offBindings = onBindingsChange(() => this.bindDrivingKeys());
@@ -234,7 +242,12 @@ export default class GameScene extends Phaser.Scene {
 
   bindDrivingKeys() {
     const kb = this.kb || this.input.keyboard;
-    const add = (action) => keysFor(action).map((k) => kb.addKey(k));
+    const add = (action) => {
+      let list = keysFor(action);
+      // In ?dev=1, 1-4 swap engine loops and must not also fire oil / spikes / gun.
+      if (devOn()) list = list.filter((k) => k !== 'ONE' && k !== 'TWO' && k !== 'THREE' && k !== 'FOUR');
+      return list.map((k) => kb.addKey(k));
+    };
     this.keys = {
       up: add('gas'),
       down: add('brake'),
@@ -335,6 +348,7 @@ export default class GameScene extends Phaser.Scene {
       launch: !!this.launchActive,
       launchT: this.launchT || 0,
       throttle: !!launchThrottle,
+      brake: !!this.lastBrake,
       turbo: !!p.turboActive,
       drift: !!(p.drifting && !p.dead && !p.airborne),
       slip: Math.abs(p.slip || 0),
@@ -1195,7 +1209,12 @@ export default class GameScene extends Phaser.Scene {
       warn,
       trafficWarn: this.trafficWarnings(),
       boss: this.fight?.snapshot() || null,
-      dev: devOn() ? { zone: zoneOrdinal(p.d) + 1, zoneId: zoneAt(p.d).id } : null,
+      dev: devOn() ? {
+        zone: zoneOrdinal(p.d) + 1,
+        zoneId: zoneAt(p.d).id,
+        engine: audio.engineProfileLabel(),
+        engineId: audio.engineProfile + 1,
+      } : null,
       mode: this.mode,
       seed: this.runSeed,
       weekId: this.weekId,
