@@ -25,6 +25,8 @@ import { PAID_RUNS_ENABLED, PRACTICE_BADGE } from '../chain/config.js';
 import { canEnterPaidMode, hasAgeAcceptance } from '../chain/gate.js';
 import { connectedAccount } from '../chain/webauth.js';
 import { payPaidEntry } from '../chain/submit.js';
+import { demoOn, competitiveUiOn, openHowItWorks, openExternal } from '../demo.js';
+import { liveFeedbackUrl } from '../launch.js';
 
 export default class TitleScene extends Phaser.Scene {
   constructor() {
@@ -39,6 +41,7 @@ export default class TitleScene extends Phaser.Scene {
     this.index = Math.max(0, this.vehicles.findIndex((v) => v.id === loadVehicleId()));
     this.vehicleId = this.vehicles[this.index].id;
     this.mode = 'practice';
+    this.demo = demoOn();
     this.cameras.main.setBackgroundColor(0x3d7a37);
 
     this.road = new Road(this);
@@ -57,18 +60,27 @@ export default class TitleScene extends Phaser.Scene {
     fixed(createPlate(this, W / 2, 168, 0.82)).setDepth(41);
 
     this.buildSelector(fixed);
-    this.buildScores(fixed);
+    if (competitiveUiOn()) this.buildScores(fixed);
     this.buildColourblind(fixed);
     this.buildQuality(fixed);
     this.buildMode(fixed);
     this.controls = new ControlsMenu(this);
-    this.walletBar = new WalletBar(this, { x: 16, y: 14, depth: 46 });
-    this.potPanel = new PotPanel(this);
-    this.ageGate = new AgeGate(this);
-    this.walletNote = fixed(this.add.text(16, 108, '', {
-      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '12px', fontStyle: 'bold', color: '#ffb0a8',
-      stroke: '#000000', strokeThickness: 3, wordWrap: { width: 300 },
-    })).setOrigin(0, 0).setDepth(44);
+    if (competitiveUiOn()) {
+      this.walletBar = new WalletBar(this, { x: 16, y: 14, depth: 46 });
+      this.potPanel = new PotPanel(this);
+      this.ageGate = new AgeGate(this);
+      this.walletNote = fixed(this.add.text(16, 108, '', {
+        fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '12px', fontStyle: 'bold', color: '#ffb0a8',
+        stroke: '#000000', strokeThickness: 3, wordWrap: { width: 300 },
+      })).setOrigin(0, 0).setDepth(44);
+    }
+    if (this.demo) {
+      this.demoBadge = fixed(this.add.text(W / 2, 208, 'FREE DEMO  ·  ZONE 1', {
+        fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '16px', fontStyle: 'bold', color: '#9be7ff',
+        stroke: '#000000', strokeThickness: 4,
+      })).setOrigin(0.5).setDepth(44);
+    }
+    this.buildLaunchLinks(fixed);
 
     this.controlsHint = fixed(this.add.text(W / 2, H - 128, controlsHint(), {
       fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '15px', fontStyle: 'bold', color: '#ffe08a',
@@ -220,18 +232,24 @@ export default class TitleScene extends Phaser.Scene {
     this.hitPractice = { x: W / 2 - 220, y: 524, w: 210, h: 28 };
     this.hitWeekly = { x: W / 2 + 10, y: 524, w: 210, h: 28 };
     this.hitPaid = { x: W / 2 - 205, y: 550, w: 180, h: 24 };
-    this.practiceText = fixed(this.add.text(W / 2 - 115, 538, 'PRACTICE', {
+    this.practiceText = fixed(this.add.text(W / 2 - 115, 538, this.demo ? 'FREE DEMO' : 'PRACTICE', {
       fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '16px', fontStyle: 'bold', color: '#ffffff',
       stroke: '#000000', strokeThickness: 4,
     })).setOrigin(0.5).setDepth(44);
     this.weeklyText = fixed(this.add.text(W / 2 + 115, 538, 'WEEKLY SEED', {
       fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '16px', fontStyle: 'bold', color: '#ffffff',
       stroke: '#000000', strokeThickness: 4,
-    })).setOrigin(0.5).setDepth(44);
+    })).setOrigin(0.5).setDepth(44).setVisible(!this.demo);
     this.paidText = fixed(this.add.text(W / 2 - 115, 560, 'PAID POT', {
       fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '15px', fontStyle: 'bold', color: '#ffffff',
       stroke: '#000000', strokeThickness: 4,
-    })).setOrigin(0.5).setDepth(44);
+    })).setOrigin(0.5).setDepth(44).setVisible(!this.demo);
+    if (this.demo) {
+      this.practiceText.setX(W / 2);
+      this.hitPractice = { x: W / 2 - 105, y: 524, w: 210, h: 28 };
+      this.hitWeekly = null;
+      this.hitPaid = null;
+    }
     this.modeHint = fixed(this.add.text(W / 2, 576, '', {
       fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '12px', fontStyle: 'bold', color: '#ffe08a',
       stroke: '#000000', strokeThickness: 3,
@@ -253,6 +271,8 @@ export default class TitleScene extends Phaser.Scene {
     } else if (weekly) {
       const w = currentWeekly();
       this.modeHint.setText(`COMPETITIVE  ·  WEEK ${w.weekId}  ·  SEED ${w.seed}`);
+    } else if (this.demo) {
+      this.modeHint.setText('FREE DEMO  ·  ZONE 1 ONLY');
     } else {
       this.modeHint.setText('PRACTICE  ·  RANDOM SEED EACH RUN');
     }
@@ -260,6 +280,11 @@ export default class TitleScene extends Phaser.Scene {
 
   setMode(mode) {
     if (this.started) return;
+    if (this.demo) {
+      this.mode = 'practice';
+      this.refreshMode();
+      return;
+    }
     if (mode === 'paid') {
       this.mode = 'paid';
       this.refreshMode();
@@ -332,6 +357,7 @@ export default class TitleScene extends Phaser.Scene {
     if (k === 'c') { this.toggleCb(); return; }
     if (k === 'q') { toggleQuality(); this.refreshQuality(); return; }
     if (k === 'm') {
+      if (this.demo) return;
       const next = this.mode === 'practice' ? 'weekly' : this.mode === 'weekly' ? 'paid' : 'practice';
       this.setMode(next);
       return;
@@ -358,6 +384,8 @@ export default class TitleScene extends Phaser.Scene {
     if (this.hits(p, this.hitPractice)) { this.setMode('practice'); return; }
     if (this.hits(p, this.hitWeekly)) { this.setMode('weekly'); return; }
     if (this.hits(p, this.hitPaid)) { this.setMode('paid'); return; }
+    if (this.hits(p, this.hitHow)) { openHowItWorks(); return; }
+    if (this.hits(p, this.hitFeedback)) { openExternal(liveFeedbackUrl()); return; }
     if (this.hits(p, this.scoreBounds)) return;
     this.start();
   }
@@ -366,6 +394,7 @@ export default class TitleScene extends Phaser.Scene {
     if (this.started || this.starting) return;
     if (this.ageGate?.isOpen || this.potPanel?.isOpen) return;
     this.starting = true;
+    if (this.demo) this.mode = 'practice';
     if (this.mode === 'paid') {
       const ready = await this.ensurePaidReady(true);
       if (!ready) { this.starting = false; return; }
@@ -392,8 +421,27 @@ export default class TitleScene extends Phaser.Scene {
   }
 
   setScoresVisible(on) {
+    if (!competitiveUiOn()) on = false;
     if (this.scoreTitle) this.scoreTitle.setVisible(on);
     for (const line of this.scoreLines || []) line.setVisible(on);
+  }
+
+  buildLaunchLinks(fixed) {
+    this.howText = fixed(this.add.text(24, H - 48, 'How GETAWAY works', {
+      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '14px', fontStyle: 'bold', color: '#d5ecff',
+      stroke: '#000000', strokeThickness: 3,
+    })).setOrigin(0, 0.5).setDepth(44);
+    this.hitHow = { x: 16, y: H - 62, w: 190, h: 28 };
+    const feedback = liveFeedbackUrl();
+    this.hitFeedback = null;
+    this.feedbackText = null;
+    if (feedback) {
+      this.feedbackText = fixed(this.add.text(W - 24, H - 48, 'Feedback', {
+        fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '14px', fontStyle: 'bold', color: '#ffe08a',
+        stroke: '#000000', strokeThickness: 3,
+      })).setOrigin(1, 0.5).setDepth(44);
+      this.hitFeedback = { x: W - 130, y: H - 62, w: 114, h: 28 };
+    }
   }
 
   update(time, delta) {

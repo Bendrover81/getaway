@@ -35,6 +35,8 @@ The dev server also listens on your network (`host: true`), so you can open it o
 Add `?touch=1` to the URL to force the on-screen touch buttons on a desktop browser.
 `?dev=1` is a hidden test flag (not shown in normal play). With it, `]` skips to the end of the current zone, `B` starts the current zone boss, `?dev=1&zone=3` starts in that zone (1 to 8, or an id such as `pilbara`), and `?dev=1&zone=3&boss=1` starts straight in that zone's boss fight. A tiny corner readout lists the zone and those keys only while `?dev=1` is on. Any `?dev=1` run is marked ineligible for competitive / leaderboard submission.
 
+The free Zone 1 demo is at `demo.html` or `?demo=1`. It stays on the opening highway and Big Kev, hides pot / WebAuth / leaderboard chrome, and never skips past Zone 1 even with `?dev=1`. Beating Big Kev shows **DEMO COMPLETE**. `how-it-works.html` is the public transparency page, linked from the title screen and the pot preview.
+
 The game is **1280x720** (16:9) and scales to fit your window. The car is locked in the middle of the screen
 (slightly below centre, so you see more road ahead) and the world scrolls past it.
 
@@ -218,8 +220,9 @@ Braking (Down) is a counter, not a full stop: cops that are pinning you overshoo
   most weather particles if the frame rate drops. Headlights stay on.
 - **Feedback**: after every 3rd game over (never mid-run) a small card asks "Enjoying GETAWAY?" with
   thumbs up and thumbs down, then "What would make it better?". The tell-us button opens
-  `FEEDBACK_FORM_URL` from `src/config.js`. While that string is empty the button is hidden. The card
-  closes instantly.
+  `FEEDBACK_FORM_URL` from `src/config.js`. When that value is a non-empty `https://` URL, the title
+  screen and game-over screen also show a **Feedback** link that opens in a new tab. While the string
+  is empty those buttons stay hidden. The card closes instantly.
 - **Analytics**: `GOATCOUNTER_CODE` in `src/config.js` is a placeholder (`''`). The GoatCounter script
   is added only when that code is set.
 
@@ -232,9 +235,13 @@ Braking (Down) is a counter, not a full stop: cops that are pinning you overshoo
 
 ```
 index.html                  Page that hosts the game canvas
+demo.html                   Free Zone 1 demo entry
+how-it-works.html           Public How GETAWAY works page
 vite.config.js              Vite settings
 src/
   main.js                   Phaser config (1280x720, Scale.FIT) + scene list
+  demo.js                   Free demo flag, Zone 1 lock helpers, page links
+  launch.js                 GoatCounter inject and https feedback URL helpers
   config.js                 ALL tunables: road, curves, car, drift, turbo, pursuit, off-road, ramps, obstacles, camera...
   scenes/
     BootScene.js            Builds placeholder textures, then shows the title

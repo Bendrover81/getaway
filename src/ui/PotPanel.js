@@ -10,6 +10,7 @@ import { currentWeekly } from '../sim/weekly.js';
 import { resetAgeGate, hasAgeAcceptance } from '../chain/gate.js';
 import { connectedAccount } from '../chain/webauth.js';
 import { devOn } from '../dev.js';
+import { openHowItWorks } from '../demo.js';
 
 const FONT = 'Arial, Helvetica, sans-serif';
 
@@ -73,6 +74,9 @@ export default class PotPanel {
       kids.push(text(cardX + 48, cardY + 224 + i * 24, 15, '#f7f1e4', line, 0));
     });
 
+    this.howBounds = { x: cardX + 48, y: cardY + cardH - 108, w: 240, h: 28 };
+    kids.push(text(cardX + 48, this.howBounds.y + 14, 14, '#d5ecff', 'How GETAWAY works', 0));
+
     this.closeBounds = { x: W / 2 - 110, y: cardY + cardH - 64, w: 220, h: 42 };
     g.fillStyle(0x2c241c, 1).fillRoundedRect(this.closeBounds.x, this.closeBounds.y, this.closeBounds.w, this.closeBounds.h, 10);
     g.lineStyle(2, 0xffd84a, 1).strokeRoundedRect(this.closeBounds.x + 1, this.closeBounds.y + 1, this.closeBounds.w - 2, this.closeBounds.h - 2, 9);
@@ -99,6 +103,10 @@ export default class PotPanel {
     if (this.resetBounds && this.hits(p, this.resetBounds)) {
       resetAgeGate(connectedAccount());
       this.build();
+      return true;
+    }
+    if (this.hits(p, this.howBounds)) {
+      openHowItWorks();
       return true;
     }
     if (this.hits(p, this.closeBounds)) {

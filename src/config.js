@@ -611,7 +611,8 @@ export const GOATCOUNTER_CODE = '';
 // ---------------------------------------------------------------------------
 // FEEDBACK
 // Shown after game over on every 3rd finished run. Never during a run.
-// The "tell us" button is hidden while the URL is empty.
+// Title and game-over Feedback buttons stay hidden while the URL is empty.
+// Set a full https:// Tally (or other) form URL when the form exists.
 // ---------------------------------------------------------------------------
 export const FEEDBACK_FORM_URL = '';
 export const FEEDBACK_EVERY = 3;

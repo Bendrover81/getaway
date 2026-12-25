@@ -11,6 +11,15 @@
 // ---------------------------------------------------------------------------
 import { LAP, LAP_LEN, ZONE_LEN, ZONES, DIFFICULTY, DAY } from '../config.js';
 import { clamp, lerp, smoothstep } from '../utils/math.js';
+import { demoOn } from '../demo.js';
+
+/** Demo lookups stay inside the Red Centre and before the next-landscape blend. */
+function lookupD(d) {
+  const n = Math.max(0, d);
+  if (!demoOn()) return n;
+  const cap = Math.max(0, ZONE_LEN - ZONES.blend - 1);
+  return n > cap ? cap : n;
+}
 
 // Bitumen stays in the grey family in every zone so the road still reads.
 // `train` is the chance a traffic pattern is a road train.
@@ -200,19 +209,21 @@ export const ZONE_LIST = [
 const N = ZONE_LIST.length;
 
 export function lapIndex(d) {
-  if (d <= 0) return 0;
-  return Math.floor(d / LAP_LEN);
+  const n = lookupD(d);
+  if (n <= 0) return 0;
+  return Math.floor(n / LAP_LEN);
 }
 
 /** 0..7 inside the current lap. */
 export function zoneOrdinal(d) {
-  const into = d - lapIndex(d) * LAP_LEN;
+  const n = lookupD(d);
+  const into = n - lapIndex(n) * LAP_LEN;
   return clamp(Math.floor(Math.max(0, into) / ZONE_LEN), 0, N - 1);
 }
 
 /** Zone definition for distance d. Switches on the boundary, not mid-blend. */
 export function zoneAt(d) {
-  const abs = Math.floor(Math.max(0, d) / ZONE_LEN);
+  const abs = Math.floor(lookupD(d) / ZONE_LEN);
   const index = ((abs % N) + N) % N;
   return ZONE_LIST[index];
 }
@@ -223,6 +234,7 @@ export function zoneName(d) {
 
 /** Distance where the current zone ends and the next one begins. */
 export function zoneEnd(d) {
+  if (demoOn()) return ZONE_LEN;
   return (Math.floor(Math.max(0, d) / ZONE_LEN) + 1) * ZONE_LEN;
 }
 
@@ -247,8 +259,9 @@ export function zoneStartDistance(which) {
 export function blendAt(d) {
   const len = ZONE_LEN;
   const b = ZONES.blend;
-  const abs = Math.floor(Math.max(0, d) / len);
-  const into = Math.max(0, d) - abs * len;
+  const n = lookupD(d);
+  const abs = Math.floor(n / len);
+  const into = n - abs * len;
   const index = ((abs % N) + N) % N;
   const zone = ZONE_LIST[index];
   const next = ZONE_LIST[(index + 1) % N];
@@ -307,6 +320,7 @@ export function topEndMix(d) {
 
 /** Top End stretches that overlap [from, to], as [{start, end}]. */
 export function topEndSegments(from, to) {
+  if (demoOn()) return [];
   const out = [];
   const len = ZONE_LEN;
   let i = Math.floor(from / len) - 1;
@@ -351,7 +365,8 @@ export function lapMultiplier(lap) {
  */
 export function hourOfDay(d) {
   const len = ZONE_LEN;
-  const intoLap = ((d % LAP_LEN) + LAP_LEN) % LAP_LEN;
+  const n = lookupD(d);
+  const intoLap = ((n % LAP_LEN) + LAP_LEN) % LAP_LEN;
   const zi = clamp(Math.floor(intoLap / len), 0, 7);
   const t = clamp((intoLap - zi * len) / len, 0, 1);
   const span = DAY.hours[zi] || DAY.hours[0];

@@ -31,6 +31,7 @@ import { clearDrivingTouch, touchState } from '../input/touchState.js';
 import { keysFor, onBindingsChange, matchesAction, menuIsOpen, codeFromEvent, isPrimary } from '../input/bindings.js';
 import { clamp, rand } from '../utils/math.js';
 import { submitCompletedRun, submitSnapshot } from '../chain/submit.js';
+import { demoOn } from '../demo.js';
 
 const NEAR_MISS_MARGIN = 26; // px: pass this close to something without touching = close call
 
@@ -44,7 +45,13 @@ export default class GameScene extends Phaser.Scene {
   init(data) {
     this.vehicleId = (data && data.vehicleId) || loadVehicleId();
     this.paid = !!(data && data.paid);
-    this.mode = ((data && data.mode) === 'weekly' || this.paid) ? 'weekly' : 'practice';
+    this.demo = demoOn();
+    if (this.demo) {
+      this.paid = false;
+      this.mode = 'practice';
+    } else {
+      this.mode = ((data && data.mode) === 'weekly' || this.paid) ? 'weekly' : 'practice';
+    }
     this.runSeed = (data && data.seed) || (this.mode === 'weekly' ? currentWeekly().seed : randomSeed());
     this.weekId = this.mode === 'weekly' ? ((data && data.weekId) || currentWeekly().weekId) : null;
     this.submitStatus = '';
@@ -99,6 +106,7 @@ export default class GameScene extends Phaser.Scene {
       vehicleId: this.vehicleId,
       persist: true,
       dev: devOn(),
+      demo: !!this.demo,
       startZone: devZoneParam(),
       startBoss: devBossParam(),
     });
@@ -422,7 +430,7 @@ export default class GameScene extends Phaser.Scene {
       weekId: this.weekId,
       vehicleId: p.vehicle?.id || this.vehicleId,
       dev: devOn(),
-      eligible: this.mode === 'weekly' && !devOn(),
+      eligible: this.mode === 'weekly' && !devOn() && !this.demo,
       inputs: this.recorder.snapshot(),
       pauses: this.pauseLog.map((e) => ({ startTick: e.startTick, endTick: e.endTick ?? s.tick })),
       ticks: s.tick,
@@ -430,7 +438,7 @@ export default class GameScene extends Phaser.Scene {
       claimedStats: stats,
     });
     this.runProof = proof;
-    this.record = recordRun({
+    this.record = this.demo ? null : recordRun({
       score,
       distanceM: distM,
       vehicleId: p.vehicle?.id,
@@ -458,10 +466,12 @@ export default class GameScene extends Phaser.Scene {
       proof,
     });
     this.runLogged = true;
-    this.board = this.record.board;
-    this.best = Math.max(this.best, this.record.best, score);
-    this.newBest = !!this.record.isNew;
-    if (proof.eligible || this.paid) {
+    if (this.record) {
+      this.board = this.record.board;
+      this.best = Math.max(this.best, this.record.best, score);
+      this.newBest = !!this.record.isNew;
+    }
+    if (!this.demo && (proof.eligible || this.paid)) {
       submitCompletedRun({ proof: { ...proof, paid: this.paid }, paid: this.paid, score }).then((status) => {
         this.submitStatus = status?.message || '';
       }).catch(() => {
@@ -1176,7 +1186,7 @@ export default class GameScene extends Phaser.Scene {
     return {
       riverWarn,
       zone: this.zone,
-      lap: lapIndex(p.d) + 1,
+      lap: this.demo ? 1 : lapIndex(p.d) + 1,
       lapMult: this.lapMult,
       askFeedback: !!this.askFeedback,
       speedKmh: Math.round(p.speed * HUD.speedToKmh),
@@ -1195,6 +1205,9 @@ export default class GameScene extends Phaser.Scene {
       paceKmh: Math.round(this.pursuit.paceAt(p.d) * HUD.speedToKmh), paceSpeed: this.pursuit.paceAt(p.d),
       belowPace: p.vel.f < this.pursuit.paceAt(p.d),
       endReason: this.endReason,
+      demo: !!this.demo,
+      demoComplete: this.endReason === 'demo',
+      runTime: this.sim?.runTime || 0,
       turbo: p.turbo, turboActive: p.turboActive,
       inventory: this.inventory,
       boosting: p.boostTimer > 0,
@@ -1207,13 +1220,13 @@ export default class GameScene extends Phaser.Scene {
       warn,
       trafficWarn: this.trafficWarnings(),
       boss: this.fight?.snapshot() || null,
-      dev: devOn() ? { zone: zoneOrdinal(p.d) + 1, zoneId: zoneAt(p.d).id } : null,
+      dev: devOn() ? { zone: this.demo ? 1 : zoneOrdinal(p.d) + 1, zoneId: this.demo ? 'red' : zoneAt(p.d).id } : null,
       mode: this.mode,
       paid: !!this.paid,
       seed: this.runSeed,
       weekId: this.weekId,
       submitStatus: this.submitStatus || submitSnapshot().message || '',
-      eligible: this.mode === 'weekly' && !devOn(),
+      eligible: this.mode === 'weekly' && !devOn() && !this.demo,
       pauseRemainMs: Math.max(0, this.pauseRemainMs || 0),
       pauseBudgetMs: Math.max(0, this.pauseBudgetMs || 0),
       pauseGrace: this.pauseGrace || 0,

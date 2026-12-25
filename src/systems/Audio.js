@@ -264,6 +264,7 @@ class SoundManager {
     this.silenceLoops();
     if (reason === 'crocs') this.croc();
     else if (reason === 'busted') this.bustedSting();
+    else if (reason === 'demo') { /* demo complete: silence the chase, no wreck sting */ }
     else this.wreckedSting();
     const run = this.runId;
     this.loopStopTimer = setTimeout(() => {

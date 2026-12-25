@@ -9,7 +9,7 @@ import { verifyRun } from '../src/sim/replay.js';
 import { verifySeed } from '../src/sim/verifySeed.js';
 import { currentWeekly, weeklySeed, weekId } from '../src/sim/weekly.js';
 import { sha256Hex } from '../src/sim/hash.js';
-import { PAUSE } from '../src/config.js';
+import { PAUSE, ZONE_LEN, GOATCOUNTER_CODE, FEEDBACK_FORM_URL } from '../src/config.js';
 import { installNodeShims } from '../src/sim/headless.js';
 import { ZONE_LIST } from '../src/world/Zones.js';
 import Enemy from '../src/objects/Enemy.js';
@@ -31,6 +31,9 @@ import {
 } from '../src/chain/payload.js';
 import { previewCopy, boardLines } from '../src/chain/preview.js';
 import { submitCompletedRun } from '../src/chain/submit.js';
+import { setDemoMode, demoOn, competitiveUiOn } from '../src/demo.js';
+import { goatCounterConfig, injectGoatCounter, liveFeedbackUrl, feedbackEnabled } from '../src/launch.js';
+import { zoneAt, blendAt } from '../src/world/Zones.js';
 
 installNodeShims();
 
@@ -217,7 +220,7 @@ function walk(dir, acc = []) {
   }
   return acc;
 }
-const files = [...walk('src'), 'index.html', 'README.md'];
+const files = [...walk('src'), 'index.html', 'demo.html', 'how-it-works.html', 'README.md'];
 let hygiene = true;
 for (const file of files) {
   const text = readFileSync(file, 'utf8');
@@ -309,8 +312,89 @@ for (let z = 1; z <= 8; z++) {
   check('dropbear latch does not throw', !threw, threw || '');
 }
 
+// --- Build 6: demo cap, transparency page, launch hooks ---
+check('goatcounter config empty by default', GOATCOUNTER_CODE === '');
+check('feedback url empty by default', FEEDBACK_FORM_URL === '');
+check('goatcounter inert when empty', goatCounterConfig('') === null && goatCounterConfig(GOATCOUNTER_CODE) === null);
+const goatLive = goatCounterConfig('getaway');
+check('goatcounter activates when set', !!goatLive && goatLive.scriptSrc === 'https://gc.zgo.at/count.js' && goatLive.endpoint === 'https://getaway.goatcounter.com/count');
+check('feedback inert when empty', liveFeedbackUrl('') === '' && liveFeedbackUrl(FEEDBACK_FORM_URL) === '' && !feedbackEnabled(''));
+check('feedback rejects non-https', liveFeedbackUrl('http://example.com/form') === '');
+check('feedback activates on https', liveFeedbackUrl('https://tally.so/r/example') === 'https://tally.so/r/example' && feedbackEnabled('https://tally.so/r/example'));
+
+{
+  const kids = [];
+  const fakeDoc = {
+    head: { appendChild(node) { kids.push(node); } },
+    createElement() {
+      return { async: false, src: '', dataset: {}, setAttribute() {} };
+    },
+  };
+  check('goatcounter injects nothing when empty', injectGoatCounter(fakeDoc, '') === false && kids.length === 0);
+  check('goatcounter injects script when set', injectGoatCounter(fakeDoc, 'getaway') === true && kids.length === 1 && kids[0].src === 'https://gc.zgo.at/count.js' && kids[0].dataset.goatcounter === 'https://getaway.goatcounter.com/count');
+}
+
+const how = readFileSync('how-it-works.html', 'utf8');
+const howLower = how.toLowerCase();
+check('how-it-works copyright', how.includes('© 2026 Bendrover. All rights reserved.'));
+check('how-it-works pending launch', how.includes('Pending launch — will be published here once live'));
+check('how-it-works pot split', how.includes('95%') && how.includes('5%') && how.includes('0%'));
+check('how-it-works 18+', how.includes('18'));
+for (const bad of ['prizes', 'passive income', 'weekly wage', 'returns']) {
+  check(`how-it-works avoids ${bad}`, !howLower.includes(bad));
+}
+
+setDemoMode(true);
+try {
+  check('demo mode flag on', demoOn() && !competitiveUiOn());
+  check('demo zone lookup stays red centre', zoneAt(ZONE_LEN + 5000).id === 'red' && zoneAt(ZONE_LEN + 5000).name === 'RED CENTRE');
+  check('demo blend stays red centre', blendAt(ZONE_LEN - 10).next.id === 'red');
+  const sim = new Simulation({
+    seed: 42, mode: 'practice', vehicleId: 'van', headless: true,
+    demo: true, dev: true, startZone: '4', startBoss: false,
+  });
+  check('demo ignores zone skip past zone 1', sim.zoneId === 'red' && sim.player.d < ZONE_LEN, `zone=${sim.zoneId} d=${sim.player.d}`);
+  sim.skipZoneWindow();
+  check('demo skip stays in zone 1', sim.player.d < ZONE_LEN && zoneAt(sim.player.d).id === 'red', `d=${sim.player.d}`);
+  sim.debugTeleport(ZONE_LEN + 40);
+  const input = { throttle: true, brake: false, steer: 0, handbrake: false, turbo: false, oil: false, spikes: false, gun: false };
+  for (let t = 0; t < 8; t++) sim.step(input);
+  check('demo starts big kev only', sim.fight.active && sim.fight.def?.id === 'kev' && sim.fight.def?.name === 'BIG KEV');
+  let guard = 0;
+  while (sim.fight.active && guard++ < 80) sim.fight.hurt(sim, 4, 'gun');
+  for (let t = 0; t < 4; t++) sim.step(input);
+  check('demo completes instead of zone 2', sim.gameOver && sim.endReason === 'demo' && sim.zoneId === 'red' && sim.stats().zoneId === 'red',
+    `over=${sim.gameOver} reason=${sim.endReason} zone=${sim.zoneId} bosses=${sim.bossesDefeated}`);
+} finally {
+  setDemoMode(false);
+  check('demo mode flag off', !demoOn() && competitiveUiOn());
+  setDemoMode(null);
+}
+
+const titleSrc = readFileSync('src/scenes/TitleScene.js', 'utf8');
+const uiSrc = readFileSync('src/scenes/UIScene.js', 'utf8');
+check('title hides competitive ui in demo', titleSrc.includes('competitiveUiOn()') && titleSrc.includes('this.demo'));
+check('hud hides competitive ui in demo', uiSrc.includes('competitiveUiOn()') && uiSrc.includes('DEMO COMPLETE'));
+check('title links how it works', titleSrc.includes('How GETAWAY works'));
+check('pot panel links how it works', readFileSync('src/ui/PotPanel.js', 'utf8').includes('How GETAWAY works'));
+
 const build = spawnSync('npm', ['run', 'build'], { encoding: 'utf8' });
 check('npm run build', build.status === 0, build.stderr || build.stdout);
+{
+  const distFiles = ['dist/index.html', 'dist/demo.html', 'dist/how-it-works.html'];
+  let distOk = build.status === 0;
+  for (const file of distFiles) {
+    try {
+      const text = readFileSync(file, 'utf8');
+      if (!text.includes('© 2026 Bendrover. All rights reserved.') && file !== 'dist/how-it-works.html') distOk = false;
+      if (file === 'dist/how-it-works.html' && !text.includes('How GETAWAY works')) distOk = false;
+      if (file === 'dist/demo.html' && !text.includes('__GETAWAY_DEMO__')) distOk = false;
+    } catch (e) {
+      distOk = false;
+    }
+  }
+  check('dist pages built', distOk, distFiles.join(', '));
+}
 
 if (failed) {
   console.error(`\n${failed} check(s) failed`);
