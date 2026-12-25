@@ -20,6 +20,7 @@ import SkidMarks from '../systems/SkidMarks.js';
 import CameraRig from '../systems/CameraRig.js';
 import { bus } from '../systems/bus.js';
 import { audio } from '../systems/Audio.js';
+import { radio } from '../systems/Radio.js';
 import { loadBoard, loadVehicleId, recordRun, toggleColourblind, logRun, nextRunNumber, feedbackDue } from '../systems/settings.js';
 import Simulation from '../sim/Simulation.js';
 import { InputRecorder } from '../sim/inputs.js';
@@ -233,6 +234,11 @@ export default class GameScene extends Phaser.Scene {
       }
       if (matchesAction('restart', event)) {
         this.restartRun();
+        return;
+      }
+      if (matchesAction('radio', event)) {
+        event?.preventDefault?.();
+        radio.toggle();
         return;
       }
       if (this.paused && !this.gameOver && code === 'C' && !isPrimary('C')) toggleColourblind();

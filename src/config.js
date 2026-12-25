@@ -18,7 +18,7 @@ export const GAME_WIDTH = 1280;
 export const GAME_HEIGHT = 720;
 
 // Replay / anti-cheat. Bump when simulation rules change.
-export const GAME_VERSION = '1.7.0';
+export const GAME_VERSION = '1.8.0';
 
 export const WEEKLY = {
   salt: 'GETAWAY-WEEK',
@@ -310,6 +310,10 @@ export const OBSTACLES = {
   cattle:  { tex: 'cattle', kind: 'knock', hitW: 28, hitH: 16, damage: 0, speedLoss: 0, depth: 8 },
   railing: { tex: 'railing', kind: 'static', hitW: 14, hitH: 40, damage: 16, speedLoss: 0.45, depth: 12 },
   civ:     { tex: 'civ-car', kind: 'traffic', hitW: 36, hitH: 70, damage: 10, speedLoss: 0.18,  depth: 10, speedMin: 150, speedMax: 250 },
+  tradie:  { tex: 'civ-tradie', kind: 'traffic', hitW: 38, hitH: 76, damage: 10, speedLoss: 0.18, depth: 10, speedMin: 145, speedMax: 240 },
+  pplate:  { tex: 'civ-pplate', kind: 'traffic', hitW: 34, hitH: 64, damage: 10, speedLoss: 0.18, depth: 10, speedMin: 170, speedMax: 280 },
+  boattow: { tex: 'civ-boattow', kind: 'traffic', hitW: 38, hitH: 128, damage: 10, speedLoss: 0.18, depth: 10, speedMin: 130, speedMax: 210 },
+  landmark:{ tex: 'lm-monolith', kind: 'decor', hitW: 8, hitH: 8, damage: 0, speedLoss: 0, depth: 3 },
   broken:  { tex: 'civ-car', kind: 'static',  hitW: 36, hitH: 70, damage: 12, speedLoss: 0.2, depth: 10 },
   rock:    { tex: 'rock',    kind: 'static',  hitW: 34, hitH: 28, damage: 14, speedLoss: 0.45, depth: 10 },
   barrier: { tex: 'barrier', kind: 'static',  hitW: 70, hitH: 20, damage: 18, speedLoss: 0.4,  depth: 10 },

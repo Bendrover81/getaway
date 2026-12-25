@@ -16,7 +16,7 @@ import Wildlife, { wildlifeForZone } from '../objects/Wildlife.js';
 import { centerX, roadSlope, roadCurvature, dirtOffset, dirtCenterX, crossingDistance } from './RoadPath.js';
 import { difficulty } from './RoadPath.js';
 import { airTimeFor } from '../systems/Airborne.js';
-import { lerp, clamp } from '../utils/math.js';
+import { lerp, clamp, hash } from '../utils/math.js';
 import { simRand as rand, simRandInt as randInt, simPick as pick, simChance as chance, simRandom } from '../sim/rng.js';
 
 const clampOff = (off) => clamp(off, -(ROAD_HALF - 24), ROAD_HALF - 24);
@@ -26,6 +26,7 @@ import Pothole from '../objects/Pothole.js';
 import Pickup, { PICKUP_TYPES } from '../objects/Pickup.js';
 import { rollSnack } from './snacks.js';
 import { onDrivingBand } from './RoadPath.js';
+import { landmarksForZone } from '../art/landmarks.js';
 import RoughPatch from '../objects/RoughPatch.js';
 
 // Vivid body colours only. No grey, slate, lilac, or anything that matches the bitumen.
@@ -97,6 +98,7 @@ export default class Spawner {
     this.spawnRoos(horizon);
     this.spawnWildlife(horizon);
     this.spawnDirtScenery(horizon);
+    this.spawnLandmarks(horizon);
     this.spawnIce(horizon);
     this.spawnPotholes(horizon);
     this.spawnPickups(horizon);
@@ -114,6 +116,7 @@ export default class Spawner {
     this.nextD = Math.max(this.nextD, d);
     const behind = Math.max(0, d - 500);
     if ((this.nextSceneryD ?? 0) < behind) this.nextSceneryD = behind;
+    if ((this.nextLandmarkD ?? 0) < behind) this.nextLandmarkD = behind;
     if ((this.nextIceD ?? 0) < behind) this.nextIceD = behind;
     if ((this.nextPotholeD ?? 0) < behind) this.nextPotholeD = behind;
     if ((this.nextPickupD ?? 0) < behind) this.nextPickupD = behind;
@@ -249,9 +252,10 @@ export default class Spawner {
     if (chance(trainChance)) return this.p_roadtrain(d, diff, zone);
     // Some traffic lives on the dirt road, so a jump at a crossing has something underneath.
     if (chance(0.34) && !this.plannedRiverNear(d, 400)) {
-      const def = OBSTACLES.civ;
+      const key = this.pickCivKey(true, d);
+      const def = OBSTACLES[key];
       const paint = this.zonePaint(d);
-      this.obstacle('civ', 0, d, {
+      this.obstacle(key, 0, d, {
         road: 'dirt',
         lane: rand(-DIRT_HALF * 0.45, DIRT_HALF * 0.45),
         tint: paint.tint,
@@ -272,9 +276,10 @@ export default class Spawner {
       }
       if (used.some((u) => Math.abs(u - lane) < 3)) continue;
       used.push(lane);
-      const def = OBSTACLES.civ;
+      const key = this.pickCivKey(false, d + k * 17);
+      const def = OBSTACLES[key];
       const paint = this.zonePaint(d);
-      this.obstacle('civ', laneCenter(lane), d + k * rand(80, 220), {
+      this.obstacle(key, laneCenter(lane), d + k * rand(80, 220), {
         tint: paint.tint,
         badge: paint.badge,
         speedF: rand(def.speedMin, def.speedMax) * (1 + diff * 0.25),
@@ -454,6 +459,37 @@ export default class Spawner {
   // =========================================================================
   // ROAD TRAINS
   // =========================================================================
+  pickCivKey(onDirt, d = 0) {
+    // Hash, not simRandom: keep the original spawn stream so existing fights stay stable.
+    const r = hash((d || 0) * 0.173 + (onDirt ? 19 : 7));
+    if (r < 0.16) return 'tradie';
+    if (r < 0.32) return 'pplate';
+    if (!onDirt && r < 0.46) return 'boattow';
+    return 'civ';
+  }
+
+  spawnLandmarks(horizon) {
+    if (this.nextLandmarkD === undefined) this.nextLandmarkD = 1600;
+    while (this.nextLandmarkD < horizon) {
+      const d = this.nextLandmarkD;
+      this.nextLandmarkD += 1700 + hash(d * 0.11) * 1100;
+      if (this.plannedRiverNear(d, 360) || this.nearRoadblock(d) || this.inJumpClear(d, 40)) continue;
+      const zone = zoneAt(d);
+      const list = landmarksForZone(zone.id);
+      if (!list.length) continue;
+      const side = hash(d * 0.29) < 0.5 ? -1 : 1;
+      const dirt = dirtOffset(d);
+      let off = side * (ROAD_HALF + 560 + hash(d * 0.41) * 260);
+      if (Math.abs(off - dirt) < DIRT_HALF + 220) {
+        off = dirt + (Math.sign(off - dirt) || side) * (DIRT_HALF + 280 + hash(d * 0.53) * 120);
+      }
+      if (onDrivingBand(off, d, 90)) continue;
+      const mark = list[Math.floor(hash(d * 0.67) * list.length) % list.length];
+      const e = this.obstacle('landmark', off, d, { solid: false, tex: mark.key, angle: 0 });
+      e.sprite.setDepth(3);
+    }
+  }
+
   zonePaint(d) {
     const paints = zoneAt(d).paints;
     if (!paints || !paints.length) return pick(CIV_PAINTS);

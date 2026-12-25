@@ -23,6 +23,7 @@ export const ACTIONS = [
   { id: 'pause', label: 'Pause', def: 'P', pad: 9 },
   { id: 'restart', label: 'Restart', def: 'Y', pad: 8 },
   { id: 'mute', label: 'Mute', def: 'M', pad: null },
+  { id: 'radio', label: 'Radio', def: 'R', pad: null },
 ];
 
 // Extra default keys. Dropped automatically if any primary binding takes them.
@@ -286,5 +287,5 @@ export function menuIsOpen() { return menus > 0 || capturing; }
 
 export function controlsHint() {
   const k = (id) => keyLabel(primaryKey(id));
-  return `${k('left')} ${k('gas')} ${k('right')} ${k('brake')} drive    ${k('drift')} drift    ${k('oil')} oil    ${k('spikes')} spikes    ${k('turbo')} turbo    ${k('gun')} gun (hold)    ${k('pause')} pause    ${k('mute')} mute    ${k('restart')} restart`;
+  return `${k('left')} ${k('gas')} ${k('right')} ${k('brake')} drive    ${k('drift')} drift    ${k('oil')} oil    ${k('spikes')} spikes    ${k('turbo')} turbo    ${k('gun')} gun (hold)    ${k('pause')} pause    ${k('mute')} mute    ${k('radio')} radio    ${k('restart')} restart`;
 }

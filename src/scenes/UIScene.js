@@ -29,6 +29,12 @@ import { PRACTICE_BADGE, PAID_RUNS_ENABLED } from '../chain/config.js';
 import { devOn } from '../dev.js';
 import { demoOn, competitiveUiOn, openHowItWorks, openExternal } from '../demo.js';
 import { liveFeedbackUrl } from '../launch.js';
+import { bannerPayload, BANNER_MS, BANNER_BAND } from '../systems/BossBanner.js';
+import { playBossVoice, syncBossVoiceMute } from '../systems/BossVoice.js';
+import { radio } from '../systems/Radio.js';
+import {
+  getMusicVolume, getSfxVolume, setMusicVolume, setSfxVolume,
+} from '../systems/volumes.js';
 
 const FONT = 'Arial, Helvetica, sans-serif';
 
@@ -39,6 +45,7 @@ const BTN_TURBO = { x: 120, y: H - 110, r: 72 };
 const PAUSE_BTN = { x: W - 128, y: 132, w: 104, h: 36 };
 // Immediately left of PAUSE. Same row, so the pair reads as one control.
 const MUTE_BTN = { x: W - 176, y: 132, w: 40, h: 36 };
+const RADIO_BTN = { x: W - 224, y: 132, w: 40, h: 36 };
 
 // Speedometer dial
 const DIAL = { x: W - 150, y: H - 130, r: 100 };
@@ -178,6 +185,8 @@ export default class UIScene extends Phaser.Scene {
     bus.on('banner', this.onBanner);
     this.onBossIntro = (o) => this.showBossIntro(o);
     bus.on('bossIntro', this.onBossIntro);
+    radio.onToast = (text) => this.showRadioToast(text);
+    radio.load();
     this.events.once('shutdown', () => {
       bus.off('popup', this.onPopup); bus.off('hit', this.onHit);
       bus.off('gameover', this.onOver);       bus.off('reset', this.onReset);
@@ -256,6 +265,9 @@ export default class UIScene extends Phaser.Scene {
     this.vanScreenY = s.vanScreenY;
     this.syncPauseChrome(s);
     this.drawMuteButton();
+    this.drawRadioButton();
+    syncBossVoiceMute();
+    radio.duck(!!s.boss);
     const showWallet = competitiveUiOn() && !!(s.paused || s.gameOver) && !layoutEditOn();
     if (this.walletBar) {
       for (const node of this.walletBar.nodes || []) node.setVisible(showWallet);
@@ -721,7 +733,7 @@ export default class UIScene extends Phaser.Scene {
     const btnLabel = text(b.x + 66, b.y + b.h / 2 + 1, 14, '#ffe08a', 'PAUSE', 3);
     this.pauseBtn = this.add.container(0, 0, [btnG, btnLabel]).setDepth(18);
 
-    const cardW = 640, cardH = 580;
+    const cardW = 640, cardH = 668;
     const cardX = (W - cardW) / 2, cardY = (H - cardH) / 2;
     const card = this.add.graphics();
     card.fillStyle(0x000000, 0.35).fillRoundedRect(cardX + 4, cardY + 8, cardW, cardH, 18);
@@ -771,8 +783,21 @@ export default class UIScene extends Phaser.Scene {
     this.cbBounds = { x: cbX, y: cbY, w: cbW, h: cbH };
     this.cbLabel = text(W / 2, cbY + cbH / 2, 18, '#ffe08a', 'COLOURBLIND MODE   OFF', 3);
 
+    const radioW = 440, radioH = 40;
+    const radioX = (W - radioW) / 2, radioY = cardY + 432;
+    card.fillStyle(0x2c241c, 1).fillRoundedRect(radioX, radioY, radioW, radioH, 10);
+    card.lineStyle(2, 0xffd84a, 1).strokeRoundedRect(radioX + 1, radioY + 1, radioW - 2, radioH - 2, 9);
+    this.radioBounds = { x: radioX, y: radioY, w: radioW, h: radioH };
+    this.radioLabel = text(W / 2, radioY + radioH / 2, 16, '#ffe08a', 'RADIO', 3);
+
+    this.musicSlider = { x: radioX, y: radioY + 50, w: radioW, h: 28 };
+    this.sfxSlider = { x: radioX, y: radioY + 84, w: radioW, h: 28 };
+    this.musicVolLabel = text(W / 2, this.musicSlider.y + 14, 14, '#9be7ff', '', 3);
+    this.sfxVolLabel = text(W / 2, this.sfxSlider.y + 14, 14, '#9be7ff', '', 3);
+    this.pauseVolG = this.add.graphics();
+
     const potW = 440, potH = 40;
-    const potX = (W - potW) / 2, potY = cardY + 432;
+    const potX = (W - potW) / 2, potY = cardY + 556;
     this.potBounds = null;
     this.potLabel = text(W / 2, potY + potH / 2, 16, '#ffe08a', 'WEEKLY POT  &  LEADERBOARD', 3);
     this.resetAgeBounds = { x: potX, y: potY + 44, w: potW, h: 28 };
@@ -787,7 +812,7 @@ export default class UIScene extends Phaser.Scene {
 
     const dim = this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.5);
     this.pauseOverlay = this.add.container(0, 0, [
-      dim, card, title, this.pauseTimerText, ...resume.labels, ...restart.labels, this.cbLabel, controlsLabel, this.qualityLabel, this.potLabel, this.resetAgeLabel,
+      dim, card, title, this.pauseTimerText, ...resume.labels, ...restart.labels, this.cbLabel, controlsLabel, this.qualityLabel, this.radioLabel, this.pauseVolG, this.musicVolLabel, this.sfxVolLabel, this.potLabel, this.resetAgeLabel,
     ]).setDepth(58).setVisible(false);
   }
 
@@ -800,6 +825,23 @@ export default class UIScene extends Phaser.Scene {
     if (this.pauseBtn) this.pauseBtn.setVisible(!s?.paused && !s?.gameOver && !touchOverlayVisible());
     if (this.cbLabel) this.cbLabel.setText(`COLOURBLIND MODE   ${isColourblind() ? 'ON' : 'OFF'}`);
     if (this.qualityLabel) this.qualityLabel.setText(`DETAIL   ${quality() === 'low' ? 'LOW' : 'HIGH'}`);
+    if (this.radioLabel) {
+      const snap = radio.snapshot();
+      this.radioLabel.setText(snap.empty ? 'RADIO   EMPTY' : (snap.playing ? `RADIO   ${snap.title}` : 'RADIO   PLAY / NEXT'));
+    }
+    if (this.musicVolLabel) this.musicVolLabel.setText(`MUSIC (RADIO)   ${Math.round(getMusicVolume() * 100)}%`);
+    if (this.sfxVolLabel) this.sfxVolLabel.setText(`SFX (ENGINE & CHASE)   ${Math.round(getSfxVolume() * 100)}%`);
+    if (this.pauseVolG && this.musicSlider && this.sfxSlider) {
+      const g = this.pauseVolG;
+      g.clear();
+      const draw = (s, v) => {
+        g.fillStyle(0x2c241c, 1).fillRoundedRect(s.x, s.y, s.w, s.h, 6);
+        g.lineStyle(2, 0x9be7ff, 0.9).strokeRoundedRect(s.x + 1, s.y + 1, s.w - 2, s.h - 2, 5);
+        g.fillStyle(0x39f3ff, 0.85).fillRoundedRect(s.x + 3, s.y + 4, Math.max(4, (s.w - 6) * v), s.h - 8, 4);
+      };
+      draw(this.musicSlider, getMusicVolume());
+      draw(this.sfxSlider, getSfxVolume());
+    }
     if (this.resumeKeyText) this.resumeKeyText.setText(bindingLabel('pause'));
     if (this.restartKeyText) this.restartKeyText.setText(bindingLabel('restart'));
     if (this.pauseTimerText) this.pauseTimerText.setText(this.pauseTimerLabel(s));
@@ -883,6 +925,12 @@ export default class UIScene extends Phaser.Scene {
     if (this.hits(pointer, MUTE_BTN, 8)) {
       this.swallow(pointer);
       audio.toggleMute();
+      syncBossVoiceMute();
+      return;
+    }
+    if (radio.hasTracks() && this.hits(pointer, RADIO_BTN, 8)) {
+      this.swallow(pointer);
+      radio.toggle();
       return;
     }
     if (this.pauseOverlay?.visible) {
@@ -901,6 +949,28 @@ export default class UIScene extends Phaser.Scene {
         this.swallow(pointer);
         toggleQuality();
         if (this.qualityLabel) this.qualityLabel.setText(`DETAIL   ${quality() === 'low' ? 'LOW' : 'HIGH'}`);
+        return;
+      }
+      if (this.hits(pointer, this.radioBounds, 6)) {
+        this.swallow(pointer);
+        radio.toggle();
+        this.syncPauseChrome({ paused: true, gameOver: false });
+        return;
+      }
+      if (this.hits(pointer, this.musicSlider, 8)) {
+        this.swallow(pointer);
+        const t = clamp((pointer.x - this.musicSlider.x) / this.musicSlider.w, 0, 1);
+        setMusicVolume(t);
+        radio.applyVolume();
+        this.syncPauseChrome({ paused: true, gameOver: false });
+        return;
+      }
+      if (this.hits(pointer, this.sfxSlider, 8)) {
+        this.swallow(pointer);
+        const t = clamp((pointer.x - this.sfxSlider.x) / this.sfxSlider.w, 0, 1);
+        setSfxVolume(t);
+        audio.applySfxVolume();
+        this.syncPauseChrome({ paused: true, gameOver: false });
         return;
       }
       if (competitiveUiOn() && this.hits(pointer, this.potBounds, 6)) {
@@ -1176,29 +1246,83 @@ UIScene.prototype.onLaunch = function ({ stage }) {
   }
 };
 
-UIScene.prototype.showBossIntro = function ({ name, phrase, portrait }) {
+UIScene.prototype.showBossIntro = function (payload) {
+  const card = bannerPayload(payload, { demo: demoOn() });
+  if (!card) return;
+  const y = BANNER_BAND.y;
   if (!this.bossIntro) {
-    const bg = this.add.rectangle(W / 2, 118, 640, 92, 0x120e16, 0.88).setStrokeStyle(3, 0xffd84a);
-    const face = this.add.image(W / 2 - 250, 118, portrait || 'port-kev').setDisplaySize(64, 64);
-    const title = this.add.text(W / 2 - 200, 100, '', {
-      fontFamily: FONT, fontSize: '26px', fontStyle: 'bold', color: '#ffd23f', stroke: '#000', strokeThickness: 5,
+    const stripe = this.add.graphics();
+    const face = this.add.image(92, y, card.portrait || 'port-kev').setDisplaySize(40, 40);
+    const badge = this.add.text(92, y + 22, 'BOSS', {
+      fontFamily: FONT, fontSize: '9px', fontStyle: 'bold', color: '#120e16',
+    }).setOrigin(0.5);
+    const title = this.add.text(122, y - 10, '', {
+      fontFamily: FONT, fontSize: '22px', fontStyle: 'bold', color: '#fff4c2', stroke: '#000', strokeThickness: 5,
     }).setOrigin(0, 0.5);
-    const line = this.add.text(W / 2 - 200, 132, '', {
-      fontFamily: FONT, fontSize: '15px', fontStyle: 'bold', color: '#ffe08a', stroke: '#000', strokeThickness: 4,
-      wordWrap: { width: 500 },
+    const line = this.add.text(122, y + 12, '', {
+      fontFamily: FONT, fontSize: '13px', fontStyle: 'bold', color: '#ffe08a', stroke: '#000', strokeThickness: 3,
+      wordWrap: { width: 980 },
     }).setOrigin(0, 0.5);
-    this.bossIntro = this.add.container(0, 0, [bg, face, title, line]).setDepth(32).setVisible(false);
+    this.bossIntro = this.add.container(0, 0, [stripe, face, badge, title, line]).setDepth(32).setVisible(false);
+    this.bossIntroStripe = stripe;
     this.bossIntroFace = face;
     this.bossIntroTitle = title;
     this.bossIntroLine = line;
   }
-  this.bossIntroFace.setTexture(portrait || 'port-kev');
-  this.bossIntroTitle.setText(name || '');
-  this.bossIntroLine.setText(phrase || '');
-  this.bossClue = phrase || '';
+  const g = this.bossIntroStripe;
+  g.clear();
+  g.fillStyle(0x120814, 0.82);
+  g.fillRect(24, y - BANNER_BAND.h / 2, W - 48, BANNER_BAND.h);
+  g.fillStyle(0xff2d6a, 0.95);
+  g.fillTriangle(24, y - BANNER_BAND.h / 2, 160, y - BANNER_BAND.h / 2, 24, y + BANNER_BAND.h / 2);
+  g.fillStyle(0xffd23f, 0.95);
+  g.fillTriangle(W - 24, y + BANNER_BAND.h / 2, W - 160, y + BANNER_BAND.h / 2, W - 24, y - BANNER_BAND.h / 2);
+  g.lineStyle(3, 0x39f3ff, 1);
+  g.strokeRect(24, y - BANNER_BAND.h / 2, W - 48, BANNER_BAND.h);
+  g.lineStyle(2, 0xff2d6a, 0.9);
+  g.lineBetween(36, y + BANNER_BAND.h / 2 - 5, W - 36, y - BANNER_BAND.h / 2 + 5);
+  this.bossIntroFace.setTexture(card.portrait || 'port-kev');
+  this.bossIntroTitle.setText(card.name || '');
+  this.bossIntroLine.setText(card.clue || '');
+  this.bossClue = card.clue || '';
   this.bossIntro.setVisible(true).setAlpha(1);
+  this.tweens.killTweensOf(this.bossIntro);
+  this.bossIntro.setScale(1.04);
+  this.tweens.add({ targets: this.bossIntro, scale: 1, duration: 180, ease: 'Back.Out' });
   if (this.bossIntroTimer) this.bossIntroTimer.remove(false);
-  this.bossIntroTimer = this.time.delayedCall(2400, () => { if (this.bossIntro) this.bossIntro.setVisible(false); });
+  this.bossIntroTimer = this.time.delayedCall(card.durationMs || BANNER_MS, () => {
+    if (this.bossIntro) this.bossIntro.setVisible(false);
+  });
+  playBossVoice(card.id);
+};
+
+UIScene.prototype.showRadioToast = function (text) {
+  if (!text) return;
+  if (!this.radioToast) {
+    this.radioToast = this.add.text(18, 168, '', {
+      fontFamily: FONT, fontSize: '13px', fontStyle: 'bold', color: '#9be7ff',
+      stroke: '#000000', strokeThickness: 4,
+    }).setOrigin(0, 0.5).setDepth(33).setVisible(false);
+  }
+  this.radioToast.setText(text).setVisible(true).setAlpha(1);
+  if (this.radioToastTimer) this.radioToastTimer.remove(false);
+  this.radioToastTimer = this.time.delayedCall(1800, () => {
+    if (this.radioToast) this.radioToast.setVisible(false);
+  });
+};
+
+UIScene.prototype.drawRadioButton = function () {
+  if (!this.radioG) this.radioG = this.add.graphics().setDepth(62);
+  const g = this.radioG;
+  g.clear();
+  if (!radio.hasTracks()) return;
+  const b = RADIO_BTN;
+  g.fillStyle(0x000000, 0.45).fillRoundedRect(b.x + 2, b.y + 3, b.w, b.h, 8);
+  g.fillStyle(0x140e16, 0.9).fillRoundedRect(b.x, b.y, b.w, b.h, 8);
+  g.lineStyle(2, radio.playing ? 0x39f3ff : 0xffd84a, 1).strokeRoundedRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2, 7);
+  g.fillStyle(0x9be7ff, 1);
+  g.fillRect(b.x + 10, b.y + 12, 8, 12);
+  g.fillTriangle(b.x + 18, b.y + 10, b.x + 18, b.y + 26, b.x + 30, b.y + 18);
 };
 
 UIScene.prototype.drawBossHud = function (s) {
@@ -1228,7 +1352,8 @@ UIScene.prototype.drawBossHud = function (s) {
       fontFamily: FONT, fontSize: '13px', fontStyle: 'bold', color: '#ffe08a', stroke: '#000', strokeThickness: 3,
     }).setOrigin(0.5).setDepth(12);
   }
-  this.bossClueText.setText(b.clue || this.bossClue || '').setVisible(!!(b.clue || this.bossClue));
+  const introOn = !!(this.bossIntro && this.bossIntro.visible);
+  this.bossClueText.setText(b.clue || this.bossClue || '').setVisible(!introOn && !!(b.clue || this.bossClue));
 };
 
 UIScene.prototype.drawDevHud = function (s) {

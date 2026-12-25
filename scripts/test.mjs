@@ -624,6 +624,133 @@ check('reset all layouts', Math.abs(loadTouchLayout('portrait').pause.x - defaul
 check('force touch url', touchControlsEnabled({ preference: 'auto', force: true, touchDevice: false }));
 check('touch off overrides device', !touchControlsEnabled({ preference: 'off', force: true, touchDevice: true }));
 
+// --- Build 9: radio, boss banners, voice slots, Aussie traffic ---
+{
+  const { parsePlaylist, cycleIndex, radio, EMPTY_TOAST } = await import('../src/systems/Radio.js');
+  const { parseVoiceManifest, voiceFilesToLoad, defaultVoiceManifest, BOSS_VOICE_IDS } = await import('../src/systems/BossVoice.js');
+  const { bannerPayload, bannerFitsBand, BANNER_MS } = await import('../src/systems/BossBanner.js');
+  const { setMusicVolume, setSfxVolume, getMusicVolume, getSfxVolume, musicGain, sfxGain } = await import('../src/systems/volumes.js');
+  const { BOSSES } = await import('../src/systems/BossCatalog.js');
+  const { ROAD_HALF } = await import('../src/config.js');
+  const { centerX, onDrivingBand } = await import('../src/world/RoadPath.js');
+
+  const empty = parsePlaylist({ tracks: [] });
+  check('empty playlist stays empty', empty.tracks.length === 0);
+  check('broken playlist stays empty', parsePlaylist(null).tracks.length === 0 && parsePlaylist({ tracks: [{ title: 'x' }] }).tracks.length === 0);
+  const parsed = parsePlaylist({
+    tracks: [
+      { title: 'Night Highway', file: 'night-highway.ogg' },
+      { title: 'Red Dust Run', file: 'folder/red-dust-run.mp3' },
+      { title: 'skip', file: 'notes.txt' },
+    ],
+  });
+  check('valid tracks parsed', parsed.tracks.length === 2 && parsed.tracks[1].file === 'red-dust-run.mp3');
+  check('cycle wraps', cycleIndex(1, 2, 1) === 0 && cycleIndex(0, 2, -1) === 1);
+
+  radio.setTracks([]);
+  const emptyToggle = radio.toggle();
+  check('empty radio toggle toasts', emptyToggle.empty && emptyToggle.toast === EMPTY_TOAST && !radio.playing);
+  check('empty radio makes no song fetches', radio.fetches.length === 0);
+
+  radio.fetches = [];
+  radio.setTracks(parsed.tracks);
+  const start = radio.toggle();
+  check('radio starts first track', start.playing && start.track?.title === 'Night Highway' && radio.snapshot().index === 0);
+  const skip = radio.toggle();
+  check('radio toggle skips to next', skip.track?.title === 'Red Dust Run' && radio.snapshot().index === 1);
+  const wrap = radio.toggle();
+  check('radio loops playlist', wrap.track?.title === 'Night Highway' && radio.snapshot().index === 0);
+  radio.stop();
+
+  setMusicVolume(0.4);
+  setSfxVolume(0.55);
+  check('music volume persisted', Math.abs(getMusicVolume() - 0.4) < 0.001 && localStorage.getItem('getaway.musicVolume') === '0.4');
+  check('sfx volume persisted', Math.abs(getSfxVolume() - 0.55) < 0.001 && localStorage.getItem('getaway.sfxVolume') === '0.55');
+  localStorage.setItem('getaway.muted', '1');
+  check('mute zeros music and sfx gain', musicGain() === 0 && sfxGain() === 0);
+  localStorage.setItem('getaway.muted', '0');
+  check('unmute restores gains', musicGain() > 0 && sfxGain() > 0);
+  setMusicVolume(0.72);
+  setSfxVolume(1);
+
+  resetBindings();
+  check('default radio key R', loadBindings().radio === 'R');
+  const radioBind = setBinding('radio', 'T');
+  check('rebind radio to T', radioBind.ok && loadBindings().radio === 'T');
+  resetBindings();
+  check('reset restores radio R', loadBindings().radio === 'R');
+
+  check('banner duration 2.2s', BANNER_MS === 2200);
+  check('banner stays in upper band', bannerFitsBand());
+  for (const def of Object.values(BOSSES)) {
+    const card = bannerPayload({ id: def.id, name: def.name, clue: def.clue, portrait: def.portrait });
+    check(`banner ${def.id}`, !!card && card.name === def.name && card.clue === def.clue && card.durationMs === 2200);
+  }
+  check('demo banner allows big kev', bannerPayload('kev', { demo: true })?.name === 'BIG KEV');
+  for (const id of ['swoop', 'ronnie', 'duke', 'warlord', 'barry', 'reg', 'roadhog']) {
+    check(`demo banner hides ${id}`, bannerPayload(id, { demo: true }) == null);
+  }
+
+  const shipped = JSON.parse(readFileSync('public/audio/bosses/manifest.json', 'utf8'));
+  check('shipped voice manifest disabled', voiceFilesToLoad(shipped).length === 0);
+  check('default voice manifest empty', voiceFilesToLoad(defaultVoiceManifest()).length === 0);
+  check('eight voice slots', BOSS_VOICE_IDS.length === 8);
+  const enabled = parseVoiceManifest({ bosses: { kev: { enabled: true, file: 'big-kev.ogg' } } });
+  check('enabled voice lists one file', voiceFilesToLoad(enabled).join() === 'big-kev.ogg');
+  const radioReadme = readFileSync('public/radio/README.md', 'utf8');
+  const voiceReadme = readFileSync('public/audio/bosses/README.md', 'utf8');
+  check('radio readme numbered steps', radioReadme.includes('1.') && radioReadme.includes('playlist.json') && radioReadme.includes('© 2026 Bendrover. All rights reserved.'));
+  check('voice readme numbered steps', voiceReadme.includes('1.') && voiceReadme.includes('manifest.json') && voiceReadme.includes('© 2026 Bendrover. All rights reserved.'));
+  const playlist = JSON.parse(readFileSync('public/radio/playlist.json', 'utf8'));
+  check('shipped playlist empty', Array.isArray(playlist.tracks) && playlist.tracks.length === 0);
+
+  setDemoMode(true);
+  try {
+    const sim = new Simulation({
+      seed: 42, mode: 'practice', vehicleId: 'van', headless: true,
+      demo: true, dev: true, startZone: '8', startBoss: true,
+    });
+    check('demo boss start stays big kev', !sim.fight.active || sim.fight.def?.id === 'kev');
+    const input = { throttle: true, brake: false, steer: 0, handbrake: false, turbo: false, oil: false, spikes: false, gun: false };
+    for (let t = 0; t < 240; t++) sim.step(input);
+    check('demo never exposes later boss names', !sim.fight.def || sim.fight.def.id === 'kev');
+    check('demo banner payload for live fight', !sim.fight.def || bannerPayload(sim.fight.def, { demo: true })?.id === 'kev');
+  } finally {
+    setDemoMode(false);
+    setDemoMode(null);
+  }
+
+  const sim = new Simulation({ seed: 909, mode: 'practice', vehicleId: 'van', headless: true });
+  const go = { throttle: true, brake: false, steer: 0, handbrake: false, turbo: false, oil: false, spikes: false, gun: false };
+  for (let t = 0; t < 60 * 18; t++) sim.step(go);
+  const traffic = sim.entities.all.filter((e) => e.alive && e.def?.kind === 'traffic');
+  const keys = new Set(traffic.map((e) => e.defKey));
+  check('aussie traffic spawned', traffic.length > 0, `n=${traffic.length} keys=${[...keys].join(',')}`);
+  const seenKeys = new Set();
+  const longSim = new Simulation({ seed: 42, mode: 'practice', vehicleId: 'van', headless: true });
+  for (let t = 0; t < 60 * 50; t++) {
+    longSim.step(go);
+    for (const e of longSim.entities.all) if (e.def?.kind === 'traffic') seenKeys.add(e.defKey);
+  }
+  check('tradie ute spawns', seenKeys.has('tradie'), [...seenKeys].join(','));
+  check('p-plater hatch spawns', seenKeys.has('pplate'), [...seenKeys].join(','));
+  check('boat-towing 4wd spawns', seenKeys.has('boattow'), [...seenKeys].join(','));
+  let inBounds = true;
+  for (const e of traffic) {
+    const off = e.x - centerX(e.d);
+    if (e.road !== 'dirt' && Math.abs(off) > ROAD_HALF + 8) inBounds = false;
+    if (!Number.isFinite(e.x) || !Number.isFinite(e.d)) inBounds = false;
+  }
+  check('aussie traffic stays in road bounds', inBounds);
+  const marks = sim.entities.all.filter((e) => e.alive && e.defKey === 'landmark');
+  let marksClear = true;
+  for (const e of marks) {
+    const off = e.x - centerX(e.d);
+    if (onDrivingBand(off, e.d, 40) || e.solid) marksClear = false;
+  }
+  check('landmarks stay off driving band', marksClear, `n=${marks.length}`);
+}
+
 const titleSrc = readFileSync('src/scenes/TitleScene.js', 'utf8');
 const uiSrc = readFileSync('src/scenes/UIScene.js', 'utf8');
 check('title hides competitive ui in demo', titleSrc.includes('competitiveUiOn()') && titleSrc.includes('this.demo'));

@@ -3,11 +3,12 @@
 // slow civilian traffic and broken-down cars. One class, driven by the table
 // in config.js (OBSTACLES), so adding a new obstacle is mostly data.
 // ---------------------------------------------------------------------------
-import { OBSTACLES, HIT_REF_SPEED } from '../config.js';
+import { OBSTACLES, HIT_REF_SPEED, ROAD_HALF, ROAD } from '../config.js';
 import Entity, { GROUPS } from './Entity.js';
 import { centerX, roadAngle, dirtCenterX } from '../world/RoadPath.js';
 import { clamp, rand } from '../utils/math.js';
 import { simRandom } from '../sim/rng.js';
+import { hash } from '../utils/math.js';
 import { isColourblind } from '../systems/settings.js';
 
 export default class Obstacle extends Entity {
@@ -19,7 +20,7 @@ export default class Obstacle extends Entity {
   constructor(scene, defKey, o) {
     const def = OBSTACLES[defKey];
     super(scene, {
-      group: GROUPS.SOLID, x: o.x, d: o.d, tex: def.tex, hitW: def.hitW, hitH: def.hitH,
+      group: GROUPS.SOLID, x: o.x, d: o.d, tex: o.tex || def.tex, hitW: def.hitW, hitH: def.hitH,
       depth: def.depth, tint: o.tint, angle: o.angle,
     });
     this.def = def;
@@ -41,6 +42,8 @@ export default class Obstacle extends Entity {
     this.lightTimer = rand(0, 0.2);
     this.smokeTimer = 0;
     this.badge = null;
+    this.laneT = 0;
+    this.laneTarget = null;
     if (def.kind === 'traffic' && o.badge) {
       this.badge = scene.add.image(o.x, -o.d, `badge-${o.badge}`).setDepth((def.depth ?? 10) + 1).setVisible(false);
     }
@@ -73,6 +76,20 @@ export default class Obstacle extends Entity {
         // road-train trailers sway from side to side (each one a bit out of phase)
         this.wobbleT = (this.wobbleT ?? simRandom() * 6) + dt;
         sway = Math.sin(this.wobbleT * this.def.wobbleFreq * Math.PI * 2) * this.def.wobble;
+      }
+      if (this.defKey === 'pplate' && this.road !== 'dirt') {
+        this.laneT += dt;
+        if (this.laneT > 2.1) {
+          this.laneT = 0;
+          const dir = hash(this.d * 0.19 + this.laneT) < 0.5 ? -1 : 1;
+          const next = this.offset + dir * ROAD.laneWidth;
+          const lim = ROAD_HALF - 28;
+          this.laneTarget = clamp(next, -lim, lim);
+        }
+        if (this.laneTarget != null) {
+          const step = (this.laneTarget - this.offset) * Math.min(1, dt * 2.1);
+          this.offset += step;
+        }
       }
       const anchor = this.road === 'dirt' ? dirtCenterX(this.d) : centerX(this.d);
       this.x = anchor + this.offset + sway;  // keep to our lane around the bends
@@ -113,7 +130,7 @@ export default class Obstacle extends Entity {
       else player.onRough = true; // spinifex / billabong: a slowdown patch
       return;
     }
-    if (!this.solid) return;
+    if (!this.solid || this.def.kind === 'decor') return;
     const def = this.def;
 
     // Damage scales with how fast we hit it (relative to the object's own speed).

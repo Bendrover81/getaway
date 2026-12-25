@@ -93,6 +93,7 @@ export default class BossFight {
     game.boss.hold();
     audio.bossSting();
     bus.emit('bossIntro', {
+      id: def.id,
       name: def.name,
       phrase: def.clue || def.phrase,
       clue: def.clue,

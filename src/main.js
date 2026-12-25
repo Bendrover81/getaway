@@ -17,6 +17,8 @@ import { injectGoatCounter } from './launch.js';
 import { demoOn } from './demo.js';
 import { startInputRuntime } from './input/runtime.js';
 import { bootTouchOverlay } from './ui/TouchOverlay.js';
+import { radio } from './systems/Radio.js';
+import { bossVoice } from './systems/BossVoice.js';
 import './ui/touchOverlay.css';
 
 const config = {
@@ -40,6 +42,8 @@ const config = {
 
 const game = new Phaser.Game(config);
 audio.install(game);
+radio.load();
+bossVoice.load();
 startInputRuntime();
 bootTouchOverlay();
 
