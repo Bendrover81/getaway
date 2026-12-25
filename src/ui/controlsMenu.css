@@ -1,0 +1,154 @@
+#controls-menu {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.62);
+  padding: 10px;
+  box-sizing: border-box;
+  touch-action: none;
+  font-family: Arial, Helvetica, sans-serif;
+}
+#controls-menu.on { display: flex; }
+#controls-menu .cm-card {
+  width: min(920px, 100%);
+  max-height: min(700px, 100%);
+  background: rgba(18, 14, 22, 0.98);
+  border: 3px solid #ffd84a;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: #f4f1ea;
+  box-sizing: border-box;
+}
+#controls-menu .cm-head,
+#controls-menu .cm-foot {
+  flex: 0 0 auto;
+  padding: 10px 16px 8px;
+  text-align: center;
+}
+#controls-menu h2 {
+  margin: 0;
+  color: #ffd23f;
+  font-size: 28px;
+  letter-spacing: 0.04em;
+}
+#controls-menu .cm-help,
+#controls-menu .cm-note {
+  margin: 6px 0 0;
+  color: #ffe08a;
+  font-size: 13px;
+  font-weight: 700;
+}
+#controls-menu .cm-note { color: #ffffff; min-height: 18px; }
+#controls-menu .cm-body {
+  flex: 1 1 auto;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 4px 16px 12px;
+  touch-action: pan-y;
+}
+#controls-menu .cm-cols,
+#controls-menu .cm-row {
+  display: grid;
+  grid-template-columns: 1fr 140px 140px;
+  gap: 8px;
+  align-items: center;
+}
+#controls-menu .cm-cols {
+  color: #9be7ff;
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+#controls-menu .cm-cols span:nth-child(2),
+#controls-menu .cm-cols span:nth-child(3),
+#controls-menu .cm-bind {
+  text-align: right;
+}
+#controls-menu .cm-row {
+  min-height: 30px;
+  border-radius: 8px;
+  padding: 0 6px;
+}
+#controls-menu .cm-row.on { background: rgba(255, 216, 74, 0.16); }
+#controls-menu .cm-row button,
+#controls-menu .cm-pill,
+#controls-menu .cm-btn,
+#controls-menu .cm-foot button {
+  border: 2px solid #ffd84a;
+  background: #2c241c;
+  color: #ffe08a;
+  font: 700 13px Arial, Helvetica, sans-serif;
+  border-radius: 8px;
+  padding: 6px 10px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+#controls-menu .cm-row .cm-bind {
+  border-color: #9be7ff;
+  color: #9be7ff;
+  width: 100%;
+}
+#controls-menu .cm-row .cm-bind.key { border-color: #ffd84a; color: #ffd23f; }
+#controls-menu .cm-bind.wait { color: #ffffff; }
+#controls-menu .cm-tools,
+#controls-menu .cm-pills,
+#controls-menu .cm-foot-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+#controls-menu .cm-sliders {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 10px;
+}
+#controls-menu .cm-sliders label {
+  display: block;
+  color: #9be7ff;
+  font-size: 12px;
+  font-weight: 700;
+}
+#controls-menu .cm-sliders input { width: 100%; }
+#controls-menu h3 {
+  margin: 16px 0 8px;
+  color: #ffd23f;
+  font-size: 16px;
+}
+#controls-menu .cm-opt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+#controls-menu .cm-opt strong {
+  min-width: 130px;
+  font-size: 14px;
+}
+#controls-menu .cm-pill {
+  border-color: #9be7ff;
+  color: #cfefff;
+  background: #1b2430;
+}
+#controls-menu .cm-pill.on {
+  background: #ffd84a;
+  color: #1a1000;
+  border-color: #ffe08a;
+  box-shadow: 0 0 10px rgba(255, 216, 74, 0.55);
+}
+#controls-menu .cm-foot-btns { justify-content: center; margin: 8px 0 4px; }
+#controls-menu .cm-foot button { min-width: 180px; padding: 10px 14px; }
+@media (max-width: 700px) {
+  #controls-menu h2 { font-size: 22px; }
+  #controls-menu .cm-cols,
+  #controls-menu .cm-row { grid-template-columns: 1fr 92px 92px; }
+  #controls-menu .cm-sliders { grid-template-columns: 1fr; }
+  #controls-menu .cm-opt strong { min-width: 100%; }
+}

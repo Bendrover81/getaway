@@ -1,6 +1,8 @@
 // ---------------------------------------------------------------------------
 // TouchOverlay.js  -  Viewport overlay for two-thumb driving. Buttons can be
 // dragged in layout-edit mode and saved as portrait / landscape percentages.
+// Auto-Gas hides the GAS pedal. Tilt hides the STEER pad. Toggle gun keeps
+// a GUN ON highlight until the run pauses or ends.
 // ---------------------------------------------------------------------------
 import {
   TOUCH_PARTS, orientationOf, loadTouchLayout, setTouchPart, resetTouchLayout,
@@ -10,6 +12,8 @@ import { mapTouchPointers } from '../input/touchMap.js';
 import { applyTouchMap, clearDrivingTouch } from '../input/touchState.js';
 import { gamepadActive } from '../input/gamepad.js';
 import { loadTouchPreference } from '../input/touchLayout.js';
+import { loadMobileGas, loadMobileSteer, loadMobileGun } from '../input/mobileControls.js';
+import { updateGunToggle, gunToggleOn, mobileGunLabelText } from '../input/gunToggle.js';
 
 const pointers = new Map();
 let root = null;
@@ -32,6 +36,14 @@ function orient() {
   return orientationOf(v.width, v.height);
 }
 
+function hiddenParts() {
+  if (editing) return {};
+  return {
+    gas: loadMobileGas() !== 'button',
+    steer: loadMobileSteer() === 'tilt',
+  };
+}
+
 function ensureRoot() {
   if (root || typeof document === 'undefined') return root;
   root = document.createElement('div');
@@ -44,7 +56,7 @@ function ensureRoot() {
     if (part.id === 'steer') {
       btn.innerHTML = '<div class="tc-steer-half left">◀</div><div class="tc-steer-half right">▶</div><span class="tc-handle"></span>';
     } else {
-      btn.innerHTML = `<span>${part.label}</span><span class="tc-handle"></span>`;
+      btn.innerHTML = `<span class="tc-label">${part.label}</span><span class="tc-handle"></span>`;
     }
     root.appendChild(btn);
   }
@@ -78,6 +90,7 @@ function paint() {
   if (!root) return;
   const v = viewport();
   const layout = loadTouchLayout(orient(), v);
+  const hidden = hiddenParts();
   for (const part of TOUCH_PARTS) {
     const el = root.querySelector(`[data-part="${part.id}"]`);
     if (!el) continue;
@@ -86,6 +99,14 @@ function paint() {
     el.style.height = `${Math.round(size.h * v.height)}px`;
     el.style.left = `${layout[part.id].x * 100}%`;
     el.style.top = `${layout[part.id].y * 100}%`;
+    el.style.display = hidden[part.id] ? 'none' : 'flex';
+    if (part.id === 'gun') {
+      const label = el.querySelector('.tc-label');
+      if (label) label.textContent = mobileGunLabelText();
+      const on = loadMobileGun() === 'toggle' && gunToggleOn();
+      el.classList.toggle('gun-on', on);
+      if (!on) el.classList.remove('held');
+    }
   }
 }
 
@@ -95,7 +116,13 @@ function syncFromPointers() {
     return;
   }
   const list = [...pointers.values()];
-  const mapped = mapTouchPointers(list, loadTouchLayout(orient(), viewport()), viewport());
+  const mapped = mapTouchPointers(
+    list,
+    loadTouchLayout(orient(), viewport()),
+    viewport(),
+    { hidden: hiddenParts() },
+  );
+  mapped.gun = updateGunToggle({ held: mapped.gun, mode: loadMobileGun() });
   applyTouchMap(mapped);
   if (root) {
     for (const part of TOUCH_PARTS) {
@@ -103,11 +130,17 @@ function syncFromPointers() {
       if (!el) continue;
       const held = part.id === 'steer' ? (mapped.left || mapped.right)
         : part.id === 'drift' ? mapped.handbrake
-          : part.id === 'gun' ? mapped.gun
+          : part.id === 'gun' ? (loadMobileGun() === 'toggle' ? gunToggleOn() : mapped.gun)
             : part.id === 'oil' ? mapped.oil
               : part.id === 'spikes' ? mapped.spikes
-                : !!mapped[part.id];
+                : part.id === 'gas' ? mapped.gas
+                  : !!mapped[part.id];
       el.classList.toggle('held', held);
+      if (part.id === 'gun') {
+        const label = el.querySelector('.tc-label');
+        if (label) label.textContent = mobileGunLabelText();
+        el.classList.toggle('gun-on', loadMobileGun() === 'toggle' && gunToggleOn());
+      }
     }
   }
   if (mapped.pause && !pauseWas && typeof onPause === 'function') onPause();
@@ -195,8 +228,18 @@ export function refreshTouchOverlay(opts = {}) {
     pointers.clear();
     pauseWas = false;
     clearDrivingTouch();
+    for (const part of TOUCH_PARTS) {
+      const el = root.querySelector(`[data-part="${part.id}"]`);
+      if (!el) continue;
+      el.classList.remove('held', 'gun-on');
+      if (part.id === 'gun') {
+        const label = el.querySelector('.tc-label');
+        if (label) label.textContent = 'GUN';
+      }
+    }
   } else {
     paint();
+    syncFromPointers();
   }
 }
 

@@ -32,7 +32,10 @@ import { clearDrivingTouch, touchState } from '../input/touchState.js';
 import { keysFor, onBindingsChange, matchesAction, menuIsOpen, codeFromEvent, isPrimary } from '../input/bindings.js';
 import { composeInput } from '../input/compose.js';
 import { currentPad } from '../input/runtime.js';
-import { refreshTouchOverlay, setTouchPauseHandler, layoutEditOn } from '../ui/TouchOverlay.js';
+import { gamepadActive } from '../input/gamepad.js';
+import { loadMobileGas, loadMobileSteer } from '../input/mobileControls.js';
+import { tiltSteerState, syncTiltForRun } from '../input/tiltSteer.js';
+import { touchOverlayVisible, refreshTouchOverlay, setTouchPauseHandler, layoutEditOn } from '../ui/TouchOverlay.js';
 import { clamp, rand } from '../utils/math.js';
 import { submitCompletedRun, submitSnapshot } from '../chain/submit.js';
 import { demoOn } from '../demo.js';
@@ -70,6 +73,7 @@ export default class GameScene extends Phaser.Scene {
     this.tweens.resumeAll();
     this.tweens.prevTime = Date.now();
     clearDrivingTouch();
+    syncTiltForRun();
     this.cameras.main.setBackgroundColor(COLORS.ground);
 
     // --- world (render) ---
@@ -320,6 +324,7 @@ export default class GameScene extends Phaser.Scene {
   /** Y, or the pause-screen RESTART button. The new run begins unpaused. */
   restartRun() {
     clearDrivingTouch();
+    syncTiltForRun();
     this.scene.restart({
       vehicleId: this.vehicleId,
       mode: this.mode,
@@ -405,6 +410,7 @@ export default class GameScene extends Phaser.Scene {
   readInput() {
     if (this.sim?.gameOver) return { throttle: false, brake: false, steer: 0, handbrake: false, turbo: false, oil: false, spikes: false, gun: false };
     const down = (keys) => keys.some((k) => k.isDown);
+    const tilt = tiltSteerState();
     return composeInput({
       keys: {
         throttle: down(this.keys.up),
@@ -419,6 +425,15 @@ export default class GameScene extends Phaser.Scene {
       },
       touch: touchState,
       pad: currentPad(),
+      mobile: {
+        gasMode: loadMobileGas(),
+        steerMode: loadMobileSteer(),
+        touchActive: touchOverlayVisible(),
+        gamepadOverride: gamepadActive(),
+        autoGasAllowed: !this.launchActive,
+        tiltLeft: !!tilt.left,
+        tiltRight: !!tilt.right,
+      },
     });
   }
 

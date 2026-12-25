@@ -1,9 +1,10 @@
 // ---------------------------------------------------------------------------
 // ControlsMenu.js  -  Rebind every action for keyboard and controller.
 // A used key or button swaps with the previous owner. Touch controls can be
-// toggled and the on-screen layout can be edited from here.
+// toggled and the on-screen layout can be edited from here. Mobile Gas,
+// Steer, and Gun options sit in a scrollable group under the bindings.
+// The menu is a DOM overlay so it stays readable on desktop and phones.
 // ---------------------------------------------------------------------------
-import { GAME_WIDTH as W, GAME_HEIGHT as H } from '../config.js';
 import {
   ACTIONS, keyBindingLabel, padBindingLabel, setBinding, setPadBinding, resetBindings,
   codeFromEvent, pushMenu, popMenu, setCapturing,
@@ -16,8 +17,19 @@ import { setLayoutEdit, refreshTouchOverlay } from './TouchOverlay.js';
 import { getMusicVolume, getSfxVolume, setMusicVolume, setSfxVolume } from '../systems/volumes.js';
 import { radio } from '../systems/Radio.js';
 import { audio } from '../systems/Audio.js';
+import {
+  loadMobileGas, saveMobileGas, loadMobileSteer, saveMobileSteer,
+  loadTiltSensitivity, saveTiltSensitivity, loadMobileGun, saveMobileGun,
+  resetMobileControls,
+} from '../input/mobileControls.js';
+import {
+  requestTiltPermission, calibrateTilt, tiltStatus, clearTiltStatus,
+  stopTiltListen, startTiltListen,
+} from '../input/tiltSteer.js';
+import './controlsMenu.css';
 
-const FONT = 'Arial, Helvetica, sans-serif';
+let menuRoot = null;
+let menuOwner = null;
 
 export default class ControlsMenu {
   constructor(scene) {
@@ -28,19 +40,60 @@ export default class ControlsMenu {
     this.captureKind = null;
     this.note = 'Click a key or button, then press a key or controller button. Esc cancels.';
     this.root = null;
-    this.rows = [];
     this.padHeldAtOpen = [];
+    this.ensureRoot();
+  }
+
+  ensureRoot() {
+    if (typeof document === 'undefined') return null;
+    if (!menuRoot) {
+      const el = document.createElement('div');
+      el.id = 'controls-menu';
+      el.innerHTML = `
+      <div class="cm-card" role="dialog" aria-label="Controls">
+        <div class="cm-head">
+          <h2>CONTROLS</h2>
+          <p class="cm-help">Click KEY or PAD. Scroll for Mobile Controls. Esc cancels capture.</p>
+        </div>
+        <div class="cm-body"></div>
+        <div class="cm-foot">
+          <p class="cm-note"></p>
+          <div class="cm-foot-btns">
+            <button type="button" data-act="reset">RESET DEFAULTS</button>
+            <button type="button" data-act="back">BACK</button>
+          </div>
+        </div>
+      </div>`;
+      el.addEventListener('pointerdown', (e) => e.stopPropagation());
+      el.addEventListener('click', (e) => menuOwner?.onClick(e));
+      el.addEventListener('input', (e) => menuOwner?.onInput(e));
+      document.body.appendChild(el);
+      menuRoot = el;
+    }
+    this.root = menuRoot;
+    this.body = menuRoot.querySelector('.cm-body');
+    this.noteEl = menuRoot.querySelector('.cm-note');
+    return menuRoot;
+  }
+
+  overlayActive() {
+    return this.scene?.scene?.key === 'UI' || this.scene?.scene?.key === 'Game';
   }
 
   open() {
     if (this.isOpen) return;
+    this.ensureRoot();
+    menuOwner = this;
     this.isOpen = true;
     this.captureId = null;
     this.captureKind = null;
     setCapturing(false);
     pushMenu();
     this.padHeldAtOpen = (currentPad().buttons || []).slice();
-    this.build();
+    this.note = 'Click a key or button, then press a key or controller button. Esc cancels.';
+    if (this.root) this.root.classList.add('on');
+    this.render();
+    if (this.body) this.body.scrollTop = 0;
   }
 
   close() {
@@ -50,83 +103,7 @@ export default class ControlsMenu {
     this.captureKind = null;
     setCapturing(false);
     popMenu();
-    if (this.root) this.root.destroy();
-    this.root = null;
-    this.rows = [];
-  }
-
-  build() {
-    const depth = 80;
-    const cardW = 860, cardH = 708;
-    const cardX = (W - cardW) / 2, cardY = (H - cardH) / 2 + 4;
-    const g = this.scene.add.graphics();
-    g.fillStyle(0x000000, 0.62).fillRect(0, 0, W, H);
-    g.fillStyle(0x120e16, 0.98).fillRoundedRect(cardX, cardY, cardW, cardH, 16);
-    g.lineStyle(3, 0xffd84a, 1).strokeRoundedRect(cardX + 1.5, cardY + 1.5, cardW - 3, cardH - 3, 14);
-
-    const text = (x, y, size, color, str, origin = 0.5) => this.scene.add.text(x, y, str, {
-      fontFamily: FONT, fontSize: `${size}px`, fontStyle: 'bold', color,
-      stroke: '#000000', strokeThickness: 4,
-    }).setOrigin(origin, 0.5);
-
-    const title = text(W / 2, cardY + 28, 32, '#ffd23f', 'CONTROLS');
-    const help = text(W / 2, cardY + 56, 13, '#ffe08a', 'Click KEY or PAD. A used binding swaps. Esc cancels capture.');
-    this.noteText = text(W / 2, cardY + cardH - 86, 14, '#ffffff', this.note);
-
-    const headKey = text(cardX + 430, cardY + 80, 12, '#9be7ff', 'KEY');
-    const headPad = text(cardX + 640, cardY + 80, 12, '#9be7ff', 'PAD');
-
-    const rowH = 28;
-    const y0 = cardY + 88;
-    this.rows = ACTIONS.map((a, i) => {
-      const y = y0 + i * rowH;
-      const label = text(cardX + 28, y + rowH / 2, 16, '#f4f1ea', a.label, 0);
-      const key = text(cardX + 500, y + rowH / 2, 16, '#ffd23f', keyBindingLabel(a.id), 1);
-      const pad = text(cardX + 700, y + rowH / 2, 16, '#9be7ff', padBindingLabel(a.id), 1);
-      return {
-        id: a.id, y, h: rowH,
-        bounds: { x: cardX + 16, y, w: cardW - 32, h: rowH - 2 },
-        keyBounds: { x: cardX + 300, y, w: 210, h: rowH - 2 },
-        padBounds: { x: cardX + 520, y, w: 200, h: rowH - 2 },
-        label, key, pad,
-      };
-    });
-
-    const extraY = y0 + ACTIONS.length * rowH + 8;
-    this.touchBounds = { x: cardX + 36, y: extraY, w: 250, h: 34 };
-    this.layoutBounds = { x: cardX + 300, y: extraY, w: 280, h: 34 };
-    g.fillStyle(0x2c241c, 1).fillRoundedRect(this.touchBounds.x, this.touchBounds.y, this.touchBounds.w, this.touchBounds.h, 8);
-    g.lineStyle(2, 0xffd84a, 1).strokeRoundedRect(this.touchBounds.x + 1, this.touchBounds.y + 1, this.touchBounds.w - 2, this.touchBounds.h - 2, 7);
-    g.fillStyle(0x2c241c, 1).fillRoundedRect(this.layoutBounds.x, this.layoutBounds.y, this.layoutBounds.w, this.layoutBounds.h, 8);
-    g.lineStyle(2, 0x9be7ff, 1).strokeRoundedRect(this.layoutBounds.x + 1, this.layoutBounds.y + 1, this.layoutBounds.w - 2, this.layoutBounds.h - 2, 7);
-    this.touchText = text(this.touchBounds.x + this.touchBounds.w / 2, this.touchBounds.y + 17, 14, '#ffe08a', '');
-    this.layoutText = text(this.layoutBounds.x + this.layoutBounds.w / 2, this.layoutBounds.y + 17, 14, '#9be7ff', 'MOVE TOUCH BUTTONS');
-
-    this.musicSlider = { x: cardX + 36, y: extraY + 42, w: 370, h: 26 };
-    this.sfxSlider = { x: cardX + 430, y: extraY + 42, w: 370, h: 26 };
-    this.musicVolText = text(this.musicSlider.x + this.musicSlider.w / 2, this.musicSlider.y + 13, 13, '#9be7ff', '');
-    this.sfxVolText = text(this.sfxSlider.x + this.sfxSlider.w / 2, this.sfxSlider.y + 13, 13, '#9be7ff', '');
-
-    const btn = (cx, labelStr) => {
-      const w = 220, h = 40;
-      const x = cx - w / 2, y = cardY + cardH - 52;
-      g.fillStyle(0x2c241c, 1).fillRoundedRect(x, y, w, h, 10);
-      g.lineStyle(2, 0xffd84a, 1).strokeRoundedRect(x + 1, y + 1, w - 2, h - 2, 9);
-      const t = text(cx, y + h / 2, 15, '#ffe08a', labelStr);
-      return { bounds: { x, y, w, h }, t };
-    };
-    this.resetBtn = btn(W / 2 - 130, 'RESET DEFAULTS');
-    this.backBtn = btn(W / 2 + 130, 'BACK');
-
-    this.volG = this.scene.add.graphics();
-    this.highlight = this.scene.add.graphics();
-    this.root = this.scene.add.container(0, 0, [
-      g, this.volG, this.highlight, title, help, this.noteText, headKey, headPad,
-      ...this.rows.flatMap((r) => [r.label, r.key, r.pad]),
-      this.touchText, this.layoutText, this.musicVolText, this.sfxVolText,
-      this.resetBtn.t, this.backBtn.t,
-    ]).setDepth(depth).setScrollFactor(0);
-    this.refresh();
+    if (this.root) this.root.classList.remove('on');
   }
 
   touchLabel() {
@@ -140,43 +117,65 @@ export default class ControlsMenu {
     const pref = loadTouchPreference();
     const next = pref === 'auto' ? 'on' : pref === 'on' ? 'off' : 'auto';
     saveTouchPreference(next);
-    refreshTouchOverlay({ active: this.scene.scene.key === 'UI' || this.scene.scene.key === 'Game' });
-    this.note = next === 'auto' ? 'Touch controls follow the device.' : `Touch controls ${next}.`;
-    this.refresh();
+    refreshTouchOverlay({ active: this.overlayActive() });
+    this.setNote(next === 'auto' ? 'Touch controls follow the device.' : `Touch controls ${next}.`);
+  }
+
+  setNote(text) {
+    clearTiltStatus();
+    this.note = text;
+    this.render();
+  }
+
+  pill(group, value, label) {
+    const selected = (
+      (group === 'gas' && loadMobileGas() === value)
+      || (group === 'steer' && loadMobileSteer() === value)
+      || (group === 'sens' && loadTiltSensitivity() === value)
+      || (group === 'gun' && loadMobileGun() === value)
+    );
+    return `<button type="button" class="cm-pill${selected ? ' on' : ''}" data-group="${group}" data-value="${value}">${label}</button>`;
+  }
+
+  render() {
+    if (!this.body) return;
+    const tiltOn = loadMobileSteer() === 'tilt';
+    const rows = ACTIONS.map((a, i) => {
+      const waitKey = this.captureId === a.id && this.captureKind === 'key';
+      const waitPad = this.captureId === a.id && this.captureKind === 'pad';
+      return `<div class="cm-row${i === this.index ? ' on' : ''}" data-row="${i}">
+        <span>${a.label}</span>
+        <button type="button" class="cm-bind key${waitKey ? ' wait' : ''}" data-bind="${i}" data-kind="key">${waitKey ? 'PRESS KEY / PAD' : keyBindingLabel(a.id)}</button>
+        <button type="button" class="cm-bind${waitPad ? ' wait' : ''}" data-bind="${i}" data-kind="pad">${waitPad ? 'PRESS KEY / PAD' : padBindingLabel(a.id)}</button>
+      </div>`;
+    }).join('');
+    this.body.innerHTML = `
+      <div class="cm-cols"><span></span><span>KEY</span><span>PAD</span></div>
+      ${rows}
+      <div class="cm-tools">
+        <button type="button" class="cm-btn" data-act="touch">${this.touchLabel()}</button>
+        <button type="button" class="cm-btn" data-act="layout">MOVE TOUCH BUTTONS</button>
+      </div>
+      <div class="cm-sliders">
+        <label>MUSIC (RADIO) ${Math.round(getMusicVolume() * 100)}%
+          <input type="range" min="0" max="100" value="${Math.round(getMusicVolume() * 100)}" data-vol="music">
+        </label>
+        <label>SFX (ENGINE &amp; CHASE) ${Math.round(getSfxVolume() * 100)}%
+          <input type="range" min="0" max="100" value="${Math.round(getSfxVolume() * 100)}" data-vol="sfx">
+        </label>
+      </div>
+      <h3>MOBILE CONTROLS</h3>
+      <div class="cm-opt"><strong>Mobile Gas</strong>${this.pill('gas', 'auto', 'Auto-Gas')}${this.pill('gas', 'button', 'GAS Button')}</div>
+      <div class="cm-opt"><strong>Mobile Steer</strong>${this.pill('steer', 'touch', 'Touch Pad')}${this.pill('steer', 'tilt', 'Tilt')}</div>
+      ${tiltOn ? `<div class="cm-opt"><strong>Tilt Sensitivity</strong>${this.pill('sens', 'low', 'Low')}${this.pill('sens', 'medium', 'Med')}${this.pill('sens', 'high', 'High')}<button type="button" class="cm-btn" data-act="recal">RECALIBRATE</button></div>` : ''}
+      <div class="cm-opt"><strong>Mobile Gun</strong>${this.pill('gun', 'hold', 'Hold')}${this.pill('gun', 'toggle', 'Toggle')}</div>
+    `;
+    const tiltNote = tiltStatus();
+    if (this.noteEl) this.noteEl.textContent = tiltNote || this.note;
   }
 
   refresh() {
-    if (!this.root) return;
-    const g = this.highlight;
-    g.clear();
-    this.rows.forEach((r, i) => {
-      const on = i === this.index;
-      if (on) {
-        g.fillStyle(0xffd84a, 0.16).fillRoundedRect(r.bounds.x, r.bounds.y, r.bounds.w, r.bounds.h, 8);
-      }
-      const waitKey = this.captureId === r.id && this.captureKind === 'key';
-      const waitPad = this.captureId === r.id && this.captureKind === 'pad';
-      r.key.setText(waitKey ? 'PRESS KEY / PAD' : keyBindingLabel(r.id));
-      r.pad.setText(waitPad ? 'PRESS KEY / PAD' : padBindingLabel(r.id));
-      r.key.setColor(waitKey ? '#ffffff' : on ? '#ffd23f' : '#e7d7a4');
-      r.pad.setColor(waitPad ? '#ffffff' : '#9be7ff');
-      r.label.setColor(on ? '#ffffff' : '#f4f1ea');
-    });
-    if (this.touchText) this.touchText.setText(this.touchLabel());
-    if (this.musicVolText) this.musicVolText.setText(`MUSIC (RADIO)  ${Math.round(getMusicVolume() * 100)}%`);
-    if (this.sfxVolText) this.sfxVolText.setText(`SFX (ENGINE & CHASE)  ${Math.round(getSfxVolume() * 100)}%`);
-    if (this.volG && this.musicSlider && this.sfxSlider) {
-      const vg = this.volG;
-      vg.clear();
-      const draw = (s, v) => {
-        vg.fillStyle(0x2c241c, 1).fillRoundedRect(s.x, s.y, s.w, s.h, 6);
-        vg.lineStyle(2, 0x9be7ff, 0.9).strokeRoundedRect(s.x + 1, s.y + 1, s.w - 2, s.h - 2, 5);
-        vg.fillStyle(0x39f3ff, 0.8).fillRoundedRect(s.x + 3, s.y + 4, Math.max(4, (s.w - 6) * v), s.h - 8, 4);
-      };
-      draw(this.musicSlider, getMusicVolume());
-      draw(this.sfxSlider, getSfxVolume());
-    }
-    this.noteText.setText(this.note);
+    this.render();
   }
 
   beginCapture(i = this.index, kind = 'key') {
@@ -186,7 +185,7 @@ export default class ControlsMenu {
     setCapturing(true);
     this.padHeldAtOpen = (currentPad().buttons || []).slice();
     this.note = 'Press any key or controller button... (Esc to cancel)';
-    this.refresh();
+    this.render();
   }
 
   finishCapture() {
@@ -199,16 +198,14 @@ export default class ControlsMenu {
     const res = setBinding(this.captureId, code);
     const swapped = res.swapped ? ` Swapped with ${ACTIONS.find((a) => a.id === res.swapped)?.label}.` : '';
     this.finishCapture();
-    this.note = res.ok ? `Saved on this device.${swapped}` : 'That key cannot be bound.';
-    this.refresh();
+    this.setNote(res.ok ? `Saved on this device.${swapped}` : 'That key cannot be bound.');
   }
 
   applyPad(btn) {
     const res = setPadBinding(this.captureId, btn);
     const swapped = res.swapped ? ` Swapped with ${ACTIONS.find((a) => a.id === res.swapped)?.label}.` : '';
     this.finishCapture();
-    this.note = res.ok ? `Saved on this device.${swapped}` : 'That button cannot be bound.';
-    this.refresh();
+    this.setNote(res.ok ? `Saved on this device.${swapped}` : 'That button cannot be bound.');
   }
 
   tick() {
@@ -225,7 +222,6 @@ export default class ControlsMenu {
     this.padHeldAtOpen = buttons.slice();
   }
 
-  /** @returns {boolean} true if the menu ate the key */
   handleKey(e) {
     if (!this.isOpen) return false;
     e?.preventDefault?.();
@@ -233,61 +229,135 @@ export default class ControlsMenu {
     if (this.captureId) {
       if (!code || code === 'ESC') {
         this.finishCapture();
-        this.note = code === 'ESC' ? 'Cancelled.' : 'That key cannot be bound.';
-        this.refresh();
+        this.setNote(code === 'ESC' ? 'Cancelled.' : 'That key cannot be bound.');
         return true;
       }
       this.applyKey(code);
       return true;
     }
     if (code === 'ESC') { this.close(); return true; }
-    if (code === 'UP') { this.index = (this.index + ACTIONS.length - 1) % ACTIONS.length; this.refresh(); return true; }
-    if (code === 'DOWN') { this.index = (this.index + 1) % ACTIONS.length; this.refresh(); return true; }
+    if (code === 'UP') { this.index = (this.index + ACTIONS.length - 1) % ACTIONS.length; this.render(); return true; }
+    if (code === 'DOWN') { this.index = (this.index + 1) % ACTIONS.length; this.render(); return true; }
     if (code === 'LEFT') { this.beginCapture(this.index, 'key'); return true; }
     if (code === 'RIGHT') { this.beginCapture(this.index, 'pad'); return true; }
     if (code === 'ENTER' || code === 'SPACE') { this.beginCapture(this.index, 'key'); return true; }
     return true;
   }
 
-  /** @returns {boolean} true if the menu ate the click */
-  handlePointer(p) {
-    if (!this.isOpen || !p) return false;
-    const hit = (r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
-    if (hit(this.backBtn.bounds)) { this.close(); return true; }
-    if (hit(this.resetBtn.bounds)) {
-      resetBindings();
-      this.finishCapture();
-      this.note = 'Defaults restored.';
-      this.refresh();
-      return true;
+  handlePointer() {
+    return this.isOpen;
+  }
+
+  async chooseSteer(mode) {
+    if (mode !== 'tilt') {
+      saveMobileSteer('touch');
+      stopTiltListen();
+      refreshTouchOverlay({ active: this.overlayActive() });
+      this.setNote('Touch Pad steering.');
+      return;
     }
-    if (hit(this.touchBounds)) { this.cycleTouch(); return true; }
-    if (hit(this.musicSlider)) {
-      const t = Math.max(0, Math.min(1, (p.x - this.musicSlider.x) / this.musicSlider.w));
+    const perm = await requestTiltPermission();
+    if (!perm.ok) {
+      saveMobileSteer('touch');
+      stopTiltListen();
+      this.note = perm.message;
+      this.render();
+      return;
+    }
+    saveMobileSteer('tilt');
+    startTiltListen();
+    this.note = perm.message || 'Tilt steering on. Hold the phone how you want to drive straight.';
+    refreshTouchOverlay({ active: this.overlayActive() });
+    this.render();
+    if (typeof window !== 'undefined') {
+      window.setTimeout(() => {
+        if (!this.isOpen) return;
+        const msg = tiltStatus();
+        if (msg && msg.indexOf('did not respond') >= 0) {
+          saveMobileSteer('touch');
+          stopTiltListen();
+          this.note = msg;
+          this.render();
+        } else {
+          this.render();
+        }
+      }, 950);
+    }
+  }
+
+  onInput(e) {
+    const vol = e.target?.dataset?.vol;
+    if (!vol) return;
+    const t = Math.max(0, Math.min(1, Number(e.target.value) / 100));
+    if (vol === 'music') {
       setMusicVolume(t);
       radio.applyVolume();
       this.note = `Music (Radio) ${Math.round(t * 100)}%.`;
-      this.refresh();
-      return true;
-    }
-    if (hit(this.sfxSlider)) {
-      const t = Math.max(0, Math.min(1, (p.x - this.sfxSlider.x) / this.sfxSlider.w));
+    } else {
       setSfxVolume(t);
       audio.applySfxVolume();
       this.note = `SFX (Engine & Chase) ${Math.round(t * 100)}%.`;
-      this.refresh();
-      return true;
     }
-    if (hit(this.layoutBounds)) {
+    clearTiltStatus();
+    const label = e.target.parentElement;
+    if (label && vol === 'music') label.childNodes[0].textContent = `MUSIC (RADIO) ${Math.round(t * 100)}% `;
+    if (label && vol === 'sfx') label.childNodes[0].textContent = `SFX (ENGINE & CHASE) ${Math.round(t * 100)}% `;
+    if (this.noteEl) this.noteEl.textContent = this.note;
+  }
+
+  onClick(e) {
+    const t = e.target.closest?.('button, [data-row]');
+    if (!t) return;
+    if (t.dataset.act === 'back') { this.close(); return; }
+    if (t.dataset.act === 'reset') {
+      resetBindings();
+      resetMobileControls();
+      stopTiltListen();
+      this.finishCapture();
+      refreshTouchOverlay({ active: this.overlayActive() });
+      this.setNote('Defaults restored.');
+      return;
+    }
+    if (t.dataset.act === 'touch') { this.cycleTouch(); return; }
+    if (t.dataset.act === 'layout') {
       this.close();
       saveTouchPreference('on');
       setLayoutEdit(true);
-      return true;
+      return;
     }
-    for (let i = 0; i < this.rows.length; i++) {
-      if (hit(this.rows[i].padBounds)) { this.beginCapture(i, 'pad'); return true; }
-      if (hit(this.rows[i].keyBounds) || hit(this.rows[i].bounds)) { this.beginCapture(i, 'key'); return true; }
+    if (t.dataset.act === 'recal') {
+      calibrateTilt();
+      this.note = tiltStatus() || 'Tilt recalibrated.';
+      this.render();
+      return;
     }
-    return true;
+    if (t.dataset.bind != null) {
+      this.beginCapture(Number(t.dataset.bind), t.dataset.kind === 'pad' ? 'pad' : 'key');
+      return;
+    }
+    if (t.dataset.group === 'gas') {
+      saveMobileGas(t.dataset.value);
+      refreshTouchOverlay({ active: this.overlayActive() });
+      this.setNote(t.dataset.value === 'button'
+        ? 'Hold the GAS button to accelerate. Release to coast.'
+        : 'Auto-Gas is on. The car accelerates unless you brake.');
+      return;
+    }
+    if (t.dataset.group === 'steer') {
+      this.chooseSteer(t.dataset.value);
+      return;
+    }
+    if (t.dataset.group === 'sens') {
+      saveTiltSensitivity(t.dataset.value);
+      this.setNote(`Tilt sensitivity ${t.textContent}.`);
+      return;
+    }
+    if (t.dataset.group === 'gun') {
+      saveMobileGun(t.dataset.value);
+      refreshTouchOverlay({ active: this.overlayActive() });
+      this.setNote(t.dataset.value === 'toggle'
+        ? 'Tap GUN to start or stop firing.'
+        : 'Hold GUN to fire.');
+    }
   }
 }
