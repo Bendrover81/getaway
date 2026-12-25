@@ -19,6 +19,13 @@ import { clearDrivingTouch, touchState } from '../input/touchState.js';
 import ControlsMenu from '../ui/ControlsMenu.js';
 import { bindingLabel, controlsHint, keyLabel, primaryKey, onBindingsChange } from '../input/bindings.js';
 import { clamp, lerp, rand } from '../utils/math.js';
+import WalletBar from '../ui/WalletBar.js';
+import PotPanel from '../ui/PotPanel.js';
+import AgeGate from '../ui/AgeGate.js';
+import { resetAgeGate } from '../chain/gate.js';
+import { connectedAccount } from '../chain/webauth.js';
+import { PRACTICE_BADGE, PAID_RUNS_ENABLED } from '../chain/config.js';
+import { devOn } from '../dev.js';
 
 const FONT = 'Arial, Helvetica, sans-serif';
 
@@ -175,6 +182,15 @@ export default class UIScene extends Phaser.Scene {
 
     this.createPauseUi();
     this.controls = new ControlsMenu(this);
+    this.walletBar = new WalletBar(this, { x: 16, y: 8, depth: 59 });
+    for (const node of this.walletBar.nodes || []) node.setVisible(false);
+    this.potPanel = new PotPanel(this);
+    this.ageGate = new AgeGate(this);
+    this.submitText = this.add.text(W / 2, 456, '', {
+      fontFamily: FONT, fontSize: '13px', fontStyle: 'bold', color: '#ffe08a',
+      stroke: '#000000', strokeThickness: 3, align: 'center', wordWrap: { width: 900 },
+    }).setOrigin(0.5).setDepth(51).setVisible(false);
+    this.overlay.add(this.submitText);
 
     // Pause / resume / restart buttons, and tap-to-restart on the game-over screen.
     // The finger that hits one of these is swallowed so it never becomes the gas pedal.
@@ -193,6 +209,8 @@ export default class UIScene extends Phaser.Scene {
   resetUi() {
     if (!this.overlay) return;
     this.overlay.setVisible(false);
+    if (this.submitText) this.submitText.setVisible(false);
+    if (this.potPanel?.isOpen) this.potPanel.close();
     if (this.pauseOverlay) this.pauseOverlay.setVisible(false);
     if (this.pauseBtn) this.pauseBtn.setVisible(true);
     if (this.banner) { this.tweens.killTweensOf(this.banner); this.banner.setVisible(false); }
@@ -224,6 +242,10 @@ export default class UIScene extends Phaser.Scene {
     this.vanScreenY = s.vanScreenY;
     this.syncPauseChrome(s);
     this.drawMuteButton();
+    const showWallet = !!(s.paused || s.gameOver);
+    if (this.walletBar) {
+      for (const node of this.walletBar.nodes || []) node.setVisible(showWallet);
+    }
     if (s.paused) this.tweens.prevTime = Date.now();
 
     if (!s.paused) {
@@ -244,6 +266,9 @@ export default class UIScene extends Phaser.Scene {
     this.drawInventory(s);
     this.updateTexts(s, dt);
     this.drawTouchButtons();
+    if (this.overlay?.visible && this.submitText && s.submitStatus) {
+      this.submitText.setText(s.submitStatus).setVisible(true);
+    }
 
     // game over overlay
     if (this.pendingOver && time > this.pendingOver && !this.overlay.visible) {
@@ -461,6 +486,7 @@ export default class UIScene extends Phaser.Scene {
     }
     if (this.modeText) {
       if (s.dev) this.modeText.setText('DEV  ·  INELIGIBLE');
+      else if (s.paid) this.modeText.setText(PAID_RUNS_ENABLED ? 'PAID POT' : 'PAID DRY-RUN');
       else if (s.mode === 'weekly') this.modeText.setText('WEEKLY SEED');
       else this.modeText.setText('PRACTICE');
     }
@@ -659,6 +685,10 @@ export default class UIScene extends Phaser.Scene {
       row.setText(formatRow(entry, i + 1)).setVisible(true).setColor(mine ? '#ffd23f' : '#f4f1ea');
     });
     this.goRestart.setText('Press Y or tap to restart');
+    if (this.submitText) {
+      const msg = s.submitStatus || (!PAID_RUNS_ENABLED && (s.mode === 'weekly' || s.paid) ? PRACTICE_BADGE : '');
+      this.submitText.setText(msg).setVisible(!!msg);
+    }
     this.tweens.add({ targets: this.goRestart, alpha: { from: 1, to: 0.35 }, duration: 600, yoyo: true, repeat: -1 });
     this.overlay.setVisible(true);
     this.overShownAt = this.time.now;
@@ -683,7 +713,7 @@ export default class UIScene extends Phaser.Scene {
     const btnLabel = text(b.x + 66, b.y + b.h / 2 + 1, 14, '#ffe08a', 'PAUSE', 3);
     this.pauseBtn = this.add.container(0, 0, [btnG, btnLabel]).setDepth(18);
 
-    const cardW = 640, cardH = 520;
+    const cardW = 640, cardH = 580;
     const cardX = (W - cardW) / 2, cardY = (H - cardH) / 2;
     const card = this.add.graphics();
     card.fillStyle(0x000000, 0.35).fillRoundedRect(cardX + 4, cardY + 8, cardW, cardH, 18);
@@ -733,9 +763,19 @@ export default class UIScene extends Phaser.Scene {
     this.cbBounds = { x: cbX, y: cbY, w: cbW, h: cbH };
     this.cbLabel = text(W / 2, cbY + cbH / 2, 18, '#ffe08a', 'COLOURBLIND MODE   OFF', 3);
 
+    const potW = 440, potH = 40;
+    const potX = (W - potW) / 2, potY = cardY + 432;
+    card.fillStyle(0x2c241c, 1).fillRoundedRect(potX, potY, potW, potH, 10);
+    card.lineStyle(2, 0xffd84a, 1).strokeRoundedRect(potX + 1, potY + 1, potW - 2, potH - 2, 9);
+    this.potBounds = { x: potX, y: potY, w: potW, h: potH };
+    this.potLabel = text(W / 2, potY + potH / 2, 16, '#ffe08a', 'WEEKLY POT  &  LEADERBOARD', 3);
+
+    this.resetAgeBounds = { x: potX, y: potY + 44, w: potW, h: 28 };
+    this.resetAgeLabel = text(W / 2, potY + 58, 13, '#ffb0a8', '', 3);
+
     const dim = this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.5);
     this.pauseOverlay = this.add.container(0, 0, [
-      dim, card, title, this.pauseTimerText, ...resume.labels, ...restart.labels, this.cbLabel, controlsLabel, this.qualityLabel,
+      dim, card, title, this.pauseTimerText, ...resume.labels, ...restart.labels, this.cbLabel, controlsLabel, this.qualityLabel, this.potLabel, this.resetAgeLabel,
     ]).setDepth(58).setVisible(false);
   }
 
@@ -751,6 +791,10 @@ export default class UIScene extends Phaser.Scene {
     if (this.resumeKeyText) this.resumeKeyText.setText(bindingLabel('pause'));
     if (this.restartKeyText) this.restartKeyText.setText(bindingLabel('restart'));
     if (this.pauseTimerText) this.pauseTimerText.setText(this.pauseTimerLabel(s));
+    if (this.resetAgeLabel) {
+      const account = connectedAccount();
+      this.resetAgeLabel.setText(devOn() && account ? 'DEV  ·  RESET 18+ FOR THIS ACCOUNT' : '');
+    }
   }
 
   pauseTimerLabel(s) {
@@ -796,10 +840,33 @@ export default class UIScene extends Phaser.Scene {
 
   onPointerDown(pointer) {
     const game = this.game_;
+    if (this.ageGate?.isOpen) {
+      this.swallow(pointer);
+      this.ageGate.handlePointer(pointer);
+      return;
+    }
+    if (this.potPanel?.isOpen) {
+      this.swallow(pointer);
+      this.potPanel.handlePointer(pointer);
+      return;
+    }
     if (this.controls?.isOpen) {
       this.swallow(pointer);
       this.controls.handlePointer(pointer);
       return;
+    }
+    const hud = this.game_?.hudState?.() || {};
+    if (hud.paused || hud.gameOver) {
+      const walletHit = this.walletBar?.handlePointer(pointer);
+      if (walletHit === 'pot') {
+        this.swallow(pointer);
+        this.potPanel.open();
+        return;
+      }
+      if (walletHit) {
+        this.swallow(pointer);
+        return;
+      }
     }
     if (this.hits(pointer, MUTE_BTN, 8)) {
       this.swallow(pointer);
@@ -822,6 +889,17 @@ export default class UIScene extends Phaser.Scene {
         this.swallow(pointer);
         toggleQuality();
         if (this.qualityLabel) this.qualityLabel.setText(`DETAIL   ${quality() === 'low' ? 'LOW' : 'HIGH'}`);
+        return;
+      }
+      if (this.hits(pointer, this.potBounds, 6)) {
+        this.swallow(pointer);
+        this.potPanel.open();
+        return;
+      }
+      if (devOn() && this.resetAgeLabel?.text && this.hits(pointer, this.resetAgeBounds, 6)) {
+        this.swallow(pointer);
+        resetAgeGate(connectedAccount());
+        this.syncPauseChrome({ paused: true, gameOver: false });
         return;
       }
       if (this.hits(pointer, this.resumeBounds, 6)) {

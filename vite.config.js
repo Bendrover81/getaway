@@ -9,6 +9,7 @@ export default defineConfig({
   },
   build: {
     // Phaser itself is ~1.2 MB minified; hide Vite's default 500 kB size warning.
-    chunkSizeWarningLimit: 1500,
+    // Phaser plus the XPR Web SDK land above the old 1500 kB budget.
+    chunkSizeWarningLimit: 2500,
   },
 });
