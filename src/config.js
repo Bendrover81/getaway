@@ -508,15 +508,47 @@ export const TOPEND_COLORS = {
 };
 
 // ---------------------------------------------------------------------------
-// ZONE-END BOSS HOOK (no boss is spawned yet)
+// ZONE-END BOSSES
 // About 20 s before each zone ends, the music turns darker. At the boundary
-// a placeholder boss theme plays, then the next zone's music. The state
-// machine lives in systems/BossGate.js. A later build starts the fight from
-// boss.active and calls BossGate.hold() / finish().
+// the zone boss appears. BossGate.hold() keeps the fight theme up until
+// BossFight calls finish() on defeat. Hits never park the van.
 // ---------------------------------------------------------------------------
 export const BOSS = {
   approachSeconds: 20,
   placeholderSeconds: 16,
+  introSeconds: 1.7,
+  defeatBonus: 4000,
+  hitDamage: 1,
+  driftDamage: 2,
+  gunDamage: 1,
+  oilDamage: 2,
+  spikeDamage: 2,
+  scrapeDamage: 5,
+  scrapeSpeedLoss: 0.04,
+};
+
+// Zone enemies. Hits scrape; they never stop the van. Emu clips never slow.
+export const ENEMY = {
+  firstD: 2200,
+  spacingStart: 2400,
+  spacingEnd: 1500,
+  scrapeDamage: 4,
+  scrapeSpeedLoss: 0.05,
+  dropBearLatch: 1,
+};
+
+// Night is the Nullarbor only: dusk at the end of the Pilbara, dawn into Coastal.
+export const DAY = {
+  hours: [
+    [6.5, 9.2],    // Red Centre sunrise
+    [9.2, 12.2],   // Top End morning
+    [12.2, 15.0],  // Kimberley midday
+    [15.0, 18.6],  // Pilbara afternoon into dusk
+    [19.4, 28.6],  // Nullarbor night (wraps past midnight)
+    [5.4, 8.4],    // Coastal dawn
+    [8.4, 13.2],   // Snowy morning
+    [13.2, 17.4],  // Queensland afternoon
+  ],
 };
 
 // Weather may loosen grip. It must not change top speed, accel, or drag.
@@ -638,12 +670,14 @@ export const PICKUP = {
   maxCollectHeight: 60,      // airborne: can still grab if lower than this (visual px)
 
   // relative weights per type (no smoke screen — that weapon is gone)
-  weights: { health: 0.08, turbo: 0.27, oil: 0.23, spikes: 0.21, ammo: 0.21 },
+  weights: { snack: 0.08, turbo: 0.27, oil: 0.23, spikes: 0.21, ammo: 0.21 },
 
   // where to place them (relative weights)
   spots: { driftLine: 0.35, afterRamp: 0.2, offroadRisk: 0.2, roadblockGap: 0.15, lane: 0.1 },
 
-  healthAmount: 25,          // hp restored
+  healthAmount: 25,          // hp restored by a zone snack
+  pieAmount: 50,             // rare meat pie, every zone
+  pieChance: 0.12,           // chance a snack spawn is a meat pie
   turboAmount: 0.45,         // turbo meter filled
 
   inventoryMax: 9,           // max count per inventory item

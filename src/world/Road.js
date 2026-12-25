@@ -222,19 +222,6 @@ export default class Road {
         }
       }
 
-      // ---- GUIDE POSTS / REFLECTOR MARKERS every ~50 px along both road edges ----
-      // (visual only: they whip past and sell the speed)
-      const gp = FX.guidePostSpacing;
-      const gpIdx = Math.floor(dMid / gp);
-      if (Math.abs(dMid - (gpIdx * gp + gp / 2)) < S / 2 && !this.onBridge(dMid) && !this.inWater(dMid) && !this.inJumpClear(dMid)) {
-        for (const side of [-1, 1]) {
-          const px = cB + side * (ROAD_HALF + FX.guidePostOffset);
-          g.fillStyle(0x000000, 0.25); g.fillRect(px - 2, yB - 20 + 3, 7, 22);
-          g.fillStyle(0xf4f1ea, 1); g.fillRect(px - 3, yB - 22, 6, 22);          // white post
-          g.fillStyle(side < 0 ? 0xff3b30 : 0xffffff, 1); g.fillRect(px - 3, yB - 19, 6, 5); // reflector
-        }
-      }
-
       // ---- BRIDGE: full-width deck, no rails. Concrete only marks the lip. ----
       if (this.onBridge(dMid)) {
         band(-ROAD_HALF, -ROAD_HALF + 8, 0x9a9188, 0.85);

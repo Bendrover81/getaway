@@ -14,7 +14,8 @@ import { lowQuality } from '../systems/settings.js';
 export default class Lighting {
   constructor(scene) {
     this.scene = scene;
-    this.veil = scene.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x071018, 0)
+    // Oversized so a speed zoom-out never shows a hard night-box edge.
+    this.veil = scene.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH * 4, GAME_HEIGHT * 4, 0x071018, 0)
       .setScrollFactor(0).setDepth(3);
     this.g = scene.add.graphics().setDepth(4);
     this.stars = scene.add.graphics().setDepth(1);

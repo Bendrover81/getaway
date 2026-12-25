@@ -1,12 +1,11 @@
 // ---------------------------------------------------------------------------
-// dev.js  -  Hidden skip tools. Not shown in the controls menu or the HUD.
+// dev.js  -  Hidden skip tools. Not shown in the controls menu or the HUD
+// unless ?dev=1 is on the URL.
 //
-//   ?dev=1            enables the skip key  ]  (BracketRight)
-//   ?dev=1&zone=3     start in zone 3 (1 = Red Centre ... 8 = Queensland)
+//   ?dev=1                 skip key ] and boss key B
+//   ?dev=1&zone=3          start in zone 3 (1 = Red Centre ... 8 = Queensland)
 //   ?dev=1&zone=pilbara
-//
-// The key jumps to just before the next zone boundary so the darker music
-// cue, the placeholder boss theme, and the next zone can be heard in one go.
+//   ?dev=1&zone=3&boss=1   start in that zone's boss fight
 // ---------------------------------------------------------------------------
 
 export function devOn() {
@@ -23,5 +22,15 @@ export function devZoneParam() {
     return new URLSearchParams(location.search).get('zone');
   } catch (e) {
     return null;
+  }
+}
+
+export function devBossParam() {
+  if (!devOn()) return false;
+  try {
+    const v = new URLSearchParams(location.search).get('boss');
+    return v === '1' || v === 'true' || v === '';
+  } catch (e) {
+    return false;
   }
 }

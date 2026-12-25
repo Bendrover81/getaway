@@ -2,7 +2,7 @@
 // Pickup.js  -  Floating, spinning pickups you collect by driving through them
 // (also while airborne, as long as you're not too high).
 //
-//   health  repairs the van (rarer)
+//   snack   zone-themed heal (meat pie is a rare big heal)
 //   turbo   fills the turbo meter
 //   oil / spikes / ammo           inventory items (deploy / shoot)
 //
@@ -12,14 +12,20 @@
 import Entity, { GROUPS } from './Entity.js';
 import { PICKUP } from '../config.js';
 import { isColourblind } from '../systems/settings.js';
+import { snackByKey } from '../world/snacks.js';
 
-export function pickupTex(type) {
-  const base = PICKUP_TYPES[type].tex;
+export function pickupTex(type, snackKey) {
+  if (type === 'snack') {
+    const snack = snackByKey(snackKey || 'pie');
+    return isColourblind() ? `${snack.tex}-cb` : snack.tex;
+  }
+  const base = (PICKUP_TYPES[type] || PICKUP_TYPES.turbo).tex;
   return isColourblind() ? `${base}-cb` : base;
 }
 
 export const PICKUP_TYPES = {
-  health: { tex: 'pk-health', label: 'HEALTH',  color: '#7cf29a' },
+  snack:  { tex: 'pk-pie',    label: 'SNACK',   color: '#e8b060' },
+  health: { tex: 'pk-pie',    label: 'SNACK',   color: '#e8b060' },
   turbo:  { tex: 'pk-turbo',  label: 'TURBO',   color: '#7fdcff' },
   oil:    { tex: 'pk-oil',    label: 'OIL',     color: '#c9b6ff' },
   spikes: { tex: 'pk-spikes', label: 'SPIKES',  color: '#e0e0e0' },
@@ -28,23 +34,23 @@ export const PICKUP_TYPES = {
 
 export default class Pickup extends Entity {
   constructor(scene, o) {
+    const snack = o.type === 'snack' || o.type === 'health' ? snackByKey(o.snackKey || 'pie') : null;
     super(scene, {
-      group: GROUPS.PICKUP, x: o.x, d: o.d, tex: pickupTex(o.type),
+      group: GROUPS.PICKUP, x: o.x, d: o.d, tex: pickupTex(snack ? 'snack' : o.type, snack?.key),
       hitW: PICKUP.radius * 2, hitH: PICKUP.radius * 2, depth: 7,
     });
-    this.type = o.type;
+    this.type = snack ? 'snack' : o.type;
+    this.snack = snack;
     this.solid = false;
     this.t = Math.random() * 6;
     this.shadow = scene.add.image(o.x, -o.d, 'puff').setTint(0x000000).setAlpha(0.25).setDepth(1).setScale(0.7, 0.35);
   }
 
   update(dt) {
-    // bob + "spin" (fake 3D spin by squashing horizontally)
     this.t += dt;
-    const tex = pickupTex(this.type);
+    const tex = pickupTex(this.type, this.snack?.key);
     if (this.sprite.texture.key !== tex) this.sprite.setTexture(tex);
     const bob = Math.sin(this.t * 3) * 5;
-    // The gun stays broad so the silhouette reads. Other pickups keep the squash-spin.
     if (this.type === 'ammo') {
       this.sprite.setPosition(this.x, this.y - 10 - bob)
         .setScale(PICKUP.drawScale * 1.2)
@@ -58,7 +64,7 @@ export default class Pickup extends Entity {
 
   onPlayerHit(player, game) {
     if (!this.alive || player.dead) return;
-    if (player.airborne && player.air.height > PICKUP.maxCollectHeight) return; // too high to grab
+    if (player.airborne && player.air.height > PICKUP.maxCollectHeight) return;
     this.alive = false;
     game.onPickup(this);
     this.sprite.destroy();

@@ -320,7 +320,7 @@ export default class CopManager {
   }
 
   /** Drive-by gun: shoot the nearest cop alongside. Returns true if it fired. */
-  fire(game) {
+  fire(game, opts = {}) {
     const p = game.player;
     if (this.gunCooldown > 0 || p.dead) return false;
     let best = null, bs = Infinity;
@@ -332,7 +332,7 @@ export default class CopManager {
       if (s < bs) { bs = s; best = c; }
     }
     if (!best) {
-      if (this.noTargetT <= 0) { bus.emit('popup', { text: 'NO COP ALONGSIDE', color: '#d8d8d8', size: 18 }); this.noTargetT = 0.8; }
+      if (!opts.quiet && this.noTargetT <= 0) { bus.emit('popup', { text: 'NO TARGET ALONGSIDE', color: '#d8d8d8', size: 18 }); this.noTargetT = 0.8; }
       return false;
     }
     this.gunCooldown = COPS.gunCooldown;

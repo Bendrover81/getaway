@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// BossGate.js  -  Zone-end hook. No boss is spawned.
+// BossGate.js  -  Zone-end hook. BossFight starts when `active` flips on.
 //
 // Each zone has its own music. The gate only changes a phase flag and a
 // timer. GameScene reads the phase for the soundtrack.
@@ -7,11 +7,10 @@
 //   drive      the current zone's music
 //   approach   the last ~20 seconds of the zone. Music turns darker.
 //              This is the "something is coming" cue. Nothing is shown.
-//   boss       placeholder boss theme. `active` is true only in this phase.
-//              A later build should start the encounter when `active` flips
-//              on, call hold() so the timer waits, then finish() when the
-//              fight is over. Until then, finish() runs itself after
-//              BOSS.placeholderSeconds and the next zone's music begins.
+//   boss       boss theme. `active` is true only in this phase.
+//              BossFight starts the encounter when `active` flips on,
+//              calls hold() so the timer waits, then finish() when the
+//              fight is over.
 //
 // The world (palette, weather, traffic) changes on the zone boundary as
 // usual. The boss theme holds across that line, then hands off.

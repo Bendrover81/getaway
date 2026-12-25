@@ -22,6 +22,8 @@ import Obstacle from '../objects/Obstacle.js';
 import Ramp from '../objects/Ramp.js';
 import Pothole from '../objects/Pothole.js';
 import Pickup, { PICKUP_TYPES } from '../objects/Pickup.js';
+import { rollSnack } from './snacks.js';
+import { onDrivingBand } from './RoadPath.js';
 import RoughPatch from '../objects/RoughPatch.js';
 
 // Vivid body colours only. No grey, slate, lilac, or anything that matches the bitumen.
@@ -282,6 +284,7 @@ export default class Spawner {
       const off = this.shoulderOffset(side);
       const dd = d + rand(-120, 160);
       const t = Math.random();
+      if (onDrivingBand(off, dd, 40) && t < 0.67) continue;
       if (t < 0.34) this.entities.add(new RoughPatch(this.scene, { x: this.at(off, dd), d: dd }));
       else if (t < 0.67) this.obstacle('rock', off, dd, { angle: rand(0, 360) });
       else this.obstacle('bush', off, dd);
@@ -374,14 +377,14 @@ export default class Spawner {
       if (this.plannedRiverNear(d, 320) || this.nearRoadblock(d) || this.inJumpClear(d, 30)) continue;
       const side = chance(0.5) ? -1 : 1;
       // distance out from the asphalt edge: mostly near, sometimes far
-      const out = Math.pow(Math.random(), 1.6) * 1500 + 25;
+      const out = Math.pow(Math.random(), 1.6) * 1500 + 70;
       let off = side * (ROAD_HALF + out);
       const dirt = dirtOffset(d);
       if (Math.abs(off - dirt) < DIRT_HALF + 80) {
         const dir = Math.sign(off - dirt) || side;
         off = dirt + dir * (DIRT_HALF + 120 + rand(10, 180));
       }
-      if (Math.abs(off) < ROAD_HALF + 36) continue;
+      if (onDrivingBand(off, d, 48)) continue;
       const key = this.pickScenery(zone);
       const tint = zone.propTint;
       if (key === 'gum') {
@@ -479,7 +482,10 @@ export default class Spawner {
   }
 
   pickup(type, offset, d) {
-    return this.entities.add(new Pickup(this.scene, { type, x: this.at(offset, d), d }));
+    const snack = type === 'snack' || type === 'health' ? rollSnack(d) : null;
+    return this.entities.add(new Pickup(this.scene, {
+      type: snack ? 'snack' : type, snackKey: snack?.key, x: this.at(offset, d), d,
+    }));
   }
 
   spawnPickups(horizon) {

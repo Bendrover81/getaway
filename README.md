@@ -30,7 +30,7 @@ npm run preview    # serve the build locally
 
 The dev server also listens on your network (`host: true`), so you can open it on a phone on the same Wi-Fi.
 Add `?touch=1` to the URL to force the on-screen touch buttons on a desktop browser.
-`?dev=1` is a hidden test flag (not shown in the game). With it, `]` skips to the end of the current zone, and `?dev=1&zone=3` starts in that zone (1 to 8, or an id such as `pilbara`).
+`?dev=1` is a hidden test flag (not shown in normal play). With it, `]` skips to the end of the current zone, `B` starts the current zone boss, `?dev=1&zone=3` starts in that zone (1 to 8, or an id such as `pilbara`), and `?dev=1&zone=3&boss=1` starts straight in that zone's boss fight. A tiny corner readout lists the zone and those keys only while `?dev=1` is on.
 
 The game is **1280x720** (16:9) and scales to fit your window. The car is locked in the middle of the screen
 (slightly below centre, so you see more road ahead) and the world scrolls past it.
@@ -150,22 +150,23 @@ Braking (Down) is a counter, not a full stop: cops that are pinning you overshoo
   The gun pickup is a large outlined carbine with a gold glow, and it stays readable instead of squashing flat.
   Collecting never slows you. They are placed to reward skill: on drift lines on the outside of bends, just after
   ramps, and on risky off-road spots.
-  - **Health** (rarer): repairs the van.
+  - **Zone snacks** (rarer): each zone has its own drawn snack that repairs the van — lamington, schnitzel burger, sausage roll with sauce, sausage sizzle, servo dim sims, fish and chips, pavlova, and toast with black yeast spread. A **meat pie** is a rare big heal in every zone.
   - **Turbo canister**: fills the turbo meter.
   - **Oil, Spikes, Ammo**: inventory items (see *Your gear* above). Counts are shown in the HUD strip at the
     bottom centre, next to the turbo meter.
 - Health (damage bar, top left) hits 0 -> **WRECKED**. Best score is saved in `localStorage`.
-- **Sound** is synthesized in the browser (no audio files, no copyrighted samples). Each ride has its own engine —
+- **Sound** uses bundled CC0 / public-domain car recordings for the engine loop, tyre screech, turbo whoosh, siren, and impacts (see `CREDITS.md`). Music, weapons, and UI cues stay synthesized. Each ride still has its own engine feel —
   the Getaway Van's V8, the Outback Interceptor's blower, the Drift Ute's turbo, the Baja Rig's diesel — and the
   pitch climbs with speed and drops on each gear change. Drifts squeal on bitumen. Dirt crunches. Turbo whooshes.
   A two-tone siren fades in only as the cops close. Underneath is a short original outback bed (drone and a
   pentatonic phrase). The christmas tree, weapons, pickups, jumps and crashes each have their own cue.
   Mute (**M** by default) silences the music and the effects, and that choice is saved. Pause suspends the loops
   with the run. Restart drops every voice.
-  Each zone has its own music loop. About 20 seconds before a zone ends the loop turns darker, then a
-  placeholder boss theme plays, then the next zone's music. No boss appears yet. The hook is
-  `BossGate` (`src/systems/BossGate.js`): `active` is the moment a later build can start a fight,
-  `hold()` keeps the theme up, and `finish()` hands back to the zone music.
+  Each zone has its own music loop. About 20 seconds before a zone ends the loop turns darker, then
+  that zone's boss appears with a short intro card, its own theme, and a health bar. Defeat pays a
+  big score bonus and the next zone begins. The hook is `BossGate` (`src/systems/BossGate.js`):
+  `active` starts the fight, `hold()` keeps the theme up, and `finish()` hands back to the zone music.
+  Zone enemies match the landscape: emus, drop bears, bikies, raiders, grey nomads, and road ragers.
 - **Day and night**: one lap is one day. Sunrise in the Red Centre, midday through the Top End, sunset
   around the Pilbara, night on the Nullarbor, dawn by Queensland. At night the van's headlights light
   the road and the cops' red and blue lights wash across it. The darkening sits under the cars, so
@@ -214,7 +215,8 @@ src/
     RoughPatch.js           Off-road rubble zone (slows + shakes)
     Kangaroo.js             Kangaroos hopping across the road
     Pothole.js              Potholes (small speed loss, brief light wobble, tiny damage - flavour, not punishment)
-    Pickup.js               Pickups: health, turbo canister, oil, spikes, ammo
+    Pickup.js               Pickups: zone snacks, turbo canister, oil, spikes, ammo
+    Enemy.js                Zone enemies
     CopCar.js               One cop car: chases its spot from the gap, boxes in, rams, shoots, botches jumps, wrecks
     River.js                Croc river: crocs in the water on the dirt sides, water test
   world/
@@ -234,7 +236,9 @@ src/
     SkidMarks.js            Fading snake skids (black on bitumen, dust on dirt)
     bus.js                  Tiny event bus (game -> HUD popups)
     Audio.js                Web Audio: engines, squeal, per-zone music, boss-theme hook
-    BossGate.js             Zone-end music phases. No boss is spawned yet.
+    BossGate.js             Zone-end music phases
+    BossFight.js            Eight zone bosses
+    EnemyManager.js         Zone enemy packs and thrown hazards
   input/
     touchState.js           Shared touch input state
     bindings.js             Rebindable keys, saved in localStorage
