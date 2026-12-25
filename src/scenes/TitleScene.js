@@ -16,6 +16,8 @@ import {
 } from '../systems/settings.js';
 import ControlsMenu from '../ui/ControlsMenu.js';
 import { controlsHint, matchesAction } from '../input/bindings.js';
+import { currentWeekly } from '../sim/weekly.js';
+import { randomSeed } from '../sim/rng.js';
 
 export default class TitleScene extends Phaser.Scene {
   constructor() {
@@ -28,6 +30,7 @@ export default class TitleScene extends Phaser.Scene {
     this.vehicles = VEHICLES;
     this.index = Math.max(0, this.vehicles.findIndex((v) => v.id === loadVehicleId()));
     this.vehicleId = this.vehicles[this.index].id;
+    this.mode = 'practice';
     this.cameras.main.setBackgroundColor(0x3d7a37);
 
     this.road = new Road(this);
@@ -49,6 +52,7 @@ export default class TitleScene extends Phaser.Scene {
     this.buildScores(fixed);
     this.buildColourblind(fixed);
     this.buildQuality(fixed);
+    this.buildMode(fixed);
     this.controls = new ControlsMenu(this);
 
     this.controlsHint = fixed(this.add.text(W / 2, H - 128, controlsHint(), {
@@ -197,6 +201,43 @@ export default class TitleScene extends Phaser.Scene {
     this.qualityText.setText(quality() === 'low' ? 'DETAIL  LOW' : 'DETAIL  HIGH');
   }
 
+  buildMode(fixed) {
+    this.hitPractice = { x: W / 2 - 220, y: 524, w: 210, h: 28 };
+    this.hitWeekly = { x: W / 2 + 10, y: 524, w: 210, h: 28 };
+    this.practiceText = fixed(this.add.text(W / 2 - 115, 538, 'PRACTICE', {
+      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '16px', fontStyle: 'bold', color: '#ffffff',
+      stroke: '#000000', strokeThickness: 4,
+    })).setOrigin(0.5).setDepth(44);
+    this.weeklyText = fixed(this.add.text(W / 2 + 115, 538, 'WEEKLY SEED', {
+      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '16px', fontStyle: 'bold', color: '#ffffff',
+      stroke: '#000000', strokeThickness: 4,
+    })).setOrigin(0.5).setDepth(44);
+    this.modeHint = fixed(this.add.text(W / 2, 556, '', {
+      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '12px', fontStyle: 'bold', color: '#ffe08a',
+      stroke: '#000000', strokeThickness: 3,
+    })).setOrigin(0.5).setDepth(44);
+    this.refreshMode();
+  }
+
+  refreshMode() {
+    const weekly = this.mode === 'weekly';
+    this.practiceText?.setColor(weekly ? '#ffffff' : '#ffd23f');
+    this.weeklyText?.setColor(weekly ? '#ffd23f' : '#ffffff');
+    if (!this.modeHint) return;
+    if (weekly) {
+      const w = currentWeekly();
+      this.modeHint.setText(`COMPETITIVE  ·  WEEK ${w.weekId}  ·  SEED ${w.seed}`);
+    } else {
+      this.modeHint.setText('PRACTICE  ·  RANDOM SEED EACH RUN');
+    }
+  }
+
+  setMode(mode) {
+    if (this.started) return;
+    this.mode = mode === 'weekly' ? 'weekly' : 'practice';
+    this.refreshMode();
+  }
+
   shift(dir) {
     if (this.started) return;
     const n = this.vehicles.length;
@@ -230,6 +271,7 @@ export default class TitleScene extends Phaser.Scene {
     if (k === 'arrowright' || k === 'right') { this.shift(1); return; }
     if (k === 'c') { this.toggleCb(); return; }
     if (k === 'q') { toggleQuality(); this.refreshQuality(); return; }
+    if (k === 'm') { this.setMode(this.mode === 'weekly' ? 'practice' : 'weekly'); return; }
     if (k === ' ' || k === 'enter' || k === 'arrowup' || k === 'up') this.start();
   }
 
@@ -244,6 +286,8 @@ export default class TitleScene extends Phaser.Scene {
     }
     if (this.hits(p, this.hitCb)) { this.toggleCb(); return; }
     if (this.hits(p, this.hitQuality)) { toggleQuality(); this.refreshQuality(); return; }
+    if (this.hits(p, this.hitPractice)) { this.setMode('practice'); return; }
+    if (this.hits(p, this.hitWeekly)) { this.setMode('weekly'); return; }
     if (this.hits(p, this.scoreBounds)) return;
     this.start();
   }
@@ -252,7 +296,13 @@ export default class TitleScene extends Phaser.Scene {
     if (this.started) return;
     this.started = true;
     saveVehicleId(this.vehicleId);
-    this.scene.start('Game', { vehicleId: this.vehicleId });
+    const weekly = this.mode === 'weekly' ? currentWeekly() : null;
+    this.scene.start('Game', {
+      vehicleId: this.vehicleId,
+      mode: this.mode,
+      seed: weekly ? weekly.seed : randomSeed(),
+      weekId: weekly ? weekly.weekId : null,
+    });
   }
 
   setScoresVisible(on) {

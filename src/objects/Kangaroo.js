@@ -12,7 +12,8 @@
 import { ROO, ROAD_HALF } from '../config.js';
 import Entity, { GROUPS } from './Entity.js';
 import { centerX, roadAngle } from '../world/RoadPath.js';
-import { clamp, rand, chance } from '../utils/math.js';
+import { clamp } from '../utils/math.js';
+import { simRand, simChance, simRandom } from '../sim/rng.js';
 
 const DEG = 180 / Math.PI;
 
@@ -38,7 +39,7 @@ export default class Kangaroo extends Entity {
     this.delay = o.delay ?? 0;        // wait before the first hop (staggers a mob)
 
     this.state = 'wait';              // wait | hop | done
-    this.timer = this.delay + rand(ROO.pauseMin, ROO.pauseMax);
+    this.timer = this.delay + simRand(ROO.pauseMin, ROO.pauseMax);
     this.hopT = 0;
     this.hopFrom = this.off;
     this.hopTo = this.off;
@@ -71,7 +72,7 @@ export default class Kangaroo extends Entity {
       // A roo still on the shoulder may bolt away if the car is bearing down on it.
       if (!this.scared && !this.hasHopped && Math.abs(this.d - p.d) < ROO.scareRadius && Math.abs(this.x - p.x) < 700) {
         this.scared = true;
-        if (chance(ROO.scareChance)) {
+        if (simChance(ROO.scareChance)) {
           this.dir = this.side;                          // run back out into the dirt
           this.endOff = this.side * (ROAD_HALF + ROO.endOffset + 300);
         }
@@ -97,11 +98,11 @@ export default class Kangaroo extends Entity {
           this.state = 'wait';
           // sometimes stop and look around when in the middle of the road
           const midRoad = Math.abs(this.off) < ROAD_HALF * 0.7;
-          if (midRoad && !this.paused && chance(ROO.midRoadPauseChance)) {
+          if (midRoad && !this.paused && simChance(ROO.midRoadPauseChance)) {
             this.paused = true;
-            this.timer = ROO.midRoadPauseTime * rand(0.6, 1.4);
+            this.timer = ROO.midRoadPauseTime * simRand(0.6, 1.4);
           } else {
-            this.timer = rand(ROO.pauseMin, ROO.pauseMax);
+            this.timer = simRand(ROO.pauseMin, ROO.pauseMax);
           }
         }
       }
@@ -114,7 +115,7 @@ export default class Kangaroo extends Entity {
     this.hopT = 0;
     this.hopFrom = this.off;
     this.hopD0 = this.d;
-    const step = ROO.hopDistance * rand(0.8, 1.2);
+    const step = ROO.hopDistance * simRand(0.8, 1.2);
     this.hopTo = this.dir > 0 ? Math.min(this.off + step, this.endOff) : Math.max(this.off - step, this.endOff);
   }
 
@@ -159,8 +160,8 @@ export default class Kangaroo extends Entity {
     this.flingFromD = this.d - player.d;
     this.flingFromX = this.x - player.x;
     this.flingAngle = this.sprite.angle;
-    this.flingSide = Math.sign(this.x - player.x) || (Math.random() < 0.5 ? -1 : 1);
-    this.spinDir = Math.random() < 0.5 ? -1 : 1;
+    this.flingSide = Math.sign(this.x - player.x) || (simRandom() < 0.5 ? -1 : 1);
+    this.spinDir = simRandom() < 0.5 ? -1 : 1;
     this.sprite.setDepth(36);
     this.face = this.scene.add.image(this.x, this.y, 'roo-face-0').setDepth(48).setScale(0.45);
   }

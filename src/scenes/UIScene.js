@@ -78,6 +78,7 @@ export default class UIScene extends Phaser.Scene {
     this.bestText = T(W - 24, 80, 16, '#ffd84a', 1, 0);
     this.killText = T(W - 24, 102, 16, '#7fb6ff', 1, 0);
     this.lapText = T(24, 96, 18, '#ffe08a', 0, 0).setText('LAP 1   x1');
+    this.modeText = T(24, 118, 13, '#d0e8ff', 0, 0).setText('PRACTICE');
     // BOXED IN meter (fills while cops sit on both sides of you)
     this.boxG = this.add.graphics().setDepth(8);
     this.boxText = T(W / 2, 96, 28, '#ff5a5a', 0.5, 0.5).setDepth(9).setVisible(false);
@@ -458,6 +459,11 @@ export default class UIScene extends Phaser.Scene {
       const multLabel = Number.isInteger(mult) ? `x${mult}` : `x${mult.toFixed(1)}`;
       this.lapText.setText(`LAP ${s.lap || 1}   ${multLabel}`);
     }
+    if (this.modeText) {
+      if (s.dev) this.modeText.setText('DEV  ·  INELIGIBLE');
+      else if (s.mode === 'weekly') this.modeText.setText('WEEKLY SEED');
+      else this.modeText.setText('PRACTICE');
+    }
     this.bestText.setText(`BEST ${formatScore(s.best)}`);
     this.killText.setText(s.copKills ? `COPS DOWN ${s.copKills}` : '');
     const bg = this.boxG; bg.clear();
@@ -682,7 +688,8 @@ export default class UIScene extends Phaser.Scene {
     card.fillStyle(0x161018, 0.96).fillRoundedRect(cardX, cardY, cardW, cardH, 18);
     card.lineStyle(3, 0xffd84a, 1).strokeRoundedRect(cardX + 1.5, cardY + 1.5, cardW - 3, cardH - 3, 16);
 
-    const title = text(W / 2, cardY + 72, 56, '#ffd23f', 'PAUSED', 8);
+    const title = text(W / 2, cardY + 56, 56, '#ffd23f', 'PAUSED', 8);
+    this.pauseTimerText = text(W / 2, cardY + 108, 16, '#ffe08a', '', 3);
     const button = (centerX, fill, strokeCol, titleColor, keyColor, titleStr, keyStr) => {
       const w = 236, h = 88;
       const x = centerX - w / 2, y = cardY + 132;
@@ -726,7 +733,7 @@ export default class UIScene extends Phaser.Scene {
 
     const dim = this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.5);
     this.pauseOverlay = this.add.container(0, 0, [
-      dim, card, title, ...resume.labels, ...restart.labels, this.cbLabel, controlsLabel, this.qualityLabel,
+      dim, card, title, this.pauseTimerText, ...resume.labels, ...restart.labels, this.cbLabel, controlsLabel, this.qualityLabel,
     ]).setDepth(58).setVisible(false);
   }
 
@@ -741,6 +748,16 @@ export default class UIScene extends Phaser.Scene {
     if (this.qualityLabel) this.qualityLabel.setText(`DETAIL   ${quality() === 'low' ? 'LOW' : 'HIGH'}`);
     if (this.resumeKeyText) this.resumeKeyText.setText(bindingLabel('pause'));
     if (this.restartKeyText) this.restartKeyText.setText(bindingLabel('restart'));
+    if (this.pauseTimerText) this.pauseTimerText.setText(this.pauseTimerLabel(s));
+  }
+
+  pauseTimerLabel(s) {
+    const game = this.game_?.hudState?.() || s || {};
+    const remain = Math.ceil((game.pauseRemainMs || 0) / 1000);
+    const budget = Math.ceil((game.pauseBudgetMs || 0) / 1000);
+    if (game.pauseGrace > 0) return `RESUMING  ${Math.ceil(game.pauseGrace)}`;
+    if (game.competitivePause) return `PAUSE  ${remain}s    BUDGET  ${budget}s`;
+    return `PAUSE  ${remain}s`;
   }
 
   /**
@@ -1087,7 +1104,7 @@ UIScene.prototype.drawDevHud = function (s) {
       fontFamily: FONT, fontSize: '12px', fontStyle: 'bold', color: '#9be7ff', stroke: '#000', strokeThickness: 3,
     }).setOrigin(0, 1).setDepth(70);
   }
-  this.devHud.setText(`DEV  zone ${s.dev.zone}  ] next  B boss`).setVisible(true);
+  this.devHud.setText(`DEV  INELIGIBLE  zone ${s.dev.zone}  ] next  B boss`).setVisible(true);
 };
 
 UIScene.prototype.drawTree = function () {

@@ -4,7 +4,7 @@
 // ---------------------------------------------------------------------------
 import { zoneAt } from './Zones.js';
 import { PICKUP } from '../config.js';
-import { chance } from '../utils/math.js';
+import { simChance, simRandom } from '../sim/rng.js';
 
 export const SNACKS = {
   red:        { key: 'lamington',  tex: 'pk-lamington',  label: 'LAMINGTON',           heal: PICKUP.healthAmount, color: '#f4c2d0' },
@@ -18,7 +18,7 @@ export const SNACKS = {
   pie:        { key: 'pie',        tex: 'pk-pie',        label: 'MEAT PIE',            heal: PICKUP.pieAmount,    color: '#e8b060' },
 };
 
-export function snackForDistance(d, pieRoll = Math.random()) {
+export function snackForDistance(d, pieRoll = simRandom()) {
   if (pieRoll < PICKUP.pieChance) return SNACKS.pie;
   const id = zoneAt(d).id;
   return SNACKS[id] || SNACKS.red;
@@ -30,5 +30,5 @@ export function snackByKey(key) {
 }
 
 export function rollSnack(d) {
-  return snackForDistance(d, chance(PICKUP.pieChance) ? 0 : 1);
+  return snackForDistance(d, simChance(PICKUP.pieChance) ? 0 : 1);
 }

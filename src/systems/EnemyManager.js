@@ -6,7 +6,8 @@ import { ENEMY, ROAD_HALF, DIRT_HALF, LAP } from '../config.js';
 import { zoneAt, lapIndex, difficultyAt } from '../world/Zones.js';
 import { centerX, dirtOffset, dirtCenterX } from '../world/RoadPath.js';
 import Enemy from '../objects/Enemy.js';
-import { chance, rand, randInt, lerp } from '../utils/math.js';
+import { lerp } from '../utils/math.js';
+import { simChance as chance, simRand as rand, simRandInt as randInt } from '../sim/rng.js';
 import { audio } from './Audio.js';
 import { bus } from './bus.js';
 

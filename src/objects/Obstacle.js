@@ -7,6 +7,7 @@ import { OBSTACLES, HIT_REF_SPEED } from '../config.js';
 import Entity, { GROUPS } from './Entity.js';
 import { centerX, roadAngle, dirtCenterX } from '../world/RoadPath.js';
 import { clamp, rand } from '../utils/math.js';
+import { simRandom } from '../sim/rng.js';
 import { isColourblind } from '../systems/settings.js';
 
 export default class Obstacle extends Entity {
@@ -70,7 +71,7 @@ export default class Obstacle extends Entity {
       let sway = 0;
       if (this.def.wobble) {
         // road-train trailers sway from side to side (each one a bit out of phase)
-        this.wobbleT = (this.wobbleT ?? Math.random() * 6) + dt;
+        this.wobbleT = (this.wobbleT ?? simRandom() * 6) + dt;
         sway = Math.sin(this.wobbleT * this.def.wobbleFreq * Math.PI * 2) * this.def.wobble;
       }
       const anchor = this.road === 'dirt' ? dirtCenterX(this.d) : centerX(this.d);

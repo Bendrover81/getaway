@@ -17,6 +17,20 @@
 export const GAME_WIDTH = 1280;
 export const GAME_HEIGHT = 720;
 
+// Replay / anti-cheat. Bump when simulation rules change.
+export const GAME_VERSION = '1.4.0';
+
+export const WEEKLY = {
+  salt: 'GETAWAY-WEEK',
+};
+
+// Competitive pause. Practice shows the same clock and does not auto-resume.
+export const PAUSE = {
+  maxPerPauseSec: 15,
+  budgetSec: 45,
+  graceSec: 3,
+};
+
 // ---------------------------------------------------------------------------
 // ROAD SHAPE
 // ---------------------------------------------------------------------------

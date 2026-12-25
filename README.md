@@ -26,11 +26,14 @@ npm run dev        # open the URL Vite prints (usually http://localhost:5173)
 ```bash
 npm run build      # production build -> dist/
 npm run preview    # serve the build locally
+npm test           # determinism, replay, seed, and hygiene checks
+npm run verify-seed            # current weekly seed
+npm run verify-seed -- next    # preview next week's seed
 ```
 
 The dev server also listens on your network (`host: true`), so you can open it on a phone on the same Wi-Fi.
 Add `?touch=1` to the URL to force the on-screen touch buttons on a desktop browser.
-`?dev=1` is a hidden test flag (not shown in normal play). With it, `]` skips to the end of the current zone, `B` starts the current zone boss, `?dev=1&zone=3` starts in that zone (1 to 8, or an id such as `pilbara`), and `?dev=1&zone=3&boss=1` starts straight in that zone's boss fight. A tiny corner readout lists the zone and those keys only while `?dev=1` is on.
+`?dev=1` is a hidden test flag (not shown in normal play). With it, `]` skips to the end of the current zone, `B` starts the current zone boss, `?dev=1&zone=3` starts in that zone (1 to 8, or an id such as `pilbara`), and `?dev=1&zone=3&boss=1` starts straight in that zone's boss fight. A tiny corner readout lists the zone and those keys only while `?dev=1` is on. Any `?dev=1` run is marked ineligible for competitive / leaderboard submission.
 
 The game is **1280x720** (16:9) and scales to fit your window. The car is locked in the middle of the screen
 (slightly below centre, so you see more road ahead) and the world scrolls past it.
@@ -176,9 +179,16 @@ Braking (Down) is a counter, not a full stop: cops that are pinning you overshoo
   the odd crosswind on the Nullarbor, sea mist on the coastal highway, snow and icy patches in the
   Snowy Mountains, and afternoon storms in Queensland. Wet and icy roads slide more. Weather never
   slows the van and never hides traffic.
-- **Pause** is still allowed. Each finished run stores how many times you paused and for how long
-  (`getaway.runLog` in `localStorage`, and on the score row if the run makes the board). Nothing is
-  capped yet.
+- **Seed & mode.** The title screen offers **PRACTICE** (a fresh random seed each run) and
+  **WEEKLY SEED** (one shared competitive seed for the UTC week, previewable a day early with
+  `npm run verify-seed -- next`). Press `M` on the title screen to toggle. Every run records its
+  seed so it can be inspected later.
+- **Deterministic replay.** The world steps at 60 Hz from a seeded generator. The same seed and
+  the same tick-indexed input log reproduce the same score, distance, zone, lap, and boss clears.
+- **Pause.** Practice pause stays relaxed and still shows a clock. Weekly-seed pause is limited
+  (15 s per pause, 45 s per run). The pause panel counts down and auto-resumes after a 3-2-1
+  warning. Each finished run stores pause events, the input log, and a SHA-256 proof in
+  `getaway.runLog`.
 - **Detail**: pause menu (and the title screen) has **DETAIL HIGH / LOW**. Low skips heat haze and
   most weather particles if the frame rate drops. Headlights stay on.
 - **Feedback**: after every 3rd game over (never mid-run) a small card asks "Enjoying GETAWAY?" with
@@ -227,6 +237,11 @@ src/
     Weather.js              Per-zone weather (grip only, never a slowdown)
     Lighting.js             Day/night veil, headlights, cop light on the road
     Spawner.js              Spawns moving traffic, ramps, roos, dirt scenery, rivers and potholes ahead
+  sim/
+    Simulation.js           Fixed-timestep gameplay core (browser + Node)
+    replay.js               Headless replay verifier
+    weekly.js               Weekly seed schedule
+    verifySeed.js           Fairness / layout check for a candidate seed
   systems/
     CameraRig.js            Locked camera, speed zoom-out, shake
     PursuitPressure.js      The chase gap / pace
@@ -274,3 +289,5 @@ boost), `TURBO`, `PURSUIT` (`paceStart`, `paceEnd`, `shrinkRate`), `CAMERA.zoomF
 ## Next steps
 
 1. Later: XPR Network WebAuth login, token entry, weekly bounty pot and on-chain scores.
+   Build 5 can submit the run proof `{ valid, flags, replayedStats, proofHash }` from the
+   headless verifier (`src/sim/replay.js`).

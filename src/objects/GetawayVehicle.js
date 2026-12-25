@@ -19,7 +19,7 @@
 // file knowing about them:
 //   driftStart, driftEnd, driftBoost, driftLost, hit, wall, launch, land, dead
 // ---------------------------------------------------------------------------
-import Phaser from 'phaser';
+import EventEmitter from '../sim/events.js';
 import { CAR, TURBO, DRIFT, OFFROAD, ROUGH, OUTBACK, AIR, RAMP, ROAD_HALF, POTHOLE, SHALLOW, DIRT_HALF, WEATHER } from '../config.js';
 import { centerX, roadAngle, dirtCenterX, dirtAngle } from '../world/RoadPath.js';
 import { clamp, lerp, approach, damp, dampAngle } from '../utils/math.js';
@@ -32,7 +32,7 @@ const DEG = 180 / Math.PI;
 export default class GetawayVehicle {
   constructor(scene, x, d, vehicleId) {
     this.scene = scene;
-    this.events = new Phaser.Events.EventEmitter();
+    this.events = new EventEmitter();
     this.vehicle = vehicleById(vehicleId || loadVehicleId());
     this.stats = this.vehicle.stats;
 

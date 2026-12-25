@@ -12,14 +12,14 @@
 // Cops can botch ramps and river jumps, hit obstacles and roos, eat your
 // spikes, and get shot.
 // ---------------------------------------------------------------------------
-import Phaser from 'phaser';
 import { COPS, ROAD_HALF, DIRT_HALF, RIVER, RAMP, AIR } from '../config.js';
+import { simRand, simChance, simRandom } from '../sim/rng.js';
 import { copVariant } from '../vehicles.js';
 import Airborne, { airTimeFor, peakHeightFor } from '../systems/Airborne.js';
 import { GROUPS } from './Entity.js';
 import Kangaroo from './Kangaroo.js';
 import { centerX, roadAngle, roadCurvature, dirtCenterX, dirtCurvature } from '../world/RoadPath.js';
-import { clamp, rand, chance } from '../utils/math.js';
+import { clamp, rand } from '../utils/math.js';
 
 const DEG = 180 / Math.PI;
 const HIT_W = 40, HIT_H = 78;
@@ -38,10 +38,10 @@ export default class CopCar {
     this.timer = 0;
     this.spinRate = 0;
     this.angleOff = 0;                   // extra rotation (spins, wrecks)
-    this.ramTimer = rand(...COPS.ramEvery);
+    this.ramTimer = simRand(...COPS.ramEvery);
     this.ramSwing = 0;                   // > 0 while swinging in for a ram
     this.ramCooldown = 0;
-    this.shootTimer = rand(...COPS.shootEvery);
+    this.shootTimer = simRand(...COPS.shootEvery);
     this.avoid = null;                   // { e, x } obstacle being dodged
     this.decided = new WeakSet();        // obstacles already rolled for
     this.jumpFail = false;
@@ -56,8 +56,8 @@ export default class CopCar {
     const tex = this.variant.texA;
     this.shadow = scene.add.image(this.x, this.y, tex).setTint(0x000000).setAlpha(0.35).setDepth(12);
     this.sprite = scene.add.image(this.x, this.y, tex).setDepth(14).setScale(this.variant.scale || 1);
-    this.glowR = scene.add.image(this.x, this.y, 'puff').setDepth(15).setBlendMode(Phaser.BlendModes.ADD).setTint(this.variant.glowR).setScale(1.6);
-    this.glowB = scene.add.image(this.x, this.y, 'puff').setDepth(15).setBlendMode(Phaser.BlendModes.ADD).setTint(this.variant.glowB).setScale(1.6);
+    this.glowR = scene.add.image(this.x, this.y, 'puff').setDepth(15).setBlendMode(1).setTint(this.variant.glowR).setScale(1.6);
+    this.glowB = scene.add.image(this.x, this.y, 'puff').setDepth(15).setBlendMode(1).setTint(this.variant.glowB).setScale(1.6);
     this.sync(0);
   }
 
@@ -170,7 +170,7 @@ export default class CopCar {
     if (this.ramTimer <= 0) {
       const flank = this.variant.flank || 1;
       this.ramSwing = 0.36 + 0.08 * Math.min(flank, 1.6);
-      this.ramTimer = rand(COPS.ramEvery[0], COPS.ramEvery[1]) / flank;
+      this.ramTimer = simRand(COPS.ramEvery[0], COPS.ramEvery[1]) / flank;
     }
 
     const river = this.riverAhead(game);
@@ -210,7 +210,7 @@ export default class CopCar {
     this.shootTimer -= dt;
     const dd = this.d - p.d, dx = p.x - this.x;
     if (this.shootTimer <= 0 && !p.dead && !game.gameOver && Math.abs(dd) < COPS.shootRangeD && Math.abs(dx) < COPS.shootRangeX && Math.abs(dx) > 30 && !this.airborne) {
-      this.shootTimer = rand(...COPS.shootEvery);
+      this.shootTimer = simRand(...COPS.shootEvery);
       mgr.copShoots(this, game);
     }
   }
@@ -228,7 +228,7 @@ export default class CopCar {
       break;
     }
     if (!threat) { this.dropRoll = null; return null; }
-    if (this.dropRoll == null) this.dropRoll = Math.random() < 0.58;
+    if (this.dropRoll == null) this.dropRoll = simRandom() < 0.58;
     if (!this.dropRoll) return null;
     const side = this.x >= threat.x ? 1 : -1;
     return threat.x + side * (threat.half + 58);
@@ -241,7 +241,7 @@ export default class CopCar {
     for (const e of game.entities.query(GROUPS.SOLID, look)) {
       if (!e.solid || this.decided.has(e)) continue;
       this.decided.add(e);
-      if (chance(COPS.avoidSkill)) {
+      if (simChance(COPS.avoidSkill)) {
         const side = this.x >= e.x ? 1 : -1;
         this.avoid = { e, x: e.x + side * (e.hitW / 2 + 42) };
         return;
@@ -307,7 +307,7 @@ export default class CopCar {
     if (this.vel.f < RAMP.minLaunchSpeed) { this.air.start(AIR.hopTime, 10); return; }
     let t = airTimeFor(this.vel.f * RAMP.launchSpeedBoost);
     if (ramp.big) t = Math.min(AIR.maxTime, t * RAMP.bigAirMult);
-    this.jumpFail = ramp.safe ? false : (chance(ramp.big ? COPS.riverJumpFailChance : COPS.jumpFailChance) || mgr.forceJumpFail);
+    this.jumpFail = ramp.safe ? false : (simChance(ramp.big ? COPS.riverJumpFailChance : COPS.jumpFailChance) || mgr.forceJumpFail);
     if (this.jumpFail && ramp.big) {
       // falls short: lands right in the croc water
       const river = this.riverAhead(game);
@@ -315,7 +315,7 @@ export default class CopCar {
     }
     this.vel.f *= RAMP.launchSpeedBoost;
     this.air.start(t, peakHeightFor(t) * (this.jumpFail ? 0.7 : 1));
-    this.spinRate = this.jumpFail ? rand(-200, 200) : 0;
+    this.spinRate = this.jumpFail ? simRand(-200, 200) : 0;
   }
 
   onLand(game, mgr) {
@@ -330,15 +330,15 @@ export default class CopCar {
   spinOut() {
     this.state = 'spin';
     this.timer = 0;
-    this.spinRate = (Math.random() < 0.5 ? -1 : 1) * rand(520, 760);
-    this.vel.x += rand(-160, 160);
+    this.spinRate = (simRandom() < 0.5 ? -1 : 1) * simRand(520, 760);
+    this.vel.x += simRand(-160, 160);
   }
 
   wreck(game, kind) {
     this.state = 'wreck';
     this.timer = 0;
-    this.spinRate = this.spinRate || (Math.random() < 0.5 ? -1 : 1) * rand(260, 520);
-    this.vel.x += rand(-120, 120);
+    this.spinRate = this.spinRate || (simRandom() < 0.5 ? -1 : 1) * simRand(260, 520);
+    this.vel.x += simRand(-120, 120);
     this.sprite.setTint(0x7a7a7a);
     for (let i = 0; i < 14; i++) game.spark(this.x + rand(-16, 16), this.y + rand(-30, 30));
     if (kind === 'spikes' || kind === 'crash' || kind === 'jump' || kind === 'roo') game.camRig.kick(3);

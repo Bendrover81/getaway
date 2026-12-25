@@ -8,7 +8,8 @@ import { ZONE_LIST, zoneOrdinal, lapIndex } from '../world/Zones.js';
 import { centerX, roadAngle } from '../world/RoadPath.js';
 import { bus } from './bus.js';
 import { audio } from './Audio.js';
-import { clamp, rand, chance } from '../utils/math.js';
+import { clamp } from '../utils/math.js';
+import { simRand, simChance } from '../sim/rng.js';
 import Enemy from '../objects/Enemy.js';
 
 const DEG = 180 / Math.PI;
@@ -131,24 +132,24 @@ export default class BossFight {
         part.dx = sway * (70 + i * 8);
       } else if (id === 'ronnie') {
         part.dx = Math.sin(this.t * 1.8) * 90;
-        if (this.telegraph <= 0 && chance(dt * 0.55)) this.telegraph = 0.7;
+        if (this.telegraph <= 0 && simChance(dt * 0.55)) this.telegraph = 0.7;
         if (this.telegraph > 0.25) part.dx += Math.sign(p.x - (centerX(p.d) + part.dx)) * 40;
       } else if (id === 'swoop') {
         part.dx = Math.sin(this.t * 0.9) * 50;
         part.dd = 250 + Math.sin(this.t * 1.3) * 20;
-        if (chance(dt * 0.45)) this.dropBear(game);
+        if (simChance(dt * 0.45)) this.dropBear(game);
       } else if (id === 'duke') {
         part.dx = (i - 2) * 42 + sway * 20;
-        if (i === 0 && chance(dt * 0.4)) this.telegraph = 0.55;
+        if (i === 0 && simChance(dt * 0.4)) this.telegraph = 0.55;
       } else if (id === 'reg') {
         part.dx = sway * 80;
       }
     }
-    if (id === 'warlord' && chance(dt * 0.7)) this.toss(game, 'hz-molotov');
-    if (id === 'barry' && chance(dt * 0.8)) this.toss(game, chance(0.34) ? 'hz-chair' : chance(0.5) ? 'hz-esky' : 'hz-gnome');
-    if (id === 'duke' && chance(dt * 0.7)) this.toss(game, chance(0.34) ? 'hz-chain' : chance(0.5) ? 'hz-bottle' : 'hz-spanner');
-    if (id === 'clive' && chance(dt * 1.1)) this.stampede(game);
-    if (id === 'barry' && chance(dt * 0.25)) this.stampede(game, 'en-dog');
+    if (id === 'warlord' && simChance(dt * 0.7)) this.toss(game, 'hz-molotov');
+    if (id === 'barry' && simChance(dt * 0.8)) this.toss(game, simChance(0.34) ? 'hz-chair' : simChance(0.5) ? 'hz-esky' : 'hz-gnome');
+    if (id === 'duke' && simChance(dt * 0.7)) this.toss(game, simChance(0.34) ? 'hz-chain' : simChance(0.5) ? 'hz-bottle' : 'hz-spanner');
+    if (id === 'clive' && simChance(dt * 1.1)) this.stampede(game);
+    if (id === 'barry' && simChance(dt * 0.25)) this.stampede(game, 'en-dog');
   }
 
   place(game) {
@@ -249,20 +250,20 @@ export default class BossFight {
     const part = this.parts[0];
     if (!part) return;
     const spr = this.scene.add.image(part.x, -part.d, tex).setDepth(15);
-    this.shots.push({ spr, x: part.x, d: part.d, vx: rand(-80, 80), vd: -40, life: 1.5 });
+    this.shots.push({ spr, x: part.x, d: part.d, vx: simRand(-80, 80), vd: -40, life: 1.5 });
   }
 
   dropBear(game) {
     const part = this.parts[0];
     if (!part || !game.enemies) return;
-    const x = part.x + rand(-40, 40);
+    const x = part.x + simRand(-40, 40);
     const d = part.d - 30;
     game.enemies.list.push(new Enemy(this.scene, { kind: 'dropbear', x, d }));
   }
 
   stampede(game, tex = 'en-cattle') {
     const p = game.player;
-    const x = centerX(p.d + 420) + rand(-ROAD_HALF + 16, ROAD_HALF - 16);
+    const x = centerX(p.d + 420) + simRand(-ROAD_HALF + 16, ROAD_HALF - 16);
     const spr = this.scene.add.image(x, -(p.d + 420), tex).setDepth(12);
     this.adds.push({ spr, x, d: p.d + 420, alive: true, vd: tex === 'en-dog' ? 40 : -30 });
   }
@@ -305,6 +306,7 @@ export default class BossFight {
     this.active = false;
     game.boss.finish();
     game.pendingZoneBanner = true;
+    game.bossesDefeated = (game.bossesDefeated || 0) + 1;
   }
 
   abort() {
