@@ -7,12 +7,14 @@
 //   UI    the HUD, speed lines, touch buttons, game-over screen (runs on top)
 // ---------------------------------------------------------------------------
 import Phaser from 'phaser';
-import { GAME_WIDTH, GAME_HEIGHT, GOATCOUNTER_CODE } from './config.js';
+import { GAME_WIDTH, GAME_HEIGHT } from './config.js';
 import BootScene from './scenes/BootScene.js';
 import TitleScene from './scenes/TitleScene.js';
 import GameScene from './scenes/GameScene.js';
 import UIScene from './scenes/UIScene.js';
 import { audio } from './systems/Audio.js';
+import { injectGoatCounter } from './launch.js';
+import { demoOn } from './demo.js';
 
 const config = {
   type: Phaser.AUTO,
@@ -36,15 +38,12 @@ const config = {
 const game = new Phaser.Game(config);
 audio.install(game);
 
-// GoatCounter. The script is added only when GOATCOUNTER_CODE is set in config.js.
-const goatCode = String(GOATCOUNTER_CODE || '').trim();
-if (goatCode) {
-  const tag = document.createElement('script');
-  tag.async = true;
-  tag.src = 'https://gc.zgo.at/count.js';
-  tag.dataset.goatcounter = `https://${goatCode}.goatcounter.com/count`;
-  document.head.appendChild(tag);
+if (demoOn()) {
+  try { document.title = 'Getaway Demo'; } catch (e) { /* ignore */ }
 }
+
+// GoatCounter. The script is added only when GOATCOUNTER_CODE is set in config.js.
+injectGoatCounter(document);
 
 // Handy for debugging in the browser console: `game.scene.keys.Game.player`
 window.game = game;

@@ -27,6 +27,7 @@ import { clamp } from '../utils/math.js';
 import { setSimSeed } from './rng.js';
 import { FIXED_DT } from './clock.js';
 import { createHeadlessScene } from './headless.js';
+import { demoOn, setDemoMode, demoSafeZoneParam } from '../demo.js';
 
 const NEAR_MISS_MARGIN = 26;
 const noop = () => {};
@@ -41,6 +42,8 @@ export default class Simulation {
     this.mode = opts.mode === 'weekly' ? 'weekly' : 'practice';
     this.vehicleId = opts.vehicleId || 'van';
     this.dev = !!opts.dev;
+    this.demo = !!opts.demo || demoOn();
+    if (this.demo) setDemoMode(true);
     this.persist = !!opts.persist;
     this.version = GAME_VERSION;
     setSimSeed(this.seed);
@@ -94,8 +97,9 @@ export default class Simulation {
     this.spawner.update(this.player.d);
 
     if (opts.startZone) {
-      const start = zoneStartDistance(opts.startZone);
-      if (start != null) this.debugTeleport(start + 1600);
+      const zone = this.demo ? demoSafeZoneParam(opts.startZone) : opts.startZone;
+      const start = zoneStartDistance(zone);
+      if (start != null && !(this.demo && start > 0)) this.debugTeleport(start + 1600);
     }
   }
 
@@ -147,6 +151,7 @@ export default class Simulation {
     if (this.road) this.road.rivers = this.spawner.rivers.map((r) => r.d);
     this.updateRivers(dt);
     this.updateZones();
+    this.enforceDemoCap();
     this.handleCollisions();
     this.cops.update(dt, this);
     this.enemies.update(dt, this);
@@ -280,6 +285,15 @@ export default class Simulation {
       this.zone = zone.name;
       return;
     }
+    if (this.demo) {
+      this.zoneId = 'red';
+      this.zone = zoneName(0);
+      if (!this.introBanner) {
+        this.introBanner = true;
+        this.announceZone(zoneAt(0));
+      }
+      return;
+    }
     if (this.pendingZoneBanner) {
       this.pendingZoneBanner = false;
       this.announceZone(zone);
@@ -296,13 +310,14 @@ export default class Simulation {
   triggerDevBoss() {
     if (!this.dev || this.gameOver) return;
     if (this.fight.active) this.fight.abort(this);
-    const zone = zoneAt(this.player.d);
+    const zone = this.demo ? zoneAt(0) : zoneAt(this.player.d);
     this.boss.hold();
-    this.fight.start(zone.id, this, lapIndex(this.player.d));
+    this.fight.start(zone.id, this, this.demo ? 0 : lapIndex(this.player.d));
   }
 
   announceZone(zone) {
     if (!zone || this.zoneSeen.has(zone.id)) return;
+    if (this.demo && zone.id !== 'red') return;
     this.zoneSeen.add(zone.id);
     bus.emit('banner', { text: `NEW ZONE REACHED: ${zone.name}` });
     audio.zoneSting();
@@ -311,9 +326,27 @@ export default class Simulation {
   skipZoneWindow() {
     const d = this.player.d;
     const lead = LAP.typicalSpeed * (BOSS.approachSeconds + 2);
+    if (this.demo) {
+      const target = Math.max(0, ZONE_LEN - lead);
+      if (d < target) this.debugTeleport(target);
+      return;
+    }
     let target = zoneEnd(d) - lead;
     if (target < d + 600) target = zoneEnd(d) + ZONE_LEN - lead;
     this.debugTeleport(Math.max(0, target));
+  }
+
+  /** Keep a demo run inside Zone 1. Beating Big Kev ends the demo. */
+  enforceDemoCap() {
+    if (!this.demo || this.gameOver || this.launchActive) return;
+    if ((this.bossesDefeated || 0) >= 1) {
+      this.endRun('demo');
+      return;
+    }
+    if (this.player.d >= ZONE_LEN && !this.fight.active) {
+      this.boss.hold();
+      this.fight.start('red', this, 0);
+    }
   }
 
   handleCollisions() {
@@ -535,9 +568,11 @@ export default class Simulation {
       distanceM: Math.floor(p.d / HUD.pixelsPerMeter),
       zone: this.zone,
       zoneId: this.zoneId,
-      lap: lapIndex(p.d) + 1,
+      lap: this.demo ? 1 : lapIndex(p.d) + 1,
       bosses: this.bossesDefeated || 0,
       reason: this.endReason,
+      demo: !!this.demo,
+      runTime: this.runTime,
       ticks: this.tick,
       hp: p.hp,
     };
@@ -545,6 +580,7 @@ export default class Simulation {
 
   debugTeleport(d) {
     const p = this.player;
+    if (this.demo) d = Math.min(Math.max(0, d), ZONE_LEN + Math.round(ZONE_LEN * 0.2));
     p.d = d;
     p.x = centerX(d);
     p.heading = roadAngle(d);

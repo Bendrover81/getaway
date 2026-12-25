@@ -19,7 +19,15 @@ export function devOn() {
 export function devZoneParam() {
   if (!devOn()) return null;
   try {
-    return new URLSearchParams(location.search).get('zone');
+    const zone = new URLSearchParams(location.search).get('zone');
+    try {
+      // Demo builds ignore a start zone past the Red Centre.
+      if (typeof window !== 'undefined' && (window.__GETAWAY_DEMO__ || /(?:^|[?&])demo(?:=1|=true|=)?(?:&|$)/.test(location.search) || /(?:^|\/)demo\.html$/i.test(location.pathname))) {
+        if (zone == null || zone === '') return null;
+        return '1';
+      }
+    } catch (e) { /* fall through */ }
+    return zone;
   } catch (e) {
     return null;
   }

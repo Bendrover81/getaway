@@ -10,6 +10,7 @@ import { centerX, roadAngle } from '../world/RoadPath.js';
 import { bus } from './bus.js';
 import { audio } from './Audio.js';
 import { simRand, simChance } from '../sim/rng.js';
+import { demoOn } from '../demo.js';
 
 const DEG = 180 / Math.PI;
 
@@ -136,9 +137,13 @@ export default class BossFight {
   update(dt, game) {
     if (!this.active) {
       if (game.boss?.active && !game.launchActive && !game.gameOver) {
-        const ord = zoneOrdinal(game.player.d);
-        const prev = ZONE_LIST[(ord - 1 + ZONE_LIST.length) % ZONE_LIST.length];
-        this.start(prev.id, game, lapIndex(game.player.d));
+        if (game.demo || demoOn()) {
+          this.start('red', game, 0);
+        } else {
+          const ord = zoneOrdinal(game.player.d);
+          const prev = ZONE_LIST[(ord - 1 + ZONE_LIST.length) % ZONE_LIST.length];
+          this.start(prev.id, game, lapIndex(game.player.d));
+        }
       }
       return;
     }
@@ -434,8 +439,12 @@ export default class BossFight {
     this.clearSprites();
     this.active = false;
     game.boss.finish();
-    game.pendingZoneBanner = true;
     game.bossesDefeated = (game.bossesDefeated || 0) + 1;
+    if (game.demo || demoOn()) {
+      game.endRun('demo');
+      return;
+    }
+    game.pendingZoneBanner = true;
   }
 
   abort(game) {

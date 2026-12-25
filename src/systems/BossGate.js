@@ -17,8 +17,9 @@
 //
 // There is no map, name, or silhouette of the next zone, and no boss body.
 // ---------------------------------------------------------------------------
-import { BOSS, LAP } from '../config.js';
+import { BOSS, LAP, ZONE_LEN } from '../config.js';
 import { zoneAt, zoneEnd, zoneOrdinal } from '../world/Zones.js';
+import { demoOn } from '../demo.js';
 
 export default class BossGate {
   constructor() {
@@ -61,6 +62,25 @@ export default class BossGate {
   }
 
   update(dt, d) {
+    if (demoOn()) {
+      this.zoneId = 'red';
+      this.ordinal = 0;
+      if (this.phase === 'boss') {
+        if (!this.held) {
+          this.timer -= dt;
+          if (this.timer <= 0) this.finish();
+        }
+        return;
+      }
+      const remainPx = ZONE_LEN - d;
+      const approachPx = BOSS.approachSeconds * LAP.typicalSpeed;
+      if (this.phase === 'drive' && remainPx <= approachPx && remainPx > 0) {
+        this.phase = 'approach';
+      }
+      if (d >= ZONE_LEN) this.beginBoss();
+      return;
+    }
+
     const zone = zoneAt(d);
     const ordinal = zoneOrdinal(d);
     this.zoneId = zone.id;

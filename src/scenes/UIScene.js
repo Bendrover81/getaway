@@ -26,6 +26,8 @@ import { resetAgeGate } from '../chain/gate.js';
 import { connectedAccount } from '../chain/webauth.js';
 import { PRACTICE_BADGE, PAID_RUNS_ENABLED } from '../chain/config.js';
 import { devOn } from '../dev.js';
+import { demoOn, competitiveUiOn, openHowItWorks, openExternal } from '../demo.js';
+import { liveFeedbackUrl } from '../launch.js';
 
 const FONT = 'Arial, Helvetica, sans-serif';
 
@@ -85,7 +87,8 @@ export default class UIScene extends Phaser.Scene {
     this.bestText = T(W - 24, 80, 16, '#ffd84a', 1, 0);
     this.killText = T(W - 24, 102, 16, '#7fb6ff', 1, 0);
     this.lapText = T(24, 96, 18, '#ffe08a', 0, 0).setText('LAP 1   x1');
-    this.modeText = T(24, 118, 13, '#d0e8ff', 0, 0).setText('PRACTICE');
+    // Sit to the right of the start-lights panel so PRACTICE / FREE DEMO stay readable.
+    this.modeText = T(96, 118, 13, '#d0e8ff', 0, 0).setText('PRACTICE');
     // BOXED IN meter (fills while cops sit on both sides of you)
     this.boxG = this.add.graphics().setDepth(8);
     this.boxText = T(W / 2, 96, 28, '#ff5a5a', 0.5, 0.5).setDepth(9).setVisible(false);
@@ -150,7 +153,7 @@ export default class UIScene extends Phaser.Scene {
     this.goRows = [];
     for (let i = 0; i < 10; i++) this.goRows.push(T(W / 2, 256 + i * 22, 16, '#ffffff', 0.5, 0));
     this.goRestart = T(W / 2, 500, 24, '#ffffff', 0.5, 0.5);
-    this.goPlate = createPlate(this, W / 2, 575, 0.72);
+    this.goPlate = createPlate(this, W / 2, 608, 0.72);
     this.overlay.add([
       dim, this.goTitle, this.goSub, this.goStats, this.goBest, this.goBoardTitle,
       ...this.goRows, this.goRestart, this.goPlate,
@@ -180,12 +183,16 @@ export default class UIScene extends Phaser.Scene {
       bus.off('bossIntro', this.onBossIntro);
     });
 
+    this.demo = demoOn();
     this.createPauseUi();
     this.controls = new ControlsMenu(this);
-    this.walletBar = new WalletBar(this, { x: 16, y: 8, depth: 59 });
-    for (const node of this.walletBar.nodes || []) node.setVisible(false);
-    this.potPanel = new PotPanel(this);
-    this.ageGate = new AgeGate(this);
+    if (competitiveUiOn()) {
+      this.walletBar = new WalletBar(this, { x: 16, y: 8, depth: 59 });
+      for (const node of this.walletBar.nodes || []) node.setVisible(false);
+      this.potPanel = new PotPanel(this);
+      this.ageGate = new AgeGate(this);
+    }
+    this.buildGameOverLinks();
     this.submitText = this.add.text(W / 2, 456, '', {
       fontFamily: FONT, fontSize: '13px', fontStyle: 'bold', color: '#ffe08a',
       stroke: '#000000', strokeThickness: 3, align: 'center', wordWrap: { width: 900 },
@@ -209,6 +216,7 @@ export default class UIScene extends Phaser.Scene {
   resetUi() {
     if (!this.overlay) return;
     this.overlay.setVisible(false);
+    this.syncGameOverLinks(false);
     if (this.submitText) this.submitText.setVisible(false);
     if (this.potPanel?.isOpen) this.potPanel.close();
     if (this.pauseOverlay) this.pauseOverlay.setVisible(false);
@@ -242,7 +250,7 @@ export default class UIScene extends Phaser.Scene {
     this.vanScreenY = s.vanScreenY;
     this.syncPauseChrome(s);
     this.drawMuteButton();
-    const showWallet = !!(s.paused || s.gameOver);
+    const showWallet = competitiveUiOn() && !!(s.paused || s.gameOver);
     if (this.walletBar) {
       for (const node of this.walletBar.nodes || []) node.setVisible(showWallet);
     }
@@ -486,6 +494,7 @@ export default class UIScene extends Phaser.Scene {
     }
     if (this.modeText) {
       if (s.dev) this.modeText.setText('DEV  ·  INELIGIBLE');
+      else if (s.demo) this.modeText.setText('FREE DEMO');
       else if (s.paid) this.modeText.setText(PAID_RUNS_ENABLED ? 'PAID POT' : 'PAID DRY-RUN');
       else if (s.mode === 'weekly') this.modeText.setText('WEEKLY SEED');
       else this.modeText.setText('PRACTICE');
@@ -663,30 +672,50 @@ export default class UIScene extends Phaser.Scene {
 
   // ---- game over ------------------------------------------------------------
   showGameOver(s) {
+    const demoDone = s.endReason === 'demo' || s.demoComplete;
     const busted = s.endReason === 'busted';
     const crocs = s.endReason === 'crocs';
-    this.goTitle.setText(crocs ? 'TAKEN BY CROCS' : busted ? 'BUSTED' : 'WRECKED').setColor(crocs ? '#9ad14b' : busted ? '#4fa3ff' : '#ff4b3e');
-    this.goTitle.setFontSize(crocs ? 72 : 84);
-    this.goSub.setText(crocs ? 'You went into the croc-infested water. Take the bridge, or hit a ramp and jump it!' : busted ? 'The cops boxed you in - keep your speed up, drop gear or shoot your way out!' : 'Your car is totalled.');
-    this.goStats.setText(`LAP ${s.lap || 1}   ·   ${s.distM} m   ·   SCORE ${formatScore(s.score)}   ·   ${s.vehicleName || ''}${s.copKills ? `   ·   COPS DOWN ${s.copKills}` : ''}`);
+    if (demoDone) {
+      this.goTitle.setText('DEMO COMPLETE').setColor('#ffd23f').setFontSize(64);
+      this.goSub.setText('You finished the free Zone 1 demo. The full game has more Australian highways and bosses waiting.');
+    } else {
+      this.goTitle.setText(crocs ? 'TAKEN BY CROCS' : busted ? 'BUSTED' : 'WRECKED').setColor(crocs ? '#9ad14b' : busted ? '#4fa3ff' : '#ff4b3e');
+      this.goTitle.setFontSize(crocs ? 72 : 84);
+      this.goSub.setText(crocs ? 'You went into the croc-infested water. Take the bridge, or hit a ramp and jump it!' : busted ? 'The cops boxed you in - keep your speed up, drop gear or shoot your way out!' : 'Your car is totalled.');
+    }
+    const timeLabel = s.runTime != null ? `   ·   ${Number(s.runTime).toFixed(1)}s` : '';
+    this.goStats.setText(`LAP ${s.lap || 1}   ·   ${s.distM} m${timeLabel}   ·   SCORE ${formatScore(s.score)}   ·   ${s.vehicleName || ''}${s.copKills ? `   ·   COPS DOWN ${s.copKills}` : ''}`);
+    const hideBoard = !competitiveUiOn() || demoDone;
     const rec = s.record;
-    if (rec?.isNew) {
+    if (hideBoard) {
+      this.goBest.setText(demoDone ? 'ZONE 1  ·  RED CENTRE' : `BEST  ${formatScore(s.best)}`).setColor('#ffd84a');
+      this.goBoardTitle.setVisible(false);
+      this.goRows.forEach((row) => { row.setText('').setVisible(false); });
+    } else if (rec?.isNew) {
+      this.goBoardTitle.setVisible(true);
       this.goBest.setText(rec.isFirst ? 'NEW RECORD!    #1' : `NEW RECORD!    #${rec.rank}`).setColor('#ffd23f');
     } else if (rec?.rank) {
+      this.goBoardTitle.setVisible(true);
       this.goBest.setText(`RANK  #${rec.rank}`).setColor('#ffffff');
     } else {
+      this.goBoardTitle.setVisible(true);
       this.goBest.setText(`BEST  ${formatScore(s.best)}`).setColor('#ffd84a');
     }
-    const board = rec?.board || [];
-    this.goRows.forEach((row, i) => {
-      const entry = board[i];
-      if (!entry) { row.setText('').setVisible(false); return; }
-      const mine = rec?.entryId && entry.id === rec.entryId;
-      row.setText(formatRow(entry, i + 1)).setVisible(true).setColor(mine ? '#ffd23f' : '#f4f1ea');
-    });
+    if (!hideBoard) {
+      const board = rec?.board || [];
+      this.goRows.forEach((row, i) => {
+        const entry = board[i];
+        if (!entry) { row.setText('').setVisible(false); return; }
+        const mine = rec?.entryId && entry.id === rec.entryId;
+        row.setText(formatRow(entry, i + 1)).setVisible(true).setColor(mine ? '#ffd23f' : '#f4f1ea');
+      });
+    }
     this.goRestart.setText('Press Y or tap to restart');
+    this.syncGameOverLinks(true);
     if (this.submitText) {
-      const msg = s.submitStatus || (!PAID_RUNS_ENABLED && (s.mode === 'weekly' || s.paid) ? PRACTICE_BADGE : '');
+      const msg = competitiveUiOn()
+        ? (s.submitStatus || (!PAID_RUNS_ENABLED && (s.mode === 'weekly' || s.paid) ? PRACTICE_BADGE : ''))
+        : '';
       this.submitText.setText(msg).setVisible(!!msg);
     }
     this.tweens.add({ targets: this.goRestart, alpha: { from: 1, to: 0.35 }, duration: 600, yoyo: true, repeat: -1 });
@@ -765,13 +794,17 @@ export default class UIScene extends Phaser.Scene {
 
     const potW = 440, potH = 40;
     const potX = (W - potW) / 2, potY = cardY + 432;
-    card.fillStyle(0x2c241c, 1).fillRoundedRect(potX, potY, potW, potH, 10);
-    card.lineStyle(2, 0xffd84a, 1).strokeRoundedRect(potX + 1, potY + 1, potW - 2, potH - 2, 9);
-    this.potBounds = { x: potX, y: potY, w: potW, h: potH };
+    this.potBounds = null;
     this.potLabel = text(W / 2, potY + potH / 2, 16, '#ffe08a', 'WEEKLY POT  &  LEADERBOARD', 3);
-
     this.resetAgeBounds = { x: potX, y: potY + 44, w: potW, h: 28 };
     this.resetAgeLabel = text(W / 2, potY + 58, 13, '#ffb0a8', '', 3);
+    if (competitiveUiOn()) {
+      card.fillStyle(0x2c241c, 1).fillRoundedRect(potX, potY, potW, potH, 10);
+      card.lineStyle(2, 0xffd84a, 1).strokeRoundedRect(potX + 1, potY + 1, potW - 2, potH - 2, 9);
+      this.potBounds = { x: potX, y: potY, w: potW, h: potH };
+    } else {
+      this.potLabel.setVisible(false);
+    }
 
     const dim = this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.5);
     this.pauseOverlay = this.add.container(0, 0, [
@@ -856,7 +889,7 @@ export default class UIScene extends Phaser.Scene {
       return;
     }
     const hud = this.game_?.hudState?.() || {};
-    if (hud.paused || hud.gameOver) {
+    if (competitiveUiOn() && (hud.paused || hud.gameOver)) {
       const walletHit = this.walletBar?.handlePointer(pointer);
       if (walletHit === 'pot') {
         this.swallow(pointer);
@@ -891,7 +924,7 @@ export default class UIScene extends Phaser.Scene {
         if (this.qualityLabel) this.qualityLabel.setText(`DETAIL   ${quality() === 'low' ? 'LOW' : 'HIGH'}`);
         return;
       }
-      if (this.hits(pointer, this.potBounds, 6)) {
+      if (competitiveUiOn() && this.hits(pointer, this.potBounds, 6)) {
         this.swallow(pointer);
         this.potPanel.open();
         return;
@@ -927,9 +960,44 @@ export default class UIScene extends Phaser.Scene {
       }
     }
     if (this.overlay.visible && this.time.now - this.overShownAt > 600) {
+      if (this.hits(pointer, this.goHowBounds, 6)) {
+        this.swallow(pointer);
+        openHowItWorks();
+        return;
+      }
+      if (this.goFeedbackBounds && this.hits(pointer, this.goFeedbackBounds, 6)) {
+        this.swallow(pointer);
+        openExternal(liveFeedbackUrl());
+        return;
+      }
       this.swallow(pointer);
       this.restart();
     }
+  }
+
+  buildGameOverLinks() {
+    this.goHow = this.add.text(W / 2, 528, 'How GETAWAY works', {
+      fontFamily: FONT, fontSize: '16px', fontStyle: 'bold', color: '#d5ecff',
+      stroke: '#000000', strokeThickness: 3,
+    }).setOrigin(0.5).setDepth(51).setVisible(false);
+    this.goHowBounds = { x: W / 2 - 120, y: 512, w: 240, h: 28 };
+    this.overlay.add(this.goHow);
+    const feedback = liveFeedbackUrl();
+    this.goFeedbackBounds = null;
+    this.goFeedback = null;
+    if (feedback) {
+      this.goFeedback = this.add.text(W / 2, 552, 'Feedback', {
+        fontFamily: FONT, fontSize: '16px', fontStyle: 'bold', color: '#ffe08a',
+        stroke: '#000000', strokeThickness: 3,
+      }).setOrigin(0.5).setDepth(51).setVisible(false);
+      this.goFeedbackBounds = { x: W / 2 - 70, y: 538, w: 140, h: 28 };
+      this.overlay.add(this.goFeedback);
+    }
+  }
+
+  syncGameOverLinks(on) {
+    if (this.goHow) this.goHow.setVisible(!!on);
+    if (this.goFeedback) this.goFeedback.setVisible(!!on && !!liveFeedbackUrl());
   }
 
   drawMuteButton() {
@@ -1022,7 +1090,7 @@ export default class UIScene extends Phaser.Scene {
     this.fbUpBounds = paint(askG, x + 24, y + 118, 172, 56, 0xffd23f);
     this.fbDownBounds = paint(askG, x + 208, y + 118, 158, 56, 0x2c241c);
     const moreG = this.add.graphics();
-    if (FEEDBACK_FORM_URL) {
+    if (liveFeedbackUrl()) {
       this.fbTellBounds = paint(moreG, x + 24, y + 118, 160, 56, 0xffd23f);
       this.fbCloseBounds = paint(moreG, x + 198, y + 118, 168, 56, 0x2c241c);
       this.fbTell = label(x + 104, y + 146, 16, '#1a1208', 'TELL US');
@@ -1049,7 +1117,7 @@ export default class UIScene extends Phaser.Scene {
     this.fbMoreG.setVisible(!ask);
     this.fbUp.setVisible(ask);
     this.fbDown.setVisible(ask);
-    const showTell = !ask && !!FEEDBACK_FORM_URL;
+    const showTell = !ask && !!liveFeedbackUrl();
     this.fbTell.setVisible(showTell);
     this.fbClose.setVisible(!ask);
   }
@@ -1066,8 +1134,8 @@ export default class UIScene extends Phaser.Scene {
       }
       return;
     }
-    if (FEEDBACK_FORM_URL && this.hits(pointer, this.fbTellBounds, 4)) {
-      window.open(FEEDBACK_FORM_URL, '_blank', 'noopener');
+    if (liveFeedbackUrl() && this.hits(pointer, this.fbTellBounds, 4)) {
+      openExternal(liveFeedbackUrl());
       this.hideFeedback();
       return;
     }

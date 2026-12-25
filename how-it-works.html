@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>How GETAWAY works</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22><rect width=%2216%22 height=%2216%22 rx=%223%22 fill=%22%233a3d42%22/><rect x=%225%22 y=%223%22 width=%226%22 height=%2210%22 rx=%222%22 fill=%22%23e63946%22/></svg>" />
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        padding: 0;
+        background: #120e0c;
+        color: #f4ead8;
+        font: 17px/1.55 Arial, Helvetica, sans-serif;
+      }
+      body {
+        min-height: 100%;
+      }
+      main {
+        max-width: 740px;
+        margin: 0 auto;
+        padding: 28px 20px 48px;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: clamp(28px, 6vw, 42px);
+        line-height: 1.15;
+        color: #ffd23f;
+      }
+      h2 {
+        margin: 28px 0 10px;
+        font-size: 22px;
+        color: #ffe08a;
+      }
+      p, li { color: #f4ead8; }
+      a { color: #9fd3e8; }
+      .lead { font-size: 18px; color: #ffe8c2; }
+      .card {
+        background: #1c1612;
+        border: 1px solid #5a4630;
+        border-radius: 14px;
+        padding: 16px 18px;
+        margin: 14px 0;
+      }
+      .pending {
+        color: #ffd0a8;
+        font-weight: bold;
+      }
+      nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px 18px;
+        margin: 8px 0 18px;
+      }
+      footer {
+        margin-top: 36px;
+        padding-top: 16px;
+        border-top: 1px solid #3a2e24;
+        color: #c8bba8;
+        font-size: 14px;
+      }
+      @media (max-width: 640px) {
+        main { padding: 20px 16px 40px; }
+        h2 { font-size: 20px; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav>
+        <a href="./">Play GETAWAY</a>
+        <a href="./demo.html">Free Zone 1 demo</a>
+      </nav>
+      <h1>How GETAWAY works</h1>
+      <p class="lead">GETAWAY is a fast, skill-based Australian highway getaway game. This page explains the game, the community pot, and how fair play is checked.</p>
+
+      <h2>The Game</h2>
+      <p>You drive a getaway van up a wide, curving highway. Keep your speed up, drift the bends, and stay ahead of the chase. Practice is free and open anytime. Once the competitive week is live, you can also enter weekly runs that share one seed.</p>
+      <p>The free demo stays on the opening highway and its boss. The full game continues across more Australian highways and bosses.</p>
+
+      <h2>Community Pot Model (Not for Profit)</h2>
+      <div class="card">
+        <p>Once paid runs are live, each entry fee is split automatically:</p>
+        <ul>
+          <li><strong>95%</strong> goes straight into that week’s community pot.</li>
+          <li><strong>5%</strong> rolls over into the next week’s pot.</li>
+          <li><strong>0%</strong> goes to the creator. There is no developer cut from entry fees or from the pot.</li>
+        </ul>
+        <p>Weekly pot distributions are handled automatically on-chain by a public, locked XPR Network smart contract. The idea is a set-and-forget community game: the week settles without a manual payout step.</p>
+      </div>
+
+      <h2>Token and Creator Disclosure</h2>
+      <div class="card">
+        <p>The community token is <strong>GETAWAY</strong> on XPR Network. Liquidity is locked. The creator’s 10% share is locked and publicly disclosed because the creator believes in building a lasting community game.</p>
+        <p>On-chain token contract: <span class="pending">Pending launch — will be published here once live</span></p>
+        <p>Pot account: <span class="pending">Pending launch — will be published here once live</span></p>
+        <p>LP lock: <span class="pending">Pending launch — will be published here once live</span></p>
+      </div>
+
+      <h2>Fair Play and Anti-Cheat</h2>
+      <p>Every run steps through a fixed-timestep deterministic simulation. Weekly seeds can be verified. Finished runs keep an input log so the same seed and the same inputs can be replayed. Competitive pauses are time-limited and logged. Runs are checked automatically, with no manual gatekeeping.</p>
+
+      <h2>18+ Rule</h2>
+      <p>Paid community pot runs require confirming you are 18 or older before your first paid entry. Free practice and the free demo do not need that confirmation.</p>
+
+      <footer>© 2026 Bendrover. All rights reserved.</footer>
+    </main>
+  </body>
+</html>
