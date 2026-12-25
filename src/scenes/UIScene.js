@@ -476,9 +476,11 @@ export default class UIScene extends Phaser.Scene {
     } else this.boxText.setVisible(false);
 
     const low = s.gap < PURSUIT.warnBelow;
+    const bossOn = !!s.boss;
     this.gapNote.setText(s.launchActive ? 'get ready...' : s.belowPace ? 'TOO SLOW - speed up!' : 'holding the gap')
-      .setColor(s.belowPace ? '#ff8a80' : '#9be7a8');
-    this.behindText.setText(low && !(s.boxT > 0.05) ? 'THEY\'RE CLOSING IN!' : '')
+      .setColor(s.belowPace ? '#ff8a80' : '#9be7a8')
+      .setVisible(!bossOn);
+    this.behindText.setText(!bossOn && low && !(s.boxT > 0.05) ? 'THEY\'RE CLOSING IN!' : '')
       .setAlpha(0.55 + 0.45 * Math.sin(this.time.now / 90));
 
     // drift multiplier / points readout
@@ -1051,13 +1053,14 @@ UIScene.prototype.onLaunch = function ({ stage }) {
 
 UIScene.prototype.showBossIntro = function ({ name, phrase, portrait }) {
   if (!this.bossIntro) {
-    const bg = this.add.rectangle(W / 2, 118, 520, 84, 0x120e16, 0.88).setStrokeStyle(3, 0xffd84a);
-    const face = this.add.image(W / 2 - 200, 118, portrait || 'port-kev').setDisplaySize(64, 64);
-    const title = this.add.text(W / 2 - 150, 104, '', {
+    const bg = this.add.rectangle(W / 2, 118, 640, 92, 0x120e16, 0.88).setStrokeStyle(3, 0xffd84a);
+    const face = this.add.image(W / 2 - 250, 118, portrait || 'port-kev').setDisplaySize(64, 64);
+    const title = this.add.text(W / 2 - 200, 100, '', {
       fontFamily: FONT, fontSize: '26px', fontStyle: 'bold', color: '#ffd23f', stroke: '#000', strokeThickness: 5,
     }).setOrigin(0, 0.5);
-    const line = this.add.text(W / 2 - 150, 132, '', {
-      fontFamily: FONT, fontSize: '16px', fontStyle: 'bold', color: '#ffe08a', stroke: '#000', strokeThickness: 4,
+    const line = this.add.text(W / 2 - 200, 132, '', {
+      fontFamily: FONT, fontSize: '15px', fontStyle: 'bold', color: '#ffe08a', stroke: '#000', strokeThickness: 4,
+      wordWrap: { width: 500 },
     }).setOrigin(0, 0.5);
     this.bossIntro = this.add.container(0, 0, [bg, face, title, line]).setDepth(32).setVisible(false);
     this.bossIntroFace = face;
@@ -1067,9 +1070,10 @@ UIScene.prototype.showBossIntro = function ({ name, phrase, portrait }) {
   this.bossIntroFace.setTexture(portrait || 'port-kev');
   this.bossIntroTitle.setText(name || '');
   this.bossIntroLine.setText(phrase || '');
+  this.bossClue = phrase || '';
   this.bossIntro.setVisible(true).setAlpha(1);
   if (this.bossIntroTimer) this.bossIntroTimer.remove(false);
-  this.bossIntroTimer = this.time.delayedCall(1700, () => { if (this.bossIntro) this.bossIntro.setVisible(false); });
+  this.bossIntroTimer = this.time.delayedCall(2400, () => { if (this.bossIntro) this.bossIntro.setVisible(false); });
 };
 
 UIScene.prototype.drawBossHud = function (s) {
@@ -1084,6 +1088,7 @@ UIScene.prototype.drawBossHud = function (s) {
   const b = s.boss;
   if (!b || s.gameOver) {
     this.bossBarText.setVisible(false);
+    if (this.bossClueText) this.bossClueText.setVisible(false);
     if (this.bossIntro) this.bossIntro.setVisible(false);
     return;
   }
@@ -1091,7 +1096,14 @@ UIScene.prototype.drawBossHud = function (s) {
   g.fillStyle(0x000000, 0.55).fillRect(W / 2 - 180, 70, 360, 14);
   g.fillStyle(0xff4b3e, 1).fillRect(W / 2 - 178, 72, 356 * frac, 10);
   const extra = b.spins != null ? `   SPIN ${b.spins}/${b.needSpins}` : '';
-  this.bossBarText.setText(`${b.name}${extra}`).setVisible(true);
+  const warn = b.telegraph ? '   WATCH IT' : '';
+  this.bossBarText.setText(`${b.name}${extra}${warn}`).setVisible(true);
+  if (!this.bossClueText) {
+    this.bossClueText = this.add.text(W / 2, 108, '', {
+      fontFamily: FONT, fontSize: '13px', fontStyle: 'bold', color: '#ffe08a', stroke: '#000', strokeThickness: 3,
+    }).setOrigin(0.5).setDepth(12);
+  }
+  this.bossClueText.setText(b.clue || this.bossClue || '').setVisible(!!(b.clue || this.bossClue));
 };
 
 UIScene.prototype.drawDevHud = function (s) {

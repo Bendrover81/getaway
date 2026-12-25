@@ -10,6 +10,7 @@ import { CAR, COLORS } from '../config.js';
 import { paintVehicles, paintBadges } from './rides.js';
 import { paintCops } from './cops.js';
 import { paintBuild3 } from './build3.js';
+import { paintWildlife } from './wildlife.js';
 
 // Size of an ordinary car (traffic, police). The player's van is longer (see CAR).
 const CARSZ = { w: 44, h: 84 };
@@ -59,6 +60,7 @@ export function createTextures(scene) {
   icePatch(scene);
   cattle(scene);
   paintBuild3(scene);
+  paintWildlife(scene);
 }
 
 function icePatch(scene) {

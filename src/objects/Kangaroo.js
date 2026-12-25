@@ -13,7 +13,8 @@ import { ROO, ROAD_HALF } from '../config.js';
 import Entity, { GROUPS } from './Entity.js';
 import { centerX, roadAngle } from '../world/RoadPath.js';
 import { clamp } from '../utils/math.js';
-import { simRand, simChance, simRandom } from '../sim/rng.js';
+import { simRand, simChance } from '../sim/rng.js';
+import { beginCameraFling, stepCameraFling, destroyFlingBits } from './cameraFling.js';
 
 const DEG = 180 / Math.PI;
 
@@ -56,7 +57,7 @@ export default class Kangaroo extends Entity {
 
   update(dt, game) {
     if (this.state === 'fling') {
-      if (this.alive) this.fling(dt, game);
+      if (this.alive) stepCameraFling(this, dt, game, { duration: ROO.flingTime, baseScale: ROO.drawScale });
       return;
     }
     const p = game.player;
@@ -143,85 +144,16 @@ export default class Kangaroo extends Entity {
   onPlayerHit(player, game) {
     if (!this.hittable || this.hit) return;
     // soft: don't cancel a drift. A roo is a light bump, not a crash.
-    const hit = player.takeHit({
-      damage: ROO.damage, speedLoss: ROO.speedLoss, x: this.x, y: this.y, roo: true, soft: true,
+    player.takeHit({
+      damage: ROO.damage, speedLoss: 0, x: this.x, y: this.y, roo: true, soft: true,
     });
-    if (!hit) return;
     this.hit = true;
     this.solid = false;
     game.onRooHit(this);
-    this.beginFling(player);
-  }
-
-  /** Arc up over the van, grow as it passes overhead, tumble, and drop behind. */
-  beginFling(player) {
-    this.state = 'fling';
-    this.flingT = 0;
-    this.flingFromD = this.d - player.d;
-    this.flingFromX = this.x - player.x;
-    this.flingAngle = this.sprite.angle;
-    this.flingSide = Math.sign(this.x - player.x) || (simRandom() < 0.5 ? -1 : 1);
-    this.spinDir = simRandom() < 0.5 ? -1 : 1;
-    this.sprite.setDepth(36);
-    this.face = this.scene.add.image(this.x, this.y, 'roo-face-0').setDepth(48).setScale(0.45);
-  }
-
-  fling(dt, game) {
-    this.flingT += dt;
-    const u = clamp(this.flingT / ROO.flingTime, 0, 1);
-    const p = game.player;
-    const smooth = (t) => { const x = clamp(t, 0, 1); return x * x * (3 - 2 * x); };
-
-    // Onto the roof first, then back behind the van (which stays locked on screen).
-    let along;
-    let relX;
-    if (u < 0.4) {
-      const k = smooth(u / 0.4);
-      along = this.flingFromD + (ROO.flingOver - this.flingFromD) * k;
-      relX = this.flingFromX * (1 - k);
-    } else {
-      const k = smooth((u - 0.4) / 0.6);
-      along = ROO.flingOver + (-ROO.flingBehind - ROO.flingOver) * k;
-      relX = this.flingSide * 90 * k;
-    }
-    this.d = p.d + along;
-    this.x = p.x + relX;
-
-    // Peak just as it clears the roof, then come down behind.
-    const arc = Math.sin(Math.PI * Math.min(1, u / 0.82));
-    const lift = ROO.flingHeight * arc;
-    const closer = 1 + 0.38 * arc;
-    const scale = ROO.drawScale * (1 + ROO.flingScale * arc) * closer;
-    const fade = u < 0.78 ? 1 : clamp(1 - (u - 0.78) / 0.22, 0, 1);
-    this.sprite
-      .setPosition(this.x, this.y - lift)
-      .setScale(scale)
-      .setAngle(this.flingAngle + this.spinDir * ROO.flingSpin * u)
-      .setAlpha(fade);
-    if (this.face) {
-      const faceName = u < 0.28 ? 'roo-face-0' : u < 0.62 ? 'roo-face-1' : 'roo-face-2';
-      if (this.face.texture.key !== faceName) this.face.setTexture(faceName);
-      const faceScale = 0.42 + arc * 0.85;
-      this.face
-        .setPosition(this.x, this.sprite.y - 8 * closer)
-        .setScale(faceScale)
-        .setAngle(Math.sin(u * 14) * 10)
-        .setAlpha(fade);
-    }
-    const sh = 1 - arc * 0.55;
-    this.shadow
-      .setPosition(this.x + lift * 0.25, this.y + lift * 0.15)
-      .setAngle(this.sprite.angle)
-      .setScale(1.1 * ROO.drawScale * sh, 1.6 * ROO.drawScale * sh)
-      .setAlpha(0.28 * fade * (1 - arc * 0.8));
-
-    if (u >= 1) this.destroy();
+    beginCameraFling(this, player, 'face-roo');
   }
 
   destroy() {
-    this.alive = false;
-    this.sprite.destroy();
-    if (this.shadow) this.shadow.destroy();
-    if (this.face) this.face.destroy();
+    destroyFlingBits(this);
   }
 }

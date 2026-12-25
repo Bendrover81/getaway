@@ -124,7 +124,7 @@ Braking (Down) is a counter, not a full stop: cops that are pinning you overshoo
   spinifex is a slowdown patch.
 - **Kangaroos** are an occasional hazard, smaller than the van. Usually one bounds in from the shoulder and hops
   across the road (sometimes a mob of 2-3), with unpredictable timing, and sometimes stops mid-road. Hitting one
-  is a light bump (a little speed, a little damage) and the roo tumbles up over the van and down behind it.
+  never slows the van: the roo spins up toward the camera with a shocked face, then tumbles off to the side.
   A close call pays points and turbo. A yellow kangaroo warning sign on
   the shoulder means another crossing is coming a little sooner.
 - **Road trains**: long, slow, slightly wobbly multi-trailer trucks. Heavy - you bounce off them. An amber
@@ -132,6 +132,12 @@ Braking (Down) is a counter, not a full stop: cops that are pinning you overshoo
 - **Potholes** on the bitumen: just a few here and there (sparse singles, occasionally a pair), gently more frequent the
   further you go. Hitting one is flavour, not punishment: a small speed loss, a brief light wobble and tiny damage.
   It does not break drifts and barely touches the chase gap, so the speed keeps flowing.
+- **Zone wildlife.** Each landscape has its own road animal: kangaroos in the Red Centre, saltwater crocs in
+  Top End creeks plus water buffalo on the dry highway, dingoes in the Kimberley, emus in the Pilbara, wild
+  camels on the Nullarbor, swooping magpies on the coastal highway, wombats and drop bears in the Snowies, and
+  stray bulls in Queensland cattle country. Clip one and the van keeps its speed. The animal spins up toward
+  the camera with a shocked cartoon face, then tumbles off to the side so the road ahead stays readable.
+  Miss the Top End bridge and veer into the creek and the crocs still snap.
 
 - **Zones**: one lap is eight landscapes, about 6 minutes each at a steady pace, then the lap starts again.
   Order: **Red Centre**, **Top End**, **Kimberley gorges**, **Pilbara mining town**, **Nullarbor**,
@@ -166,10 +172,12 @@ Braking (Down) is a counter, not a full stop: cops that are pinning you overshoo
   Mute (**M** by default) silences the music and the effects, and that choice is saved. Pause suspends the loops
   with the run. Restart drops every voice.
   Each zone has its own music loop. About 20 seconds before a zone ends the loop turns darker, then
-  that zone's boss appears with a short intro card, its own theme, and a health bar. Defeat pays a
-  big score bonus and the next zone begins. The hook is `BossGate` (`src/systems/BossGate.js`):
+  that zone's boss appears with a short intro card, a plain-English clue, its own theme, and a health bar.
+  Each boss telegraphs an attack, then strikes. Hits flash, and defeat pays a big score bonus before the
+  next zone begins. The hook is `BossGate` (`src/systems/BossGate.js`):
   `active` starts the fight, `hold()` keeps the theme up, and `finish()` hands back to the zone music.
-  Zone enemies match the landscape: emus, drop bears, bikies, raiders, grey nomads, and road ragers.
+  Zone enemies match the landscape: bikies, raiders, grey nomads, and road ragers. Molotovs leave a
+  burning puddle on the bitumen.
 - **Day and night**: one lap is one day. Sunrise in the Red Centre, midday through the Top End, sunset
   around the Pilbara, night on the Nullarbor, dawn by Queensland. At night the van's headlights light
   the road and the cops' red and blue lights wash across it. The darkening sits under the cars, so
@@ -178,7 +186,8 @@ Braking (Down) is a counter, not a full stop: cops that are pinning you overshoo
   heat haze in the Kimberley, red dust off the mine trucks in the Pilbara, a clear starry night with
   the odd crosswind on the Nullarbor, sea mist on the coastal highway, snow and icy patches in the
   Snowy Mountains, and afternoon storms in Queensland. Wet and icy roads slide more. Weather never
-  slows the van and never hides traffic.
+  slows the van and never hides traffic. The coastal highway runs beside a sandy beach, rolling surf,
+  and open ocean. The Snowy Mountains keep snowbanks and alpine rises beside the road.
 - **Seed & mode.** The title screen offers **PRACTICE** (a fresh random seed each run) and
   **WEEKLY SEED** (one shared competitive seed for the UTC week, previewable a day early with
   `npm run verify-seed -- next`). Press `M` on the title screen to toggle. Every run records its

@@ -9,9 +9,10 @@
 // All objects are added to the EntityManager, so later systems (cops, oil,
 // spikes) can live in the same world and use the same collision groups.
 // ---------------------------------------------------------------------------
-import { ROAD, ROAD_HALF, OFFROAD_HALF, DIRT_ROAD, DIRT_HALF, JUMP, SPAWN, OBSTACLES, laneCenter, ROO, ROO_SIGN, ROADTRAIN, RIVER, OUTBACK, POTHOLE, PICKUP, RAMP } from '../config.js';
+import { ROAD, ROAD_HALF, OFFROAD_HALF, DIRT_ROAD, DIRT_HALF, JUMP, SPAWN, OBSTACLES, laneCenter, ROO, ROO_SIGN, ROADTRAIN, RIVER, OUTBACK, POTHOLE, PICKUP, RAMP, WILDLIFE } from '../config.js';
 import { topEndSegments, zoneAt } from './Zones.js';
 import Kangaroo from '../objects/Kangaroo.js';
+import Wildlife, { wildlifeForZone } from '../objects/Wildlife.js';
 import { centerX, roadSlope, roadCurvature, dirtOffset, dirtCenterX, crossingDistance } from './RoadPath.js';
 import { difficulty } from './RoadPath.js';
 import { airTimeFor } from '../systems/Airborne.js';
@@ -59,6 +60,7 @@ export default class Spawner {
     this.rooSigns = [];        // distances of kangaroo warning signs (visual markers)
     this.rooCrossings = [];    // { signD, crossD }
     this.nextRooD = ROO.firstD;
+    this.nextWildD = WILDLIFE.firstD;
     this.rooBoost = 0;         // crossings that come sooner after a sign
     this.rivers = [];          // [{ d, ramps:[...] }]
     this.spawnedRivers = new Set();
@@ -93,6 +95,7 @@ export default class Spawner {
     }
 
     this.spawnRoos(horizon);
+    this.spawnWildlife(horizon);
     this.spawnDirtScenery(horizon);
     this.spawnIce(horizon);
     this.spawnPotholes(horizon);
@@ -115,6 +118,7 @@ export default class Spawner {
     if ((this.nextPotholeD ?? 0) < behind) this.nextPotholeD = behind;
     if ((this.nextPickupD ?? 0) < behind) this.nextPickupD = behind;
     if ((this.nextRooD ?? 0) < behind) this.nextRooD = behind;
+    if ((this.nextWildD ?? 0) < behind) this.nextWildD = behind;
     let n = this.nextCrossN ?? 1;
     while (crossingDistance(n) < d - 200) n++;
     this.nextCrossN = n;
@@ -320,11 +324,12 @@ export default class Spawner {
   spawnRoos(horizon) {
     while (this.nextRooD < horizon) {
       const crossD = this.nextRooD;
+      const zoneId = zoneAt(crossD).id;
       // warning sign on a shoulder, ROO.signDistance before the crossing
       const signSide = chance(0.5) ? -1 : 1;
       const signD = crossD - ROO.signDistance;
       const signOff = signSide * (ROAD_HALF + ROO_SIGN.shoulderOffset);
-      if (!this.nearRiver(crossD) && !this.nearRoadblock(crossD)) {
+      if (zoneId === 'red' && !this.nearRiver(crossD) && !this.nearRoadblock(crossD)) {
         this.obstacle('roosign', signOff, signD, { solid: false });
         this.rooSigns.push(signD);
 
@@ -345,6 +350,27 @@ export default class Spawner {
       this.nextRooD = crossD + interval;
     }
     this.rooSigns = this.rooSigns.filter((d) => d > horizon - 8000);
+  }
+
+  spawnWildlife(horizon) {
+    while (this.nextWildD < horizon) {
+      const d = this.nextWildD;
+      const zoneId = zoneAt(d).id;
+      const kind = wildlifeForZone(zoneId);
+      const diff = difficulty(d);
+      this.nextWildD = d + lerp(WILDLIFE.intervalStart, WILDLIFE.intervalEnd, diff) * rand(0.8, 1.25);
+      if (!kind) continue;
+      if (this.nearRiver(d) || this.nearRoadblock(d) || this.inJumpClear(d, 40)) continue;
+      const side = chance(0.5) ? -1 : 1;
+      this.entities.add(new Wildlife(this.scene, { kind, d, side }));
+      if (zoneId === 'snowy' && chance(0.45)) {
+        this.entities.add(new Wildlife(this.scene, {
+          kind: kind === 'wombat' ? 'dropbear' : 'wombat',
+          d: d + rand(80, 160),
+          side: -side,
+        }));
+      }
+    }
   }
 
   nearRoadblock(d) {

@@ -16,9 +16,9 @@
 // them on a bridge. `this.rivers` is a list of river centre distances.
 // ---------------------------------------------------------------------------
 import { ROAD, ROAD_HALF, OFFROAD_HALF, DIRT_HALF, COLORS, FX, RIVER, TOPEND_COLORS } from '../config.js';
-import { centerX, dirtCenterX } from './RoadPath.js';
+import { centerX, dirtCenterX, dirtOffset } from './RoadPath.js';
 import { hash } from '../utils/math.js';
-import { paletteAt, mixColor } from './Zones.js';
+import { paletteAt, mixColor, zoneAt } from './Zones.js';
 
 export default class Road {
   constructor(scene) {
@@ -240,7 +240,75 @@ export default class Road {
         g.fillStyle(0xffffff, 0.14);
         g.fillEllipse(cB - rip * 36, yB - 3, 26, 2.5);
       }
+
+      const zoneId = zoneAt(dMid).id;
+      if (zoneId === 'coastal') this.drawCoast(g, cB, cT, yT, yB, dMid, left, width, i);
+      if (zoneId === 'snowy') this.drawSnowStage(g, cB, yT, yB, dMid, i);
     }
+  }
+
+  /** Golden beach, rolling surf, deep ocean, and headlands on the sea side. */
+  drawCoast(g, cB, cT, yT, yB, dMid, left, width, i) {
+    const dirt = dirtOffset(dMid);
+    // Keep the sea beside the highway, on the side the dirt road is not using.
+    const side = dirt >= 0 ? -1 : 1;
+    const seaInner = Math.max(ROAD_HALF + 28, side < 0 ? -(dirt - DIRT_HALF - 28) : dirt + DIRT_HALF + 28);
+    const beach = 150;
+    const beachX = side > 0 ? cT + seaInner : cT - seaInner - beach;
+    g.fillStyle(0xe6d2a0, 1);
+    g.fillRect(beachX, yT, beach, yB - yT + 1);
+    const foam = 0.55 + 0.45 * Math.sin(dMid * 0.08 + i * 0.4);
+    const foamX = side > 0 ? cB + seaInner + beach - 8 : cB - seaInner - beach + 8;
+    g.fillStyle(0xf7fbff, 0.55 + 0.3 * foam);
+    g.fillEllipse(foamX, (yT + yB) / 2, 36 + foam * 18, 7);
+    g.fillStyle(0x1a5f8a, 1);
+    if (side > 0) {
+      g.fillRect(cT + seaInner + beach, yT, Math.max(40, left + width - (cT + seaInner + beach)), yB - yT + 1);
+    } else {
+      g.fillRect(left, yT, Math.max(40, (cT - seaInner - beach) - left), yB - yT + 1);
+    }
+    g.fillStyle(0x2478a8, 0.55);
+    g.fillEllipse(side > 0 ? cB + seaInner + beach + 80 : cB - seaInner - beach - 80, (yT + yB) / 2, 90, 8);
+    if ((i % 12) === 0) {
+      const hx = side > 0 ? cB + seaInner + 30 : cB - seaInner - 30;
+      g.fillStyle(0x5a4a3a, 1);
+      g.fillTriangle(hx, yB, hx + side * 90, yT - 36, hx + side * 180, yB);
+      g.fillStyle(0x8a7a62, 1);
+      g.fillTriangle(hx + side * 40, yB, hx + side * 90, yT - 12, hx + side * 138, yB);
+    }
+  }
+
+  /** Snowbanks on the verges and snow-dusted alpine rises beside the highway. */
+  drawSnowStage(g, cB, yT, yB, dMid, i) {
+    const dirt = dirtOffset(dMid);
+    const leftBank = Math.min(-ROAD_HALF - 36, dirt - DIRT_HALF - 36);
+    const rightBank = Math.max(ROAD_HALF + 36, dirt + DIRT_HALF + 36);
+    g.fillStyle(0xe8eef4, 0.82);
+    g.fillRect(cB + leftBank - 420, yT, 380, yB - yT + 1);
+    g.fillRect(cB + rightBank + 40, yT, 420, yB - yT + 1);
+    // Continuous snowbanks, not posts.
+    g.fillStyle(0xf4f7fb, 0.95);
+    g.fillRect(cB + leftBank - 28, yT, 56, yB - yT + 1);
+    g.fillRect(cB + rightBank - 28, yT, 56, yB - yT + 1);
+    // Peaks only every so often, so the range reads as mountains rather than stairs.
+    if ((i % 14) === 0) {
+      const rise = 170 + hash(i * 1.7) * 70;
+      const leftMtn = leftBank - 230;
+      const rightMtn = rightBank + 230;
+      g.fillStyle(0x6f7882, 0.96);
+      g.fillTriangle(cB + leftMtn - 150, yB + 40, cB + leftMtn, yT - rise, cB + leftMtn + 150, yB + 40);
+      g.fillTriangle(cB + rightMtn - 150, yB + 40, cB + rightMtn, yT - rise * 0.9, cB + rightMtn + 150, yB + 40);
+      g.fillStyle(0xf7fbff, 0.94);
+      g.fillTriangle(cB + leftMtn - 46, yB - 10, cB + leftMtn, yT - rise * 0.72, cB + leftMtn + 44, yB - 10);
+      g.fillTriangle(cB + rightMtn - 44, yB - 10, cB + rightMtn, yT - rise * 0.64, cB + rightMtn + 46, yB - 10);
+    }
+    if ((i % 7) === 0) {
+      g.fillStyle(0xdfe7c8, 1);
+      g.fillRect(cB + rightBank + 48, yB - 22, 5, 22);
+      g.fillStyle(0x6a8a58, 1);
+      g.fillEllipse(cB + rightBank + 50, yB - 26, 18, 14);
+    }
+    void dMid;
   }
 
   /** Is distance d on the bridge deck (water plus a little each side)? */

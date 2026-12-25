@@ -11,6 +11,8 @@ import { currentWeekly, weeklySeed, weekId } from '../src/sim/weekly.js';
 import { sha256Hex } from '../src/sim/hash.js';
 import { PAUSE } from '../src/config.js';
 import { installNodeShims } from '../src/sim/headless.js';
+import { ZONE_LIST } from '../src/world/Zones.js';
+import Enemy from '../src/objects/Enemy.js';
 
 installNodeShims();
 
@@ -137,6 +139,85 @@ for (const file of files) {
   }
 }
 check('static hygiene', hygiene);
+
+function finite(n) { return Number.isFinite(n); }
+
+function bossDriver(t) {
+  return {
+    throttle: true,
+    brake: false,
+    steer: Math.sin(t / 22) * 0.45,
+    handbrake: t % 70 < 16,
+    turbo: false,
+    oil: t === 180,
+    spikes: t === 240,
+    gun: t % 14 === 0,
+  };
+}
+
+for (let z = 1; z <= 8; z++) {
+  const zone = ZONE_LIST[z - 1];
+  let threw = null;
+  let nan = null;
+  let sim;
+  const t0 = Date.now();
+  try {
+    sim = new Simulation({
+      seed: 1000 + z, mode: 'practice', vehicleId: 'van', headless: true,
+      dev: true, startZone: String(z), startBoss: true,
+    });
+    for (let t = 0; t < 60 * 6; t++) {
+      sim.step(bossDriver(t));
+      const p = sim.player;
+      if (!finite(p.x) || !finite(p.d) || !finite(p.vel.f) || !finite(p.heading)) {
+        nan = `player t=${t}`;
+        break;
+      }
+      for (const part of sim.fight.parts) {
+        if ((part.x != null && !finite(part.x)) || (part.d != null && !finite(part.d))) {
+          nan = `boss part t=${t}`;
+          break;
+        }
+      }
+      if (nan) break;
+      if (Date.now() - t0 > 5000) { threw = 'timeout'; break; }
+    }
+    if (!threw && !nan && sim.fight.active) {
+      if (sim.fight.def?.spins) {
+        for (let i = 0; i < 4 && sim.fight.active; i++) {
+          sim.fight.addSpin(sim);
+          for (let k = 0; k < 50; k++) sim.step(bossDriver(k));
+        }
+      } else {
+        let guard = 0;
+        while (sim.fight.active && guard++ < 80) sim.fight.hurt(sim, 4, 'gun');
+      }
+      for (let t = 0; t < 30; t++) sim.step(bossDriver(t));
+    }
+  } catch (e) {
+    threw = e && (e.stack || e.message) || String(e);
+  }
+  const ok = !threw && !nan && sim && !sim.fight.active && (sim.bossesDefeated || 0) >= 1
+    && finite(sim.player.x) && finite(sim.player.d);
+  check(`boss ${z} ${zone.id} spawn-update-defeat`, ok,
+    threw || nan || `active=${sim?.fight?.active} hp=${sim?.fight?.hp} bosses=${sim?.bossesDefeated}`);
+}
+
+{
+  let threw = null;
+  try {
+    const sim = new Simulation({
+      seed: 77, mode: 'practice', vehicleId: 'van', headless: true, dev: true, startZone: '2', startBoss: true,
+    });
+    const input = { throttle: true, brake: false, steer: 0, handbrake: false, turbo: false, oil: false, spikes: false, gun: false };
+    for (let t = 0; t < 40; t++) sim.step(input);
+    sim.enemies.list.push(new Enemy(sim.scene, { kind: 'dropbear', x: sim.player.x, d: sim.player.d }));
+    for (let t = 0; t < 30; t++) sim.step(input);
+  } catch (e) {
+    threw = e && (e.message || String(e));
+  }
+  check('dropbear latch does not throw', !threw, threw || '');
+}
 
 const build = spawnSync('npm', ['run', 'build'], { encoding: 'utf8' });
 check('npm run build', build.status === 0, build.stderr || build.stdout);

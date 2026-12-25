@@ -19,8 +19,11 @@ export const damp = (v, target, k, dt) => lerp(v, target, 1 - Math.exp(-k * dt))
 /** Same as damp, but `target` is an angle in radians (takes the short way around). */
 export function dampAngle(v, target, k, dt) {
   let d = target - v;
-  while (d > Math.PI) d -= TAU;
-  while (d < -Math.PI) d += TAU;
+  if (!Number.isFinite(d) || !Number.isFinite(v)) return Number.isFinite(v) ? v : 0;
+  let guard = 0;
+  while (d > Math.PI && guard++ < 8) d -= TAU;
+  guard = 0;
+  while (d < -Math.PI && guard++ < 8) d += TAU;
   return v + d * (1 - Math.exp(-k * dt));
 }
 export const rand = (a, b) => a + Math.random() * (b - a);

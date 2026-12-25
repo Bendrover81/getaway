@@ -625,11 +625,7 @@ export default class GameScene extends Phaser.Scene {
   }
 
   triggerDevBoss() {
-    if (!devOn() || this.gameOver) return;
-    if (this.fight.active) this.fight.abort();
-    const zone = zoneAt(this.player.d);
-    this.boss.hold();
-    this.fight.start(zone.id, this, lapIndex(this.player.d));
+    this.sim?.triggerDevBoss();
   }
 
   announceZone(zone) {

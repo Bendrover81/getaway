@@ -1,6 +1,6 @@
 {
   "name": "getaway",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "GETAWAY - widescreen top-down endless getaway driver (Phaser 3 + Vite)",
   "scripts": {
     "dev": "vite",

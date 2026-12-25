@@ -61,7 +61,8 @@ export default class Enemy extends Entity {
     }
     if (this.latched) {
       const p = game.player;
-      this.x = p.x + Math.sin(game.time.now / 80) * 8;
+      const wobbleT = game.player?.time ?? game.runTime ?? 0;
+      this.x = p.x + Math.sin(wobbleT * 12.5) * 8;
       this.d = p.d + 10;
       this.syncSprite();
       this.sprite.setDepth(22);
