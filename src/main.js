@@ -17,6 +17,7 @@ import { injectGoatCounter } from './launch.js';
 import { demoOn } from './demo.js';
 import { startInputRuntime } from './input/runtime.js';
 import { bootTouchOverlay } from './ui/TouchOverlay.js';
+import { bootTiltSteer } from './input/tiltSteer.js';
 import { radio } from './systems/Radio.js';
 import { bossVoice } from './systems/BossVoice.js';
 import './ui/touchOverlay.css';
@@ -46,6 +47,7 @@ radio.load();
 bossVoice.load();
 startInputRuntime();
 bootTouchOverlay();
+bootTiltSteer();
 
 const refit = () => {
   try { game.scale.refresh(); } catch (e) { /* ignore */ }

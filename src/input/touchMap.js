@@ -35,11 +35,12 @@ export function hitBox(box, x, y, pad = 0) {
   return x >= box.l - pad && x <= box.r + pad && y >= box.t - pad && y <= box.b + pad;
 }
 
-export function hitPart(layout, viewport, x, y, pad = 8) {
+export function hitPart(layout, viewport, x, y, pad = 8, hidden = null) {
   const boxes = layoutBoxes(layout, viewport);
   // Smaller buttons win over the steer pad when they overlap.
-  const order = ['pause', 'gun', 'turbo', 'oil', 'spikes', 'drift', 'brake', 'steer'];
+  const order = ['pause', 'gun', 'gas', 'turbo', 'oil', 'spikes', 'drift', 'brake', 'steer'];
   for (const id of order) {
+    if (hidden && hidden[id]) continue;
     if (hitBox(boxes[id], x, y, pad)) return id;
   }
   return null;
@@ -50,11 +51,13 @@ export function hitPart(layout, viewport, x, y, pad = 8) {
  * `pointers` is [{ id, x, y }] in viewport pixels.
  * Steer uses the current finger x inside the pad so a slide left↔right works.
  */
-export function mapTouchPointers(pointers, layout, viewport) {
+export function mapTouchPointers(pointers, layout, viewport, opts = {}) {
+  const hidden = opts.hidden || null;
   const state = {
     left: false,
     right: false,
     brake: false,
+    gas: false,
     handbrake: false,
     turbo: false,
     oil: false,
@@ -70,7 +73,7 @@ export function mapTouchPointers(pointers, layout, viewport) {
     const x = Number(p.x);
     const y = Number(p.y);
     if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-    const part = hitPart(layout, viewport, x, y, 10);
+    const part = hitPart(layout, viewport, x, y, 10, hidden);
     if (!part) continue;
     state.any = true;
     if (part === 'steer') {
@@ -78,6 +81,7 @@ export function mapTouchPointers(pointers, layout, viewport) {
       if (x < box.x) state.left = true;
       else state.right = true;
     } else if (part === 'brake') state.brake = true;
+    else if (part === 'gas') state.gas = true;
     else if (part === 'drift') state.handbrake = true;
     else if (part === 'turbo') state.turbo = true;
     else if (part === 'oil') state.oil = true;

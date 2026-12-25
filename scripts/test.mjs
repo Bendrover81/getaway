@@ -624,6 +624,154 @@ check('reset all layouts', Math.abs(loadTouchLayout('portrait').pause.x - defaul
 check('force touch url', touchControlsEnabled({ preference: 'auto', force: true, touchDevice: false }));
 check('touch off overrides device', !touchControlsEnabled({ preference: 'off', force: true, touchDevice: true }));
 
+{
+  const {
+    loadMobileGas, saveMobileGas, loadMobileSteer, saveMobileSteer,
+    loadTiltSensitivity, saveTiltSensitivity, loadMobileGun, saveMobileGun,
+    resetMobileControls, MOBILE_DEFAULTS,
+  } = await import('../src/input/mobileControls.js');
+  const {
+    tiltSteerAxis, tiltDeadzone, steerFromTilt, normalizeOrientationAngle,
+    screenOrientationAngle,
+  } = await import('../src/input/tiltSteer.js');
+  const { updateGunToggle, resetGunToggle, gunToggleOn, mobileGunLabelText } = await import('../src/input/gunToggle.js');
+
+  resetMobileControls();
+  check('mobile gas default auto', loadMobileGas() === 'auto' && MOBILE_DEFAULTS.gas === 'auto');
+  check('mobile steer default touch', loadMobileSteer() === 'touch');
+  check('tilt sensitivity default medium', loadTiltSensitivity() === 'medium');
+  check('mobile gun default hold', loadMobileGun() === 'hold');
+  saveMobileGas('button');
+  saveMobileSteer('tilt');
+  saveTiltSensitivity('high');
+  saveMobileGun('toggle');
+  check('mobile options persist', loadMobileGas() === 'button' && loadMobileSteer() === 'tilt' && loadTiltSensitivity() === 'high' && loadMobileGun() === 'toggle');
+  check('invalid mobile gas falls back', saveMobileGas('nope') === 'auto');
+  resetMobileControls();
+  check('reset mobile defaults', loadMobileGas() === 'auto' && loadMobileSteer() === 'touch' && loadMobileGun() === 'hold');
+
+  const autoLive = composeInput({
+    mobile: { gasMode: 'auto', touchActive: true, gamepadOverride: false, autoGasAllowed: true },
+  });
+  check('auto-gas throttles without a finger', autoLive.throttle === true);
+  const autoBrake = composeInput({
+    touch: { brake: true },
+    mobile: { gasMode: 'auto', touchActive: true, gamepadOverride: false, autoGasAllowed: true },
+  });
+  check('auto-gas pauses while braking', autoBrake.throttle === false && autoBrake.brake === true);
+  const autoPad = composeInput({
+    mobile: { gasMode: 'auto', touchActive: true, gamepadOverride: true, autoGasAllowed: true },
+  });
+  check('auto-gas stays off while gamepad overrides', autoPad.throttle === false);
+  const autoLaunch = composeInput({
+    mobile: { gasMode: 'auto', touchActive: true, gamepadOverride: false, autoGasAllowed: false },
+  });
+  check('auto-gas waits through launch countdown', autoLaunch.throttle === false);
+  const buttonCoast = composeInput({
+    touch: { any: true },
+    mobile: { gasMode: 'button', touchActive: true, gamepadOverride: false },
+  });
+  check('gas button mode coasts until GAS is held', buttonCoast.throttle === false);
+  const buttonHold = composeInput({
+    touch: { gas: true },
+    mobile: { gasMode: 'button', touchActive: true, gamepadOverride: false },
+  });
+  check('gas button hold accelerates', buttonHold.throttle === true);
+  const keysUnaffected = composeInput({
+    keys: { throttle: true },
+    mobile: { gasMode: 'button', touchActive: true, gamepadOverride: false },
+  });
+  check('keyboard throttle ignores mobile gas mode', keysUnaffected.throttle === true);
+  const padUnaffected = composeInput({
+    pad: { throttle: true },
+    mobile: { gasMode: 'auto', touchActive: false, gamepadOverride: true },
+  });
+  check('gamepad throttle ignores mobile gas mode', padUnaffected.throttle === true);
+  const gasBtnLayout = defaultLayout('landscape');
+  check('landscape gas default exists', Number.isFinite(gasBtnLayout.gas?.x) && Number.isFinite(gasBtnLayout.gas?.y));
+  const gasHit = mapTouchPointers(
+    [{ id: 9, x: gasBtnLayout.gas.x * 800, y: gasBtnLayout.gas.y * 400 }],
+    gasBtnLayout,
+    viewL,
+  );
+  check('gas button maps hold', gasHit.gas && gasHit.any);
+  const gasHidden = mapTouchPointers(
+    [{ id: 9, x: gasBtnLayout.gas.x * 800, y: gasBtnLayout.gas.y * 400 }],
+    gasBtnLayout,
+    viewL,
+    { hidden: { gas: true } },
+  );
+  check('hidden gas button is not hittable', !gasHidden.gas);
+
+  check('orientation -90 normalizes to 270', normalizeOrientationAngle(-90) === 270);
+  check('screen angle prefers screen.orientation', screenOrientationAngle({ orientation: { angle: 90 } }, { orientation: -90 }) === 90);
+  check('window orientation fallback', screenOrientationAngle({}, { orientation: -90 }) === -90);
+  check('portrait axis uses gamma', tiltSteerAxis(40, 12, 0) === 12);
+  check('landscape-left axis uses beta', tiltSteerAxis(15, 40, 90) === 15);
+  check('landscape-right axis flips beta', tiltSteerAxis(15, 40, 270) === -15);
+  check('medium deadzone is 7 deg', tiltDeadzone('medium') === 7);
+  check('low deadzone is wider', tiltDeadzone('low') === 8);
+  check('high deadzone is tighter', tiltDeadzone('high') === 6);
+
+  const portraitRight = steerFromTilt({ beta: 50, gamma: 12, angle: 0, neutral: 0, sensitivity: 'medium' });
+  const portraitLeft = steerFromTilt({ beta: 50, gamma: -12, angle: 0, neutral: 0, sensitivity: 'medium' });
+  const portraitStraight = steerFromTilt({ beta: 50, gamma: 4, angle: 0, neutral: 0, sensitivity: 'medium' });
+  check('portrait tilt right steers right', portraitRight.right && !portraitRight.left);
+  check('portrait tilt left steers left', portraitLeft.left && !portraitLeft.right);
+  check('portrait deadzone drives straight', !portraitStraight.left && !portraitStraight.right);
+
+  const landLeftRight = steerFromTilt({ beta: 12, gamma: 0, angle: 90, neutral: 0, sensitivity: 'medium' });
+  const landLeftLeft = steerFromTilt({ beta: -12, gamma: 0, angle: 90, neutral: 0, sensitivity: 'medium' });
+  check('landscape-left tilt right steers right', landLeftRight.right && !landLeftRight.left);
+  check('landscape-left tilt left steers left', landLeftLeft.left && !landLeftLeft.right);
+
+  const landRightRight = steerFromTilt({ beta: -12, gamma: 0, angle: -90, neutral: 0, sensitivity: 'medium' });
+  const landRightLeft = steerFromTilt({ beta: 12, gamma: 0, angle: 270, neutral: 0, sensitivity: 'medium' });
+  check('landscape-right tilt right steers right', landRightRight.right && !landRightRight.left);
+  check('landscape-right tilt left steers left', landRightLeft.left && !landRightLeft.right);
+
+  const lowHold = steerFromTilt({ beta: 0, gamma: 7.5, angle: 0, neutral: 0, sensitivity: 'low' });
+  const highHold = steerFromTilt({ beta: 0, gamma: 6.5, angle: 0, neutral: 0, sensitivity: 'high' });
+  check('low sensitivity keeps 7.5 deg in deadzone', !lowHold.left && !lowHold.right);
+  check('high sensitivity steers at 6.5 deg', highHold.right && !highHold.left);
+
+  const tiltCompose = composeInput({
+    keys: { left: false },
+    touch: { left: true },
+    mobile: {
+      gasMode: 'auto', steerMode: 'tilt', touchActive: true, gamepadOverride: false,
+      autoGasAllowed: true, tiltLeft: false, tiltRight: true,
+    },
+  });
+  check('tilt feeds right and ignores hidden steer pad', tiltCompose.right && !tiltCompose.left && tiltCompose.steer === 1);
+  const tiltMask = packInput(tiltCompose);
+  check('tilt steer packs into replay bitmask', !!(tiltMask & ACTION.right) && !(tiltMask & ACTION.left));
+  const tiltKeys = composeInput({
+    keys: { left: true },
+    mobile: {
+      steerMode: 'tilt', touchActive: true, gamepadOverride: false, tiltRight: true,
+    },
+  });
+  check('keyboard steer still works with tilt', tiltKeys.left && tiltKeys.right && tiltKeys.steer === 0);
+
+  resetGunToggle();
+  check('gun toggle starts off', updateGunToggle({ held: false, mode: 'toggle' }) === false);
+  check('gun tap toggles on', updateGunToggle({ held: true, mode: 'toggle' }) === true && gunToggleOn());
+  check('gun stays on after release', updateGunToggle({ held: false, mode: 'toggle' }) === true);
+  check('gun tap toggles off', updateGunToggle({ held: true, mode: 'toggle' }) === false);
+  updateGunToggle({ held: false, mode: 'toggle' });
+  updateGunToggle({ held: true, mode: 'toggle' });
+  check('gun toggle label on', mobileGunLabelText('toggle', true) === 'GUN ON');
+  check('pause resets gun toggle', updateGunToggle({ held: false, mode: 'toggle', reset: true }) === false && !gunToggleOn());
+  updateGunToggle({ held: true, mode: 'toggle' });
+  updateGunToggle({ held: false, mode: 'toggle' });
+  check('restart reset drops gun toggle', updateGunToggle({ reset: true, mode: 'toggle' }) === false);
+  updateGunToggle({ held: true, mode: 'toggle' });
+  check('gameover reset drops gun toggle', updateGunToggle({ reset: true, mode: 'toggle' }) === false);
+  check('hold mode fires only while held', updateGunToggle({ held: true, mode: 'hold' }) === true && updateGunToggle({ held: false, mode: 'hold' }) === false);
+  resetGunToggle();
+}
+
 // --- Build 9: radio, boss banners, voice slots, Aussie traffic ---
 {
   const { parsePlaylist, cycleIndex, radio, EMPTY_TOAST } = await import('../src/systems/Radio.js');

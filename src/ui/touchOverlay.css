@@ -35,6 +35,12 @@
   background: rgba(255, 210, 63, 0.42);
   color: #1a1000;
 }
+#touch-controls .tc-btn.gun.gun-on {
+  background: rgba(255, 92, 64, 0.72);
+  color: #fff8e8;
+  border-color: #ffd23f;
+  box-shadow: 0 0 16px rgba(255, 210, 63, 0.85), 0 2px 10px rgba(0, 0, 0, 0.35);
+}
 #touch-controls .tc-btn.steer {
   border-radius: 22px;
   background: rgba(12, 10, 16, 0.28);

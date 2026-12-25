@@ -12,6 +12,7 @@ export const TOUCH_PARTS = [
   { id: 'steer', label: 'STEER', w: 0.24, h: 0.20 },
   { id: 'drift', label: 'DRIFT', w: 0.12, h: 0.12 },
   { id: 'brake', label: 'BRAKE', w: 0.12, h: 0.12 },
+  { id: 'gas', label: 'GAS', w: 0.12, h: 0.12 },
   { id: 'turbo', label: 'TURBO', w: 0.12, h: 0.12 },
   { id: 'gun', label: 'GUN', w: 0.12, h: 0.12 },
   { id: 'oil', label: 'OIL', w: 0.11, h: 0.11 },
@@ -23,6 +24,7 @@ const DEFAULTS = {
   landscape: {
     steer: { x: 0.14, y: 0.82 },
     brake: { x: 0.14, y: 0.60 },
+    gas: { x: 0.93, y: 0.62 },
     drift: { x: 0.33, y: 0.72 },
     oil: { x: 0.67, y: 0.72 },
     spikes: { x: 0.70, y: 0.56 },
@@ -33,6 +35,7 @@ const DEFAULTS = {
   portrait: {
     steer: { x: 0.20, y: 0.88 },
     brake: { x: 0.20, y: 0.68 },
+    gas: { x: 0.82, y: 0.56 },
     drift: { x: 0.40, y: 0.88 },
     oil: { x: 0.58, y: 0.88 },
     spikes: { x: 0.58, y: 0.74 },
