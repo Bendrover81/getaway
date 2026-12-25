@@ -125,7 +125,7 @@ function walk(dir, acc = []) {
   }
   return acc;
 }
-const files = [...walk('src'), 'index.html', 'README.md'];
+const files = [...walk('src'), 'index.html', 'README.md', 'CREDITS.md'];
 let hygiene = true;
 for (const file of files) {
   const text = readFileSync(file, 'utf8');
@@ -137,6 +137,33 @@ for (const file of files) {
   }
 }
 check('static hygiene', hygiene);
+
+const audioFiles = [
+  'engine.ogg',
+  'engine-high.ogg',
+  'engine-muscle.ogg',
+  'engine-rally.ogg',
+  'engine-race.ogg',
+  'tire.ogg',
+  'turbo.ogg',
+  'siren.ogg',
+  'crash.ogg',
+  'impact.ogg',
+];
+let audioOk = true;
+for (const name of audioFiles) {
+  const p = join('public', 'audio', name);
+  if (!statSync(p, { throwIfNoEntry: false })?.size) {
+    audioOk = false;
+    console.error(`missing audio ${p}`);
+  }
+}
+check('bundled engine and sfx loops', audioOk);
+check('hissy spare loop removed', !statSync(join('public', 'audio', 'engine-alt.ogg'), { throwIfNoEntry: false }));
+
+const audioSrc = readFileSync('src/systems/Audio.js', 'utf8');
+check('driving hiss layers muted', audioSrc.includes('Road / dirt / gravel noise beds stay muted') && audioSrc.includes('engNoiseG.gain, 0.0001'));
+check('dev engine tester profiles', audioSrc.includes('Classic V8') && audioSrc.includes('Deep Muscle') && audioSrc.includes('Rally Coupe') && audioSrc.includes('Raw Race'));
 
 const build = spawnSync('npm', ['run', 'build'], { encoding: 'utf8' });
 check('npm run build', build.status === 0, build.stderr || build.stdout);

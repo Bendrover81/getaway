@@ -33,7 +33,7 @@ npm run verify-seed -- next    # preview next week's seed
 
 The dev server also listens on your network (`host: true`), so you can open it on a phone on the same Wi-Fi.
 Add `?touch=1` to the URL to force the on-screen touch buttons on a desktop browser.
-`?dev=1` is a hidden test flag (not shown in normal play). With it, `]` skips to the end of the current zone, `B` starts the current zone boss, `?dev=1&zone=3` starts in that zone (1 to 8, or an id such as `pilbara`), and `?dev=1&zone=3&boss=1` starts straight in that zone's boss fight. A tiny corner readout lists the zone and those keys only while `?dev=1` is on. Any `?dev=1` run is marked ineligible for competitive / leaderboard submission.
+`?dev=1` is a hidden test flag (not shown in normal play). With it, `]` skips to the end of the current zone, `B` starts the current zone boss, `?dev=1&zone=3` starts in that zone (1 to 8, or an id such as `pilbara`), and `?dev=1&zone=3&boss=1` starts straight in that zone's boss fight. Keys `1` `2` `3` `4` (or the compact buttons under the HUD) hot-swap the four engine loops: Classic V8, Deep Muscle, Rally Coupe, Raw Race. A tiny corner readout lists the zone, those keys, and the active engine only while `?dev=1` is on. Any `?dev=1` run is marked ineligible for competitive / leaderboard submission.
 
 The game is **1280x720** (16:9) and scales to fit your window. The car is locked in the middle of the screen
 (slightly below centre, so you see more road ahead) and the world scrolls past it.
@@ -160,7 +160,7 @@ Braking (Down) is a counter, not a full stop: cops that are pinning you overshoo
 - Health (damage bar, top left) hits 0 -> **WRECKED**. Best score is saved in `localStorage`.
 - **Sound** uses bundled CC0 / public-domain car recordings for the engine loop, tyre screech, turbo whoosh, siren, and impacts (see `CREDITS.md`). Music, weapons, and UI cues stay synthesized. Each ride still has its own engine feel —
   the Getaway Van's V8, the Outback Interceptor's blower, the Drift Ute's turbo, the Baja Rig's diesel — and the
-  pitch climbs with speed and drops on each gear change. Drifts squeal on bitumen. Dirt crunches. Turbo whooshes.
+  pitch climbs with speed and drops on each gear change. The engine loop stays clean while driving. Tyres screech only while drifting or hard-braking. Turbo whooshes only while boosting.
   A two-tone siren fades in only as the cops close. Underneath is a short original outback bed (drone and a
   pentatonic phrase). The christmas tree, weapons, pickups, jumps and crashes each have their own cue.
   Mute (**M** by default) silences the music and the effects, and that choice is saved. Pause suspends the loops
