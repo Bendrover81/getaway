@@ -61,8 +61,11 @@ export default class River {
       }
       const x = centerX(c.dd) + c.off;
       // Wall-clock time would jump the bob forward by the whole pause on resume.
+      const wag = Math.sin(this.animT * 5.4 + c.off) * (c.visible ? 10 : 4);
+      const jaw = c.snapping ? Math.sin(this.animT * 16) * 8 : Math.sin(this.animT * 3 + c.off) * 2;
       c.img.setPosition(x, -c.dd + Math.sin(this.animT * 2 + c.off) * 3);
-      c.img.setAngle(c.angle + (c.snapping ? Math.sin(this.animT * (1000 / 60)) * 6 : 0));
+      c.img.setAngle(c.angle + wag + jaw);
+      c.img.setScale((c.snapping ? 0.72 : 0.58) * (1 + Math.sin(this.animT * 4 + c.off) * 0.04));
       // don't draw crocs that are far off-screen sideways
       c.img.setVisible(Math.abs(x - player.x) < 1600);
       if (!c.visible) c.img.setAlpha(0.22);

@@ -151,7 +151,6 @@ export default class Spawner {
       x, d, big: opts.big, aim, shortcut: !!opts.shortcut, safe: !!opts.safe,
     }));
     this.markJumpClear(d, opts.clearBefore, opts.clearAfter);
-    if (!opts.noSign) this.placeJumpSign(offset, d, opts);
     return ramp;
   }
 
@@ -168,24 +167,24 @@ export default class Spawner {
     return false;
   }
 
-  /** Yellow warning diamond beside the road, before the ramp, off the driving line. */
-  placeJumpSign(offset, d, opts) {
-    const signD = d - (opts.warn || JUMP.warnLead);
+  /**
+   * Red octagonal Bendrover sign on the shoulder before a crossroads.
+   * Placed periodically, well off the bitumen, dirt road, and crossover strip.
+   */
+  placeCrossroadsSign(d) {
+    const signD = d - JUMP.warnLead;
     if (signD < 500 || this.plannedRiverNear(signD, 160)) return;
-    let signOff;
-    if (opts.cross === 'dirt') {
-      const side = Math.sign(offset) || 1;
-      signOff = offset + side * (DIRT_HALF + 48);
-    } else if (opts.cross === 'tarmac') {
-      const dirt = dirtOffset(signD);
-      const side = dirt >= 0 ? -1 : 1;
-      signOff = side * (ROAD_HALF + 46);
-      if (Math.abs(signOff - dirt) < DIRT_HALF + 24) signOff = dirt + (Math.sign(dirt) || 1) * (DIRT_HALF + 48);
-    } else {
-      const side = Math.sign(offset) || 1;
-      signOff = Math.abs(offset) > ROAD_HALF ? offset + side * (DIRT_HALF * 0.4 + 36) : side * (ROAD_HALF + 44);
+    if ((this.nextCrossN - 1) % 2 !== 1) return;
+    const dirt = dirtOffset(signD);
+    const side = dirt >= 0 ? -1 : 1;
+    let signOff = side * (ROAD_HALF + 78);
+    if (onDrivingBand(signOff, signD, 48)) {
+      signOff = dirt + (Math.sign(dirt) || side) * (DIRT_HALF + 86);
     }
-    this.obstacle('jumpsign', signOff, signD, { solid: false });
+    if (onDrivingBand(signOff, signD, 48)) {
+      signOff = side * (Math.max(ROAD_HALF, Math.abs(dirt) + DIRT_HALF) + 96);
+    }
+    this.obstacle('bendsign', signOff, signD, { solid: false });
   }
 
   /** Long X crossings: a ramp on each road so you can jump your own line. */
@@ -202,12 +201,13 @@ export default class Spawner {
       const aim = d0 + DIRT_ROAD.landDist;
       const warn = DIRT_ROAD.warnLead;
       const clearBefore = warn + 160;
+      this.placeCrossroadsSign(d);
       this.ramp(0, d0, {
-        cross: 'tarmac', aimD: aim, aimOff: 0, safe: true, warn, clearBefore,
+        cross: 'tarmac', aimD: aim, aimOff: 0, safe: true, warn, clearBefore, noSign: true,
       });
       const off = dirtOffset(d0);
       this.ramp(off, d0, {
-        cross: 'dirt', aimD: aim, aimOff: dirtOffset(aim), safe: true, warn, clearBefore,
+        cross: 'dirt', aimD: aim, aimOff: dirtOffset(aim), safe: true, warn, clearBefore, noSign: true,
       });
     }
   }

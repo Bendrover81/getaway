@@ -78,6 +78,9 @@ export default class GetawayVehicle {
     this.shallow = 0;         // 0..1 flooded bridge deck (7% slowdown while this is up)
     this.shallowTarget = 0;
     this.airGuide = false;    // shortcut jump: keep the aimed launch vector
+    this.airTrack = false;    // ordinary jump: stay over the takeoff road
+    this.airRoad = 'tarmac';
+    this.airOff = 0;
     this.far = 0;             // 0..1 how far out in the deep dirt (set every update; 0 before the first)
     this.onRough = false;     // set by GameScene when over a rough patch
     this.onIce = false;       // snowy ice: looser grip, no speed loss
@@ -250,6 +253,7 @@ export default class GetawayVehicle {
     this.d += this.vel.f * dt;
     // A gust or dust devil shoves sideways only. Forward speed stays as it is.
     if (!air && !this.dead && this.wind) this.x += this.wind * dt;
+    if (air && this.airTrack) this.trackAirRoad(dt);
     this.softLimit();
 
 
@@ -261,6 +265,7 @@ export default class GetawayVehicle {
       this.holdJumpSpeed();
       this.airHold = 0;
       this.airGuide = false;
+      this.airTrack = false;
       this.events.emit('land', { time: this.airTime, hop: this.airHop, startD: this.airStartD, endD: this.d });
     }
 
@@ -496,11 +501,55 @@ export default class GetawayVehicle {
     this.airTime = t;
     this.airHop = hop;
     this.airGuide = !!guide && !hop;
+    this.airTrack = !this.airGuide && !hop;
     this.turboActive = false;
-    if (this.drifting) this.endDrift();
-    // Lock the speed we actually leave the ramp with (boost + any drift kick).
+    // Drop the drift without the sideways boost surge. A ramp takeoff keeps
+    // the speed, but the car must not rocket off into the scrub.
+    if (this.drifting) {
+      this.drifting = false;
+      this.sliding = false;
+      this.slideTime = 0;
+      this.driftPoints = 0;
+      this.driftMult = 1;
+    }
+    if (this.airTrack) this.alignJumpToRoad();
+    // Lock the speed we actually leave the ramp with.
     this.airHold = Math.hypot(this.vel.x, this.vel.f);
     this.events.emit('launch', { time: t, hop, speed });
+  }
+
+  /** Point the takeoff along the road under the ramp and clamp leftover drift slide. */
+  alignJumpToRoad() {
+    const dirtCloser = Math.abs(this.x - dirtCenterX(this.d)) + 10 < Math.abs(this.x - centerX(this.d));
+    this.airRoad = dirtCloser ? 'dirt' : 'tarmac';
+    const cx = this.airRoad === 'dirt' ? dirtCenterX(this.d) : centerX(this.d);
+    this.airOff = this.x - cx;
+    const ang = this.airRoad === 'dirt' ? dirtAngle(this.d) : roadAngle(this.d);
+    const mag = Math.max(1, Math.hypot(this.vel.x, this.vel.f));
+    const alongX = Math.sin(ang), alongF = Math.cos(ang);
+    const latX = Math.cos(ang), latF = -Math.sin(ang);
+    let along = this.vel.x * alongX + this.vel.f * alongF;
+    let lat = this.vel.x * latX + this.vel.f * latF;
+    const maxLat = mag * AIR.maxTakeoffLat;
+    lat = clamp(lat, -maxLat, maxLat);
+    along = Math.max(along, mag * 0.97);
+    this.vel.x = alongX * along + latX * lat;
+    this.vel.f = alongF * along + latF * lat;
+    this.heading = ang + clamp(this.heading - ang, -AIR.headingClamp, AIR.headingClamp);
+  }
+
+  /** While airborne, keep the car over the same road offset as the curve slides underneath. */
+  trackAirRoad(dt) {
+    const cx = this.airRoad === 'dirt' ? dirtCenterX(this.d) : centerX(this.d);
+    const target = cx + this.airOff;
+    this.x = damp(this.x, target, AIR.trackEase, dt);
+    const ang = this.airRoad === 'dirt' ? dirtAngle(this.d) : roadAngle(this.d);
+    this.heading = dampAngle(this.heading, ang, AIR.trackEase * 0.7, dt);
+    const mag = Math.hypot(this.vel.x, this.vel.f);
+    if (mag > 1) {
+      this.vel.x = damp(this.vel.x, Math.sin(ang) * mag, AIR.trackEase, dt);
+      this.vel.f = Math.cos(ang) * mag;
+    }
   }
 
   /** Keep at least the takeoff speed. Never slows the van back down. */

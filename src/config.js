@@ -18,7 +18,7 @@ export const GAME_WIDTH = 1280;
 export const GAME_HEIGHT = 720;
 
 // Replay / anti-cheat. Bump when simulation rules change.
-export const GAME_VERSION = '1.5.0';
+export const GAME_VERSION = '1.7.0';
 
 export const WEEKLY = {
   salt: 'GETAWAY-WEEK',
@@ -272,6 +272,9 @@ export const AIR = {
   shadowOffsetX: 0.5, shadowOffsetY: 1.0,  // shadow offset per px of height
   steerFactor: 0.15,             // steering left while airborne
   grip: 0.25,
+  trackEase: 11,                 // airborne: stay over the takeoff road as it curves
+  maxTakeoffLat: 0.08,           // clamp sideways drift surge on jump takeoff (fraction of speed)
+  headingClamp: 0.14,            // max heading offset from the road at takeoff
   pointsPerSec: 420,             // "AIR 1.2s +500"
   overRoadblockBonus: 300,
   landDamageOnObstacle: 28,      // landing ON something hurts
@@ -301,7 +304,8 @@ export const OBSTACLES = {
   rttrailer:{ tex: 'rt-trailer', kind: 'heavy', hitW: 48, hitH: 122, damage: 18, speedLoss: 0.22, depth: 11, wobble: 9, wobbleFreq: 0.55 },
   roo:     { tex: 'kangaroo', kind: 'knock', hitW: 44, hitH: 22, damage: 6, speedLoss: 0.08, depth: 14 },
   roosign: { tex: 'roo-sign', kind: 'static', hitW: 12, hitH: 12, damage: 3, speedLoss: 0.05, depth: 12 },
-  jumpsign: { tex: 'jump-sign', kind: 'static', hitW: 10, hitH: 10, damage: 0, speedLoss: 0, depth: 8 },
+  jumpsign: { tex: 'bend-sign', kind: 'static', hitW: 14, hitH: 14, damage: 0, speedLoss: 0, depth: 9 },
+  bendsign: { tex: 'bend-sign', kind: 'static', hitW: 14, hitH: 14, damage: 0, speedLoss: 0, depth: 9 },
   ice:     { tex: 'ice', kind: 'zone', zone: 'ice', hitW: 96, hitH: 58, damage: 0, speedLoss: 0, depth: 2 },
   cattle:  { tex: 'cattle', kind: 'knock', hitW: 28, hitH: 16, damage: 0, speedLoss: 0, depth: 8 },
   railing: { tex: 'railing', kind: 'static', hitW: 14, hitH: 40, damage: 16, speedLoss: 0.45, depth: 12 },
@@ -544,10 +548,20 @@ export const BOSS = {
 };
 
 export const FIRE = {
-  radius: 48,
+  radius: 46,
   life: 4.2,
   damage: 3,
   tick: 0.45,
+  burst: 0.28,
+};
+
+export const PIPE = {
+  radius: 78,
+  damage: 7,
+  gravity: 520,
+  bounce: 0.58,
+  fuse: 0.55,
+  scorchLife: 16,
 };
 
 export const WILDLIFE = {

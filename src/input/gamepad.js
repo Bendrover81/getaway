@@ -8,6 +8,7 @@ import { padsFor } from './bindings.js';
 
 export const STICK_DEADZONE = 0.22;
 export const TRIGGER_THRESHOLD = 0.45;
+const ACTIVE_HOLD_MS = 2400;
 
 const EMPTY = {
   connected: false,
@@ -27,6 +28,8 @@ const EMPTY = {
   buttons: [],
   axes: [0, 0],
 };
+
+let lastActiveAt = 0;
 
 export function applyDeadzone(value, deadzone = STICK_DEADZONE) {
   const v = Number(value) || 0;
@@ -69,6 +72,21 @@ function held(id, pad) {
   return padsFor(id).some((btn) => buttonDown(pad, btn));
 }
 
+function markActive(state) {
+  if (!state?.connected) return;
+  const stick = Math.abs(state.axes?.[0] || 0) > 0 || Math.abs(state.axes?.[1] || 0) > 0;
+  const button = (state.buttons || []).some(Boolean);
+  if (stick || button || state.left || state.right || state.gas || state.brake
+    || state.handbrake || state.turbo || state.oil || state.spikes || state.gun) {
+    lastActiveAt = Date.now();
+  }
+}
+
+/** True while a connected pad was used recently. An idle plugged-in pad stays inactive. */
+export function gamepadActive() {
+  return lastActiveAt > 0 && (Date.now() - lastActiveAt) < ACTIVE_HOLD_MS;
+}
+
 /** Read the current pad into a discrete action snapshot. */
 export function pollGamepad(source, deadzone = STICK_DEADZONE) {
   try {
@@ -84,7 +102,7 @@ export function pollGamepad(source, deadzone = STICK_DEADZONE) {
     const right = lx > 0 || held('right', pad);
     const gas = ly < 0 || held('gas', pad);
     const brake = ly > 0 || held('brake', pad);
-    return {
+    const state = {
       connected: true,
       throttle: gas && !brake,
       gas,
@@ -103,6 +121,8 @@ export function pollGamepad(source, deadzone = STICK_DEADZONE) {
       axes: [lx, ly],
       id: pad.id || 'controller',
     };
+    markActive(state);
+    return state;
   } catch (e) {
     return { ...EMPTY, buttons: [], axes: [0, 0] };
   }

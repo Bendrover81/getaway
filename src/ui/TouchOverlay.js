@@ -8,6 +8,8 @@ import {
 } from '../input/touchLayout.js';
 import { mapTouchPointers } from '../input/touchMap.js';
 import { applyTouchMap, clearDrivingTouch } from '../input/touchState.js';
+import { gamepadActive } from '../input/gamepad.js';
+import { loadTouchPreference } from '../input/touchLayout.js';
 
 const pointers = new Map();
 let root = null;
@@ -184,7 +186,8 @@ export function refreshTouchOverlay(opts = {}) {
     return;
   }
   const enabled = touchControlsEnabled();
-  const show = enabled && !!opts.active;
+  const autoHidePad = loadTouchPreference() === 'auto' && gamepadActive();
+  const show = enabled && !!opts.active && !autoHidePad;
   visible = show;
   root.classList.toggle('on', show);
   root.classList.toggle('editing', false);

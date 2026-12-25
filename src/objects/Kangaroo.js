@@ -49,6 +49,8 @@ export default class Kangaroo extends Entity {
     this.scared = false;
     this.hasHopped = false;
     this.hit = false;
+    this.landT = 0;
+    this.crouch = 0;
 
     this.sprite.setScale(ROO.drawScale);
     this.shadow = scene.add.image(this.x, this.y, 'puff').setTint(0x000000).setAlpha(0.3).setDepth(4)
@@ -69,6 +71,8 @@ export default class Kangaroo extends Entity {
     if (this.state === 'wait') {
       this.timer -= dt;
       this.height = 0;
+      this.landT = Math.max(0, this.landT - dt);
+      this.crouch = this.timer < 0.18 ? 1 - this.timer / 0.18 : 0;
 
       // A roo still on the shoulder may bolt away if the car is bearing down on it.
       if (!this.scared && !this.hasHopped && Math.abs(this.d - p.d) < ROO.scareRadius && Math.abs(this.x - p.x) < 700) {
@@ -90,6 +94,8 @@ export default class Kangaroo extends Entity {
       this.height = ROO.hopHeight * 4 * u * (1 - u);
       if (this.hopT >= 1) {
         this.height = 0;
+        this.landT = 0.12;
+        this.crouch = 0;
         const reachedEnd = this.dir > 0 ? this.off >= this.endOff : this.off <= this.endOff;
         if (reachedEnd) {
           this.state = 'done';
@@ -129,11 +135,15 @@ export default class Kangaroo extends Entity {
     const face = (this.dir > 0 ? 90 : -90) + roadAngle(this.d) * DEG; // facing across the road
     const lift = this.height;
     const base = ROO.drawScale;
-    const scale = base * (1 + lift * 0.012);
-    const sh = 1 - lift * 0.01;
-    this.sprite.setPosition(this.x, this.y - lift * 0.6).setAngle(face).setScale(scale);
-    this.shadow.setPosition(this.x + lift * 0.35, this.y + lift * 0.5).setAngle(face).setScale(1.1 * base * sh, 1.6 * base * sh);
-    this.shadow.setAlpha(0.3 * this.sprite.alpha);
+    const stretch = this.state === 'hop' ? 1 + lift * 0.016 : 1;
+    const squash = this.landT > 0 ? 1.12 : 1 - this.crouch * 0.16;
+    const scaleX = base * squash * (this.state === 'hop' ? 0.94 : 1);
+    const scaleY = base * stretch * (this.landT > 0 ? 0.86 : 1 + this.crouch * 0.08);
+    const sh = 1 - lift * 0.012;
+    this.sprite.setPosition(this.x, this.y - lift * 0.6).setAngle(face).setScale(scaleX, scaleY);
+    this.shadow.setPosition(this.x + lift * 0.35, this.y + lift * 0.5).setAngle(face)
+      .setScale(1.1 * base * sh * (1.15 - lift * 0.004), 1.6 * base * sh);
+    this.shadow.setAlpha((0.34 - lift * 0.002) * this.sprite.alpha);
   }
 
   /** Only collides while on the ground or low in the hop. */
