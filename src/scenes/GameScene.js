@@ -30,6 +30,7 @@ import { FIXED_DT, MAX_STEPS_PER_FRAME, TICK_HZ } from '../sim/clock.js';
 import { clearDrivingTouch, touchState } from '../input/touchState.js';
 import { keysFor, onBindingsChange, matchesAction, menuIsOpen, codeFromEvent, isPrimary } from '../input/bindings.js';
 import { clamp, rand } from '../utils/math.js';
+import { submitCompletedRun, submitSnapshot } from '../chain/submit.js';
 
 const NEAR_MISS_MARGIN = 26; // px: pass this close to something without touching = close call
 
@@ -42,9 +43,11 @@ export default class GameScene extends Phaser.Scene {
 
   init(data) {
     this.vehicleId = (data && data.vehicleId) || loadVehicleId();
-    this.mode = (data && data.mode) === 'weekly' ? 'weekly' : 'practice';
+    this.paid = !!(data && data.paid);
+    this.mode = ((data && data.mode) === 'weekly' || this.paid) ? 'weekly' : 'practice';
     this.runSeed = (data && data.seed) || (this.mode === 'weekly' ? currentWeekly().seed : randomSeed());
     this.weekId = this.mode === 'weekly' ? ((data && data.weekId) || currentWeekly().weekId) : null;
+    this.submitStatus = '';
   }
 
   create() {
@@ -287,7 +290,13 @@ export default class GameScene extends Phaser.Scene {
   /** Y, or the pause-screen RESTART button. The new run begins unpaused. */
   restartRun() {
     clearDrivingTouch();
-    this.scene.restart();
+    this.scene.restart({
+      vehicleId: this.vehicleId,
+      mode: this.mode,
+      paid: !!this.paid,
+      seed: this.runSeed,
+      weekId: this.weekId,
+    });
   }
 
   /** Flooded croc-bridge deck (not the lethal water off the asphalt). */
@@ -452,6 +461,13 @@ export default class GameScene extends Phaser.Scene {
     this.board = this.record.board;
     this.best = Math.max(this.best, this.record.best, score);
     this.newBest = !!this.record.isNew;
+    if (proof.eligible || this.paid) {
+      submitCompletedRun({ proof: { ...proof, paid: this.paid }, paid: this.paid, score }).then((status) => {
+        this.submitStatus = status?.message || '';
+      }).catch(() => {
+        this.submitStatus = 'Could not package this run. Free play is unchanged.';
+      });
+    }
   }
 
 
@@ -1193,8 +1209,10 @@ export default class GameScene extends Phaser.Scene {
       boss: this.fight?.snapshot() || null,
       dev: devOn() ? { zone: zoneOrdinal(p.d) + 1, zoneId: zoneAt(p.d).id } : null,
       mode: this.mode,
+      paid: !!this.paid,
       seed: this.runSeed,
       weekId: this.weekId,
+      submitStatus: this.submitStatus || submitSnapshot().message || '',
       eligible: this.mode === 'weekly' && !devOn(),
       pauseRemainMs: Math.max(0, this.pauseRemainMs || 0),
       pauseBudgetMs: Math.max(0, this.pauseBudgetMs || 0),

@@ -10,7 +10,7 @@ termite mounds, red rocks, windmills, kangaroos bounding across the road, road t
 the landscape turns into the tropical **Top End**, where **croc rivers** cut across the dirt on both sides of the road.
 
 All art is **placeholder**, drawn in code (no image files needed).
-XPR Network wallet / token features come later.
+XPR Network WebAuth login is available. Paid community-pot runs stay off until the GETAWAY token and pot contract are live.
 
 ## Requirements
 
@@ -26,7 +26,7 @@ npm run dev        # open the URL Vite prints (usually http://localhost:5173)
 ```bash
 npm run build      # production build -> dist/
 npm run preview    # serve the build locally
-npm test           # determinism, replay, seed, and hygiene checks
+npm test           # determinism, replay, seed, pot/gate, and hygiene checks
 npm run verify-seed            # current weekly seed
 npm run verify-seed -- next    # preview next week's seed
 ```
@@ -188,10 +188,26 @@ Braking (Down) is a counter, not a full stop: cops that are pinning you overshoo
   Snowy Mountains, and afternoon storms in Queensland. Wet and icy roads slide more. Weather never
   slows the van and never hides traffic. The coastal highway runs beside a sandy beach, rolling surf,
   and open ocean. The Snowy Mountains keep snowbanks and alpine rises beside the road.
-- **Seed & mode.** The title screen offers **PRACTICE** (a fresh random seed each run) and
+- **Seed & mode.** The title screen offers **PRACTICE** (a fresh random seed each run),
   **WEEKLY SEED** (one shared competitive seed for the UTC week, previewable a day early with
-  `npm run verify-seed -- next`). Press `M` on the title screen to toggle. Every run records its
-  seed so it can be inspected later.
+  `npm run verify-seed -- next`), and **PAID POT** (same weekly seed, gated). Press `M` on the
+  title screen to cycle. Every run records its seed so it can be inspected later.
+- **WebAuth.** **CONNECT WEBAUTH** on the title screen (and on pause / game over) opens XPR
+  Network WebAuth. A saved session is restored on reload. The chip shows `@account` and
+  **DISCONNECT**. Wallet login is optional. Practice and weekly-seed free play never require it.
+- **Practice badge.** While `PAID_RUNS_ENABLED` is false in `src/chain/config.js`, the UI shows
+  **Practice Mode — Paid pot launches once GETAWAY is live**. You can still connect a wallet,
+  open the pot preview, and dry-run the submission payload.
+- **18+ gate.** The first time a connected account toggles **PAID POT** or starts a paid run,
+  a confirmation modal asks for an explicit tick: 18 or older, skill-based community pot game,
+  entry fees go into the automated community pot, no refunds once a run starts. Acceptance is
+  stored per XPR account. `?dev=1` pause / pot panel can reset it. Free practice is never blocked.
+- **Weekly pot preview.** **POT** opens the weekly pot and leaderboard panel. It reads live
+  table state from `POT_ACCOUNT` when that account is readable. Otherwise it stays labelled as
+  a preview and does not invent balances or ranked accounts.
+- **Run submission hook.** After a connected competitive run, the client packages the Build 4
+  proof hash, weekly seed id, pause log, and score into the `submitrun` payload expected by
+  `contracts/getawaypot`. Status is shown on game over and never blocks free play.
 - **Deterministic replay.** The world steps at 60 Hz from a seeded generator. The same seed and
   the same tick-indexed input log reproduce the same score, distance, zone, lap, and boss clears.
 - **Pause.** Practice pause stays relaxed and still shows a clock. Weekly-seed pause is limited
@@ -251,6 +267,15 @@ src/
     replay.js               Headless replay verifier
     weekly.js               Weekly seed schedule
     verifySeed.js           Fairness / layout check for a candidate seed
+  chain/
+    config.js               XPR Network, token, pot account, split, paid-runs switch
+    webauth.js              WebAuth connect / restore / disconnect
+    split.js                95 / 5 / 0 entry split
+    payout.js               Weekly pot distribution rounding
+    week.js                 UTC Monday round boundaries
+    gate.js                 18+ acceptance per account
+    payload.js              submitrun action payload
+    tables.js               On-chain pot table reads
   systems/
     CameraRig.js            Locked camera, speed zoom-out, shake
     PursuitPressure.js      The chase gap / pace
@@ -295,8 +320,26 @@ boost), `TURBO`, `PURSUIT` (`paceStart`, `paceEnd`, `shrinkRate`), `CAMERA.zoomF
 (`bigAirMult` for river bank ramps), `SPAWN`, `OFFROAD`, `OUTBACK` (soft limit), `ROO`, `ROADTRAIN`, `ZONES`,
 `RIVER`, `POTHOLE`, `PICKUP`, `STARTER` (opening oil / spikes / ammo), `COPS` (speeds, boxing in, bust time, shooting, jump fail chances, gear, kill scores), `LAUNCH` (drag-start countdown), `HUD.speedToKmh` / `HUD.pixelsPerMeter` (kept consistent: pixelsPerMeter = 3.6 / speedToKmh).
 
+## XPR Network and the community pot
+
+All chain settings live in `src/chain/config.js`. Swap `NETWORK`, `POT_ACCOUNT`, and
+`TOKEN_CONTRACT` there when the dedicated pot account and minted GETAWAY token exist.
+Leave `PAID_RUNS_ENABLED` false until a tiny test week has settled.
+
+The pot contract scaffold and the locking guide are in [`contracts/getawaypot/README.md`](contracts/getawaypot/README.md).
+The pot account should be its own XPR account, separate from any personal wallet.
+
+### How to test WebAuth and the 18+ gate
+
+1. `npm run dev` and open the title screen. Practice still starts with Space / tap and needs no wallet.
+2. Click **CONNECT WEBAUTH**. Approve or cancel. Cancel leaves free play unchanged. Reload to confirm a saved session restores.
+3. Click **POT**. The panel should say preview / not yet live while paid runs are off.
+4. Click **PAID POT** with no wallet: the game asks you to connect, and Practice stays available.
+5. After connecting, **PAID POT** opens the 18+ modal. The run does not start until the box is ticked.
+   For a dry-run without a live WebAuth account, open `?dev=1&wallet=testdriver`. That marks a local test account as connected so the 18+ gate can be reviewed.
+6. Finish a connected weekly or paid dry-run. Game over shows the packaged submission status.
+7. `?dev=1`, pause, and use **RESET 18+** to review the gate again.
+
 ## Next steps
 
-1. Later: XPR Network WebAuth login, token entry, weekly bounty pot and on-chain scores.
-   Build 5 can submit the run proof `{ valid, flags, replayedStats, proofHash }` from the
-   headless verifier (`src/sim/replay.js`).
+1. Mint GETAWAY, deploy `contracts/getawaypot` to a dedicated account, run a tiny test week, then set `PAID_RUNS_ENABLED` true in `src/chain/config.js`.

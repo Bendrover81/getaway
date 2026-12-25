@@ -13,6 +13,24 @@ import { PAUSE } from '../src/config.js';
 import { installNodeShims } from '../src/sim/headless.js';
 import { ZONE_LIST } from '../src/world/Zones.js';
 import Enemy from '../src/objects/Enemy.js';
+import {
+  POT_SPLIT, PAYOUT_SHARES, TOKEN_SYMBOL, TOKEN_PRECISION, PAID_RUNS_ENABLED,
+  POT_ACCOUNT, TOKEN_CONTRACT, PRACTICE_BADGE, parseAssetUnits, tokenAsset,
+} from '../src/chain/config.js';
+import { splitAmount, splitIsConserved, assertSplit } from '../src/chain/split.js';
+import {
+  roundId, roundWindow, weekIdToUint, uintToWeekId, isRoundClosed, nextRoundId,
+} from '../src/chain/week.js';
+import { distributePot, payoutIsConserved, nextWeekSeed, payoutShares } from '../src/chain/payout.js';
+import {
+  acceptAgeGate, resetAgeGate, hasAgeAcceptance, canEnterPaidMode,
+} from '../src/chain/gate.js';
+import { clearMemoryStore } from '../src/chain/storage.js';
+import {
+  buildSubmitRunAction, buildSubmitRunData, payloadLooksComplete, isCompetitiveProof,
+} from '../src/chain/payload.js';
+import { previewCopy, boardLines } from '../src/chain/preview.js';
+import { submitCompletedRun } from '../src/chain/submit.js';
 
 installNodeShims();
 
@@ -109,6 +127,78 @@ check('weekly seed stable', weekly.seed === weeklySeed({ weekId: weekly.weekId }
 check('week id format', /^\d{4}-\d{2}-\d{2}$/.test(weekId()));
 const layout = verifySeed(weekly.seed);
 check('weekly seed layout', layout.pass, layout.issues.join(', '));
+
+// --- Build 5: pot split, week bounds, payouts, 18+ gate, submit payload ---
+assertSplit(POT_SPLIT);
+check('paid runs default off', PAID_RUNS_ENABLED === false);
+check('token symbol', TOKEN_SYMBOL === 'GETAWAY' && TOKEN_PRECISION === 4);
+check('pot account placeholder', POT_ACCOUNT === 'getawaypot');
+check('token contract placeholder', TOKEN_CONTRACT === 'simpletoken');
+check('practice badge wording', PRACTICE_BADGE.includes('Practice Mode') && PRACTICE_BADGE.includes('GETAWAY'));
+check('asset format', tokenAsset(10000) === '1.0000 GETAWAY');
+check('asset parse', parseAssetUnits('1.0000 GETAWAY')?.units === 10000);
+
+const split = splitAmount(10000);
+check('split 95/5/0', split.potUnits === 9500 && split.rolloverUnits === 500 && split.devUnits === 0);
+check('split conserved', splitIsConserved(split));
+const odd = splitAmount(10001);
+check('split odd conserved', splitIsConserved(odd) && odd.potUnits + odd.rolloverUnits === 10001);
+check('split zero', splitIsConserved(splitAmount(0)));
+check('payout shares sum 100', payoutShares(PAYOUT_SHARES).reduce((a, b) => a + b, 0) === 100);
+
+const ten = distributePot(10000, 10);
+check('payout 10 conserved', payoutIsConserved(ten) && ten.distributed === 10000 && ten.payouts[0].units === 4000);
+const three = distributePot(10000, 3);
+check('payout 3 conserved', payoutIsConserved(three) && three.distributed === 10000 && three.payouts.length === 3);
+const dust = distributePot(10001, 10);
+check('payout dust to rank 1', payoutIsConserved(dust) && dust.distributed === 10001);
+const none = distributePot(7777, 0);
+check('payout none rolls forward', payoutIsConserved(none) && none.rolledForward === 7777);
+check('next week seed', nextWeekSeed(500, none) === 8277);
+
+const monday = new Date('2026-12-21T00:00:00.000Z');
+check('round id monday', roundId(monday) === '2026-12-21');
+check('round still monday evening', roundId(new Date('2026-12-21T23:59:59.000Z')) === '2026-12-21');
+check('next round', nextRoundId(monday) === '2026-12-28');
+check('week uint roundtrip', uintToWeekId(weekIdToUint('2026-12-21')) === '2026-12-21');
+check('week open before close', !isRoundClosed('2026-12-21', new Date('2026-12-27T23:59:59.000Z')));
+check('week closed at next monday', isRoundClosed('2026-12-21', new Date('2026-12-28T00:00:00.000Z')));
+const window = roundWindow(monday);
+check('round window', window.weekId === '2026-12-21' && window.nextWeekId === '2026-12-28' && window.endMs - window.startMs === 7 * 86400000);
+
+clearMemoryStore();
+check('age gate empty', !hasAgeAcceptance('alice') && !canEnterPaidMode({ account: 'alice' }).ok);
+check('practice ignores gate', canEnterPaidMode({ paidMode: false }).ok);
+check('paid needs wallet', canEnterPaidMode({ paidMode: true }).reason === 'wallet_required');
+acceptAgeGate('alice');
+check('age gate stored per account', hasAgeAcceptance('alice') && !hasAgeAcceptance('bob'));
+check('paid allowed after tick', canEnterPaidMode({ account: 'alice' }).ok);
+resetAgeGate('alice');
+check('age gate reset', !hasAgeAcceptance('alice'));
+
+const proof = {
+  ...a,
+  weekId: weekly.weekId,
+  paid: true,
+};
+const data = buildSubmitRunData({ account: 'alice', proof, score: a.finalStats.score });
+check('payload complete', payloadLooksComplete(data), JSON.stringify(data));
+check('payload hash', data.run_hash === a.proofHash && data.run_hash.length === 64);
+check('payload week', data.week_label === weekly.weekId && data.week_id === weekIdToUint(weekly.weekId));
+check('payload seed score', data.seed === a.seed && data.score === a.finalStats.score);
+const action = buildSubmitRunAction({ account: 'alice', proof, score: a.finalStats.score });
+check('submit action', action.account === POT_ACCOUNT && action.name === 'submitrun' && action.data.player === 'alice');
+check('competitive proof', isCompetitiveProof(proof));
+check('practice proof rejected', !isCompetitiveProof({ ...proof, mode: 'practice', weekId: null }));
+check('dev proof rejected', !isCompetitiveProof({ ...proof, dev: true }));
+
+const copy = previewCopy(weekly.weekId);
+check('preview labelled', copy.previewNote.toLowerCase().includes('preview') && copy.badge.includes('Practice Mode'));
+check('preview board empty', boardLines({ live: false, scores: [] })[0].includes('No verified'));
+check('preview does not invent winners', !boardLines({ live: false, scores: [{ player: 'fake', score: 9 }] }).join(' ').includes('fake'));
+
+const dry = await submitCompletedRun({ proof, paid: true, score: a.finalStats.score });
+check('submit without wallet stays local', dry.state === 'local' || dry.state === 'skipped');
 
 // Static hygiene
 const forbidden = [

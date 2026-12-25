@@ -18,6 +18,13 @@ import ControlsMenu from '../ui/ControlsMenu.js';
 import { controlsHint, matchesAction } from '../input/bindings.js';
 import { currentWeekly } from '../sim/weekly.js';
 import { randomSeed } from '../sim/rng.js';
+import WalletBar from '../ui/WalletBar.js';
+import PotPanel from '../ui/PotPanel.js';
+import AgeGate from '../ui/AgeGate.js';
+import { PAID_RUNS_ENABLED, PRACTICE_BADGE } from '../chain/config.js';
+import { canEnterPaidMode, hasAgeAcceptance } from '../chain/gate.js';
+import { connectedAccount } from '../chain/webauth.js';
+import { payPaidEntry } from '../chain/submit.js';
 
 export default class TitleScene extends Phaser.Scene {
   constructor() {
@@ -27,6 +34,7 @@ export default class TitleScene extends Phaser.Scene {
   create() {
     this.d = 0;
     this.started = false;
+    this.starting = false;
     this.vehicles = VEHICLES;
     this.index = Math.max(0, this.vehicles.findIndex((v) => v.id === loadVehicleId()));
     this.vehicleId = this.vehicles[this.index].id;
@@ -54,6 +62,13 @@ export default class TitleScene extends Phaser.Scene {
     this.buildQuality(fixed);
     this.buildMode(fixed);
     this.controls = new ControlsMenu(this);
+    this.walletBar = new WalletBar(this, { x: 16, y: 14, depth: 46 });
+    this.potPanel = new PotPanel(this);
+    this.ageGate = new AgeGate(this);
+    this.walletNote = fixed(this.add.text(16, 108, '', {
+      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '12px', fontStyle: 'bold', color: '#ffb0a8',
+      stroke: '#000000', strokeThickness: 3, wordWrap: { width: 300 },
+    })).setOrigin(0, 0).setDepth(44);
 
     this.controlsHint = fixed(this.add.text(W / 2, H - 128, controlsHint(), {
       fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '15px', fontStyle: 'bold', color: '#ffe08a',
@@ -204,6 +219,7 @@ export default class TitleScene extends Phaser.Scene {
   buildMode(fixed) {
     this.hitPractice = { x: W / 2 - 220, y: 524, w: 210, h: 28 };
     this.hitWeekly = { x: W / 2 + 10, y: 524, w: 210, h: 28 };
+    this.hitPaid = { x: W / 2 - 205, y: 550, w: 180, h: 24 };
     this.practiceText = fixed(this.add.text(W / 2 - 115, 538, 'PRACTICE', {
       fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '16px', fontStyle: 'bold', color: '#ffffff',
       stroke: '#000000', strokeThickness: 4,
@@ -212,7 +228,11 @@ export default class TitleScene extends Phaser.Scene {
       fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '16px', fontStyle: 'bold', color: '#ffffff',
       stroke: '#000000', strokeThickness: 4,
     })).setOrigin(0.5).setDepth(44);
-    this.modeHint = fixed(this.add.text(W / 2, 556, '', {
+    this.paidText = fixed(this.add.text(W / 2 - 115, 560, 'PAID POT', {
+      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '15px', fontStyle: 'bold', color: '#ffffff',
+      stroke: '#000000', strokeThickness: 4,
+    })).setOrigin(0.5).setDepth(44);
+    this.modeHint = fixed(this.add.text(W / 2, 576, '', {
       fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '12px', fontStyle: 'bold', color: '#ffe08a',
       stroke: '#000000', strokeThickness: 3,
     })).setOrigin(0.5).setDepth(44);
@@ -221,10 +241,16 @@ export default class TitleScene extends Phaser.Scene {
 
   refreshMode() {
     const weekly = this.mode === 'weekly';
-    this.practiceText?.setColor(weekly ? '#ffffff' : '#ffd23f');
+    const paid = this.mode === 'paid';
+    this.practiceText?.setColor(!weekly && !paid ? '#ffd23f' : '#ffffff');
     this.weeklyText?.setColor(weekly ? '#ffd23f' : '#ffffff');
+    this.paidText?.setColor(paid ? '#ffd23f' : '#ffffff');
     if (!this.modeHint) return;
-    if (weekly) {
+    if (paid) {
+      const w = currentWeekly();
+      const live = PAID_RUNS_ENABLED ? 'PAID COMPETITIVE' : 'PAID POT DRY-RUN';
+      this.modeHint.setText(`${live}  ·  WEEK ${w.weekId}  ·  SEED ${w.seed}`);
+    } else if (weekly) {
       const w = currentWeekly();
       this.modeHint.setText(`COMPETITIVE  ·  WEEK ${w.weekId}  ·  SEED ${w.seed}`);
     } else {
@@ -234,8 +260,40 @@ export default class TitleScene extends Phaser.Scene {
 
   setMode(mode) {
     if (this.started) return;
+    if (mode === 'paid') {
+      this.mode = 'paid';
+      this.refreshMode();
+      this.ensurePaidReady(false);
+      return;
+    }
     this.mode = mode === 'weekly' ? 'weekly' : 'practice';
     this.refreshMode();
+  }
+
+  async ensurePaidReady(startAfter) {
+    const account = connectedAccount();
+    if (!account) {
+      if (this.walletNote) this.walletNote.setText('Connect WebAuth to use paid competitive mode. Practice stays open.');
+      return false;
+    }
+    const who = connectedAccount();
+    const gate = canEnterPaidMode({ account: who, paidMode: true });
+    if (!gate.ok && gate.reason === 'age_gate') {
+      this.ageGate.open(who, (accepted) => {
+        if (!accepted) {
+          this.mode = 'practice';
+          this.refreshMode();
+          if (this.walletNote) this.walletNote.setText('');
+          return;
+        }
+        if (this.walletNote) this.walletNote.setText('18+ confirmed for this account.');
+        if (startAfter) this.start();
+      });
+      return false;
+    }
+    if (!canEnterPaidMode({ account: who, paidMode: true }).ok) return false;
+    if (this.walletNote) this.walletNote.setText('');
+    return true;
   }
 
   shift(dir) {
@@ -264,6 +322,8 @@ export default class TitleScene extends Phaser.Scene {
 
   onKey(e) {
     if (this.started) return;
+    if (this.ageGate?.isOpen) { this.ageGate.handleKey(e); return; }
+    if (this.potPanel?.isOpen) { this.potPanel.handleKey(e); return; }
     if (this.controls?.isOpen) { this.controls.handleKey(e); return; }
     if (matchesAction('mute', e)) return;
     const k = String(e.key || '').toLowerCase();
@@ -271,12 +331,21 @@ export default class TitleScene extends Phaser.Scene {
     if (k === 'arrowright' || k === 'right') { this.shift(1); return; }
     if (k === 'c') { this.toggleCb(); return; }
     if (k === 'q') { toggleQuality(); this.refreshQuality(); return; }
-    if (k === 'm') { this.setMode(this.mode === 'weekly' ? 'practice' : 'weekly'); return; }
+    if (k === 'm') {
+      const next = this.mode === 'practice' ? 'weekly' : this.mode === 'weekly' ? 'paid' : 'practice';
+      this.setMode(next);
+      return;
+    }
     if (k === ' ' || k === 'enter' || k === 'arrowup' || k === 'up') this.start();
   }
 
   onPointer(p) {
     if (this.started) return;
+    if (this.ageGate?.isOpen) { this.ageGate.handlePointer(p); return; }
+    if (this.potPanel?.isOpen) { this.potPanel.handlePointer(p); return; }
+    const walletHit = this.walletBar?.handlePointer(p);
+    if (walletHit === 'pot') { this.potPanel.open(); return; }
+    if (walletHit) return;
     if (this.controls?.isOpen) { this.controls.handlePointer(p); return; }
     if (this.hits(p, this.hitControls)) { this.controls.open(); this.setScoresVisible(false); return; }
     if (this.hits(p, this.hitPrev)) { this.shift(-1); return; }
@@ -288,18 +357,35 @@ export default class TitleScene extends Phaser.Scene {
     if (this.hits(p, this.hitQuality)) { toggleQuality(); this.refreshQuality(); return; }
     if (this.hits(p, this.hitPractice)) { this.setMode('practice'); return; }
     if (this.hits(p, this.hitWeekly)) { this.setMode('weekly'); return; }
+    if (this.hits(p, this.hitPaid)) { this.setMode('paid'); return; }
     if (this.hits(p, this.scoreBounds)) return;
     this.start();
   }
 
-  start() {
-    if (this.started) return;
+  async start() {
+    if (this.started || this.starting) return;
+    if (this.ageGate?.isOpen || this.potPanel?.isOpen) return;
+    this.starting = true;
+    if (this.mode === 'paid') {
+      const ready = await this.ensurePaidReady(true);
+      if (!ready) { this.starting = false; return; }
+      if (!hasAgeAcceptance(connectedAccount())) { this.starting = false; return; }
+      const weekly = currentWeekly();
+      const paid = await payPaidEntry(weekly.weekId);
+      if (!paid.ok) {
+        if (this.walletNote) this.walletNote.setText(paid.error || 'Paid entry did not go through.');
+        this.starting = false;
+        return;
+      }
+    }
     this.started = true;
     saveVehicleId(this.vehicleId);
-    const weekly = this.mode === 'weekly' ? currentWeekly() : null;
+    const competitive = this.mode === 'weekly' || this.mode === 'paid';
+    const weekly = competitive ? currentWeekly() : null;
     this.scene.start('Game', {
       vehicleId: this.vehicleId,
-      mode: this.mode,
+      mode: competitive ? 'weekly' : 'practice',
+      paid: this.mode === 'paid',
       seed: weekly ? weekly.seed : randomSeed(),
       weekId: weekly ? weekly.weekId : null,
     });
