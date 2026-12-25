@@ -15,6 +15,9 @@ import UIScene from './scenes/UIScene.js';
 import { audio } from './systems/Audio.js';
 import { injectGoatCounter } from './launch.js';
 import { demoOn } from './demo.js';
+import { startInputRuntime } from './input/runtime.js';
+import { bootTouchOverlay } from './ui/TouchOverlay.js';
+import './ui/touchOverlay.css';
 
 const config = {
   type: Phaser.AUTO,
@@ -29,14 +32,22 @@ const config = {
     autoCenter: Phaser.Scale.CENTER_BOTH,
   },
 
-  // 1 mouse + 3 touch pointers (steer with one finger, hold DRIFT with another).
-  input: { activePointers: 3 },
+  // Extra pointers so a two-thumb layout can hold steer, drift, and gun together.
+  input: { activePointers: 6 },
 
   scene: [BootScene, TitleScene, GameScene, UIScene],
 };
 
 const game = new Phaser.Game(config);
 audio.install(game);
+startInputRuntime();
+bootTouchOverlay();
+
+const refit = () => {
+  try { game.scale.refresh(); } catch (e) { /* ignore */ }
+};
+window.addEventListener('resize', refit);
+window.addEventListener('orientationchange', () => setTimeout(refit, 80));
 
 if (demoOn()) {
   try { document.title = 'Getaway Demo'; } catch (e) { /* ignore */ }

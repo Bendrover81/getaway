@@ -15,6 +15,7 @@
 import { bus } from './bus.js';
 import { clamp, damp } from '../utils/math.js';
 import { matchesAction, menuIsOpen } from '../input/bindings.js';
+import { onPadFrame } from '../input/runtime.js';
 
 const MUTE_KEY = 'getaway.muted';
 const MASTER = 0.74;
@@ -155,6 +156,12 @@ class SoundManager {
     window.audio = this;
     window.addEventListener('keydown', (e) => this.onKey(e), true);
     window.addEventListener('pointerdown', () => this.onPointer(), true);
+    this.padMuteWas = false;
+    onPadFrame((pad) => {
+      const down = !!pad?.mute;
+      if (down && !this.padMuteWas && !menuIsOpen()) this.toggleMute();
+      this.padMuteWas = down;
+    });
     bus.on('launch', (o) => this.onLaunch(o && o.stage));
     bus.on('pickup', (o) => this.pickup(o && o.type));
     bus.on('copKill', (o) => this.copDown(o && o.kind));

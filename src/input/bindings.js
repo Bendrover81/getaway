@@ -1,26 +1,28 @@
 // ---------------------------------------------------------------------------
-// bindings.js  -  Keyboard bindings saved per player in localStorage.
+// bindings.js  -  Keyboard and controller bindings saved per player.
 //
 // Every action has one primary key. A few defaults also keep a second key
 // (Shift turbo, Esc pause, 1/2/4 for the old gear row) until something else
-// claims that key. Two actions never share a key.
+// claims that key. Two actions never share a key: picking a used key swaps
+// the two actions so neither is left unbound.
 // ---------------------------------------------------------------------------
 
 const STORAGE_KEY = 'getaway.controls';
+const PAD_STORAGE_KEY = 'getaway.controls.pad';
 
 export const ACTIONS = [
-  { id: 'gas', label: 'Gas', def: 'UP' },
-  { id: 'brake', label: 'Brake', def: 'DOWN' },
-  { id: 'left', label: 'Steer left', def: 'LEFT' },
-  { id: 'right', label: 'Steer right', def: 'RIGHT' },
-  { id: 'drift', label: 'Drift', def: 'SPACE' },
-  { id: 'oil', label: 'Oil', def: 'A' },
-  { id: 'spikes', label: 'Spikes', def: 'S' },
-  { id: 'turbo', label: 'Turbo', def: 'D' },
-  { id: 'gun', label: 'Gun', def: 'F' },
-  { id: 'pause', label: 'Pause', def: 'P' },
-  { id: 'restart', label: 'Restart', def: 'Y' },
-  { id: 'mute', label: 'Mute', def: 'M' },
+  { id: 'gas', label: 'Gas', def: 'UP', pad: 12 },
+  { id: 'brake', label: 'Brake', def: 'DOWN', pad: 6 },
+  { id: 'left', label: 'Steer left', def: 'LEFT', pad: 14 },
+  { id: 'right', label: 'Steer right', def: 'RIGHT', pad: 15 },
+  { id: 'drift', label: 'Drift', def: 'SPACE', pad: 0 },
+  { id: 'oil', label: 'Oil', def: 'A', pad: 2 },
+  { id: 'spikes', label: 'Spikes', def: 'S', pad: 3 },
+  { id: 'turbo', label: 'Turbo', def: 'D', pad: 5 },
+  { id: 'gun', label: 'Gun (hold)', def: 'F', pad: 4 },
+  { id: 'pause', label: 'Pause', def: 'P', pad: 9 },
+  { id: 'restart', label: 'Restart', def: 'Y', pad: 8 },
+  { id: 'mute', label: 'Mute', def: 'M', pad: null },
 ];
 
 // Extra default keys. Dropped automatically if any primary binding takes them.
@@ -30,6 +32,12 @@ const EXTRAS = {
   oil: ['ONE'],
   spikes: ['TWO'],
   gun: ['FOUR'],
+};
+
+// Extra default controller buttons. Same rule as extra keys.
+const PAD_EXTRAS = {
+  brake: [1, 13],
+  turbo: [7],
 };
 
 const RESERVED = new Set(['CTRL', 'ALT', 'META']);
@@ -56,12 +64,19 @@ const SHORT = {
   FIVE: '5', SIX: '6', SEVEN: '7', EIGHT: '8', NINE: '9',
 };
 
+export const PAD_BUTTONS = {
+  0: 'A', 1: 'B', 2: 'X', 3: 'Y',
+  4: 'LB', 5: 'RB', 6: 'LT', 7: 'RT',
+  8: 'BACK', 9: 'START', 10: 'LS', 11: 'RS',
+  12: 'D-UP', 13: 'D-DOWN', 14: 'D-LEFT', 15: 'D-RIGHT',
+};
+
 const listeners = new Set();
 let menus = 0;
 let capturing = false;
 
-function readRaw() {
-  try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); } catch (e) { return {}; }
+function readRaw(key) {
+  try { return JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) { return {}; }
 }
 
 function defaults() {
@@ -70,22 +85,58 @@ function defaults() {
   return map;
 }
 
+function padDefaults() {
+  const map = {};
+  for (const a of ACTIONS) map[a.id] = a.pad;
+  return map;
+}
+
+function validPad(n) {
+  return Number.isInteger(n) && n >= 0 && n <= 15;
+}
+
 export function loadBindings() {
-  const raw = readRaw();
+  const raw = readRaw(STORAGE_KEY);
   const map = {};
   const used = new Set();
   for (const a of ACTIONS) {
     let key = ALLOWED.has(raw[a.id]) ? raw[a.id] : a.def;
     if (used.has(key)) key = a.def;
-    if (used.has(key)) key = a.def;
+    if (used.has(key)) {
+      key = [...ALLOWED].find((k) => !used.has(k) && !RESERVED.has(k)) || a.def;
+    }
     used.add(key);
     map[a.id] = key;
   }
   return map;
 }
 
+export function loadPadBindings() {
+  const raw = readRaw(PAD_STORAGE_KEY);
+  const map = {};
+  const used = new Set();
+  for (const a of ACTIONS) {
+    let btn = raw[a.id] === null ? null : (validPad(raw[a.id]) ? raw[a.id] : a.pad);
+    if (btn != null && used.has(btn)) btn = a.pad;
+    if (btn != null && used.has(btn)) btn = null;
+    if (btn != null) used.add(btn);
+    map[a.id] = btn;
+  }
+  return map;
+}
+
 function save(map) {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(map)); } catch (e) { /* private mode */ }
+  notify();
+}
+
+function savePad(map) {
+  try { localStorage.setItem(PAD_STORAGE_KEY, JSON.stringify(map)); } catch (e) { /* private mode */ }
+  notify();
+}
+
+function notify() {
+  const map = loadBindings();
   for (const fn of listeners) fn(map);
 }
 
@@ -98,9 +149,18 @@ export function primaryKey(id) {
   return loadBindings()[id];
 }
 
+export function primaryPad(id) {
+  return loadPadBindings()[id];
+}
+
 export function keyLabel(code) {
   if (!code) return '—';
   return SHORT[code] || code;
+}
+
+export function padLabel(btn) {
+  if (btn == null || btn === '') return '—';
+  return PAD_BUTTONS[btn] || `B${btn}`;
 }
 
 export function keysFor(id) {
@@ -111,33 +171,96 @@ export function keysFor(id) {
   return [primary, ...extras];
 }
 
+export function padsFor(id) {
+  const map = loadPadBindings();
+  const taken = new Set(Object.values(map).filter((v) => v != null));
+  const primary = map[id];
+  const extras = (PAD_EXTRAS[id] || []).filter((b) => b !== primary && !taken.has(b));
+  const out = [];
+  if (primary != null) out.push(primary);
+  out.push(...extras);
+  return out;
+}
+
 export function bindingLabel(id) {
+  const keys = keysFor(id).map(keyLabel).join(' / ');
+  const pads = padsFor(id).map(padLabel);
+  return pads.length ? `${keys}  ·  ${pads.join(' / ')}` : keys;
+}
+
+export function hudBindingLabel(id) {
+  const key = keyLabel(primaryKey(id));
+  const pad = primaryPad(id);
+  return pad == null ? key : `${key}·${padLabel(pad)}`;
+}
+
+export function keyBindingLabel(id) {
   return keysFor(id).map(keyLabel).join(' / ');
+}
+
+export function padBindingLabel(id) {
+  const pads = padsFor(id).map(padLabel);
+  return pads.length ? pads.join(' / ') : '—';
 }
 
 export function isPrimary(code) {
   return Object.values(loadBindings()).includes(code);
 }
 
+function ownerOfKey(map, code, exceptId) {
+  for (const a of ACTIONS) {
+    if (a.id !== exceptId && map[a.id] === code) return a.id;
+  }
+  return null;
+}
+
+function ownerOfPad(map, btn, exceptId) {
+  for (const a of ACTIONS) {
+    if (a.id !== exceptId && map[a.id] === btn) return a.id;
+  }
+  return null;
+}
+
 /**
- * Bind `code` to `id`. Rejects reserved modifiers and keys already used as
- * another action's primary. Taking a default extra (Shift, Esc, 1/2/4) just
- * removes that extra from the old action.
+ * Bind `code` to `id`. Reserved modifiers are refused. If another action
+ * already owns the key, the two actions swap so neither is left unbound.
  */
 export function setBinding(id, code) {
+  if (!ACTIONS.some((a) => a.id === id)) return { ok: false, reason: 'unknown' };
   if (!ALLOWED.has(code) || RESERVED.has(code)) return { ok: false, reason: 'reserved' };
   const map = loadBindings();
-  for (const a of ACTIONS) {
-    if (a.id !== id && map[a.id] === code) return { ok: false, reason: 'duplicate', other: a.label };
-  }
+  const prev = map[id];
+  if (prev === code) return { ok: true, swapped: null };
+  const other = ownerOfKey(map, code, id);
   map[id] = code;
+  if (other) map[other] = prev;
   save(map);
-  return { ok: true };
+  return { ok: true, swapped: other };
+}
+
+export function setPadBinding(id, btn) {
+  if (!ACTIONS.some((a) => a.id === id)) return { ok: false, reason: 'unknown' };
+  if (btn != null && !validPad(btn)) return { ok: false, reason: 'reserved' };
+  const map = loadPadBindings();
+  const prev = map[id];
+  if (prev === btn) return { ok: true, swapped: null };
+  const other = btn == null ? null : ownerOfPad(map, btn, id);
+  map[id] = btn;
+  if (other) map[other] = prev;
+  savePad(map);
+  return { ok: true, swapped: other };
 }
 
 export function resetBindings() {
   const map = defaults();
   save(map);
+  savePad(padDefaults());
+  return map;
+}
+
+export function resetPadBindings() {
+  const map = padDefaults();
+  savePad(map);
   return map;
 }
 

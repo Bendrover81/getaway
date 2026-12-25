@@ -28,8 +28,10 @@ import { currentWeekly } from '../sim/weekly.js';
 import { randomSeed } from '../sim/rng.js';
 import { FIXED_DT, MAX_STEPS_PER_FRAME, TICK_HZ } from '../sim/clock.js';
 import { clearDrivingTouch, touchState } from '../input/touchState.js';
-import { pollGamepad } from '../input/gamepad.js';
 import { keysFor, onBindingsChange, matchesAction, menuIsOpen, codeFromEvent, isPrimary } from '../input/bindings.js';
+import { composeInput } from '../input/compose.js';
+import { currentPad } from '../input/runtime.js';
+import { refreshTouchOverlay, setTouchPauseHandler, layoutEditOn } from '../ui/TouchOverlay.js';
 import { clamp, rand } from '../utils/math.js';
 import { submitCompletedRun, submitSnapshot } from '../chain/submit.js';
 import { demoOn } from '../demo.js';
@@ -117,6 +119,11 @@ export default class GameScene extends Phaser.Scene {
     this.lastSkid = { x: this.player.x, y: this.player.y };
 
     this.setupKeyboard();
+    this.padWas = { pause: false, restart: false };
+    setTouchPauseHandler(() => {
+      if (!menuIsOpen() && !layoutEditOn()) this.togglePause();
+    });
+    refreshTouchOverlay({ active: true });
     audio.attach(this);
 
     if (!this.scene.isActive('UI')) this.scene.launch('UI');
@@ -159,9 +166,15 @@ export default class GameScene extends Phaser.Scene {
 
   // =========================================================================
   update(time, delta) {
+    this.pollPadMeta();
+    const ui = this.scene.get('UI');
+    if (ui?.controls?.isOpen) ui.controls.tick();
+    refreshTouchOverlay({
+      active: layoutEditOn() || (!this.paused && !this.gameOver),
+    });
     if (this.paused) {
       this.tweens.prevTime = Date.now();
-      this.tickPauseClock(delta);
+      if (!layoutEditOn()) this.tickPauseClock(delta);
       return;
     }
     const frameDt = Math.min(delta, 100) / 1000;
@@ -240,6 +253,8 @@ export default class GameScene extends Phaser.Scene {
     this.events.once('shutdown', () => {
       kb.off('keydown', this.onAnyKey);
       if (this.offBindings) this.offBindings();
+      setTouchPauseHandler(null);
+      refreshTouchOverlay({ active: false });
       audio.onSceneEnd();
     });
   }
@@ -370,25 +385,35 @@ export default class GameScene extends Phaser.Scene {
     });
   }
 
-  /** Combine keyboard + touch into one simple input object for the car. */
+  pollPadMeta() {
+    if (menuIsOpen() || layoutEditOn()) return;
+    const pad = currentPad();
+    const pause = !!pad.pause;
+    const restart = !!pad.restart;
+    if (pause && !this.padWas?.pause) this.togglePause();
+    if (restart && !this.padWas?.restart) this.restartRun();
+    this.padWas = { pause, restart };
+  }
+
+  /** Combine keyboard + touch + controller into one simple input object for the car. */
   readInput() {
     if (this.sim?.gameOver) return { throttle: false, brake: false, steer: 0, handbrake: false, turbo: false, oil: false, spikes: false, gun: false };
     const down = (keys) => keys.some((k) => k.isDown);
-    const pad = pollGamepad(1 / 60);
-    let steer = 0;
-    if (down(this.keys.left) || touchState.left || pad.steer < 0) steer -= 1;
-    if (down(this.keys.right) || touchState.right || pad.steer > 0) steer += 1;
-    const brake = down(this.keys.down) || pad.brake;
-    return {
-      steer,
-      brake,
-      throttle: down(this.keys.up) || pad.throttle || (touchState.any && !brake),
-      handbrake: down(this.keys.handbrake) || touchState.handbrake || pad.handbrake,
-      turbo: down(this.keys.turbo) || touchState.turbo || pad.turbo,
-      oil: down(this.keys.useOil) || !!touchState.useOil || pad.oil,
-      spikes: down(this.keys.useSpikes) || !!touchState.useSpikes || pad.spikes,
-      gun: down(this.keys.shoot) || !!touchState.shoot || pad.gun,
-    };
+    return composeInput({
+      keys: {
+        throttle: down(this.keys.up),
+        brake: down(this.keys.down),
+        left: down(this.keys.left),
+        right: down(this.keys.right),
+        drift: down(this.keys.handbrake),
+        turbo: down(this.keys.turbo),
+        oil: down(this.keys.useOil),
+        spikes: down(this.keys.useSpikes),
+        gun: down(this.keys.shoot),
+      },
+      touch: touchState,
+      pad: currentPad(),
+    });
   }
 
   tickPauseClock(delta) {
@@ -492,7 +517,9 @@ export default class GameScene extends Phaser.Scene {
   updateGear() {
     const map = [['useOil', 'oil', 'OIL'], ['useSpikes', 'spikes', 'SPIKES'], ['shoot', 'ammo', 'AMMO']];
     for (const [k, item, label] of map) {
-      const down = this.keys[k].some((key) => key.isDown) || !!touchState[k];
+      const pad = currentPad();
+      const padDown = k === 'useOil' ? pad.oil : k === 'useSpikes' ? pad.spikes : pad.gun;
+      const down = this.keys[k].some((key) => key.isDown) || !!touchState[k] || !!padDown;
       const pressed = down && !this.gearWasDown?.[k];
       (this.gearWasDown ??= {})[k] = down;
       // the gun auto-repeats while held (cooldown limits it)

@@ -16,10 +16,9 @@ import { isColourblind, toggleColourblind, quality, toggleQuality, CB, formatSco
 import { pickupTex } from '../objects/Pickup.js';
 import { createPlate } from '../art/plate.js';
 import { clearDrivingTouch, touchState } from '../input/touchState.js';
-import { gamepadActive, pollGamepad } from '../input/gamepad.js';
-import { loadTouchMode, touchOverlayVisible } from '../input/touchOverlay.js';
 import ControlsMenu from '../ui/ControlsMenu.js';
-import { bindingLabel, controlsHint, keyLabel, primaryKey, onBindingsChange } from '../input/bindings.js';
+import { bindingLabel, controlsHint, hudBindingLabel, onBindingsChange } from '../input/bindings.js';
+import { touchOverlayVisible, layoutEditOn, refreshTouchOverlay } from '../ui/TouchOverlay.js';
 import { clamp, lerp, rand } from '../utils/math.js';
 import WalletBar from '../ui/WalletBar.js';
 import PotPanel from '../ui/PotPanel.js';
@@ -206,7 +205,7 @@ export default class UIScene extends Phaser.Scene {
     this.input.on('pointerdown', (pointer) => this.onPointerDown(pointer));
 
     this.showTouch = !!(this.sys.game.device.input.touch) || /[?&]touch/.test(location.search);
-    this.touchForced = /[?&]touch/.test(location.search);
+    refreshTouchOverlay({ active: true });
     this.pendingOver = 0;
   }
 
@@ -246,6 +245,10 @@ export default class UIScene extends Phaser.Scene {
   update(time, delta) {
     const dt = Math.min(delta, 50) / 1000;
     this.readTouch();
+    if (this.controls?.isOpen) this.controls.tick();
+    refreshTouchOverlay({
+      active: layoutEditOn() || (!!this.game_?.ready && !this.game_?.paused && !this.game_?.gameOver),
+    });
 
     const g = this.game_;
     if (!g || !g.ready || !g.player) return;
@@ -253,7 +256,7 @@ export default class UIScene extends Phaser.Scene {
     this.vanScreenY = s.vanScreenY;
     this.syncPauseChrome(s);
     this.drawMuteButton();
-    const showWallet = competitiveUiOn() && !!(s.paused || s.gameOver);
+    const showWallet = competitiveUiOn() && !!(s.paused || s.gameOver) && !layoutEditOn();
     if (this.walletBar) {
       for (const node of this.walletBar.nodes || []) node.setVisible(showWallet);
     }
@@ -289,17 +292,6 @@ export default class UIScene extends Phaser.Scene {
   }
 
   // ---- touch ---------------------------------------------------------------
-  overlayVisible() {
-    pollGamepad(1 / 60);
-    return touchOverlayVisible({
-      touchDevice: !!(this.sys.game.device.input.touch),
-      touchForced: !!this.touchForced,
-      touchUsed: !!touchState.used,
-      gamepadActive: gamepadActive(),
-      mode: loadTouchMode(),
-    });
-  }
-
   readTouch() {
     this.releaseSwallowed();
     // While the run is frozen, a finger on the screen must not become gas on resume.
@@ -307,52 +299,20 @@ export default class UIScene extends Phaser.Scene {
       clearDrivingTouch();
       return;
     }
-    let left = false, right = false, hb = false, tb = false, any = false;
+    // The viewport overlay owns driving fingers when it is on screen.
+    if (touchOverlayVisible() || layoutEditOn()) return;
     const pointers = this.input.manager.pointers.slice(1); // 0 = mouse
-    const inBtn = (p, b) => (p.x - b.x) ** 2 + (p.y - b.y) ** 2 <= (b.r + 14) ** 2;
-    const gear = { useOil: false, useSpikes: false, shoot: false };
     for (const p of pointers) {
       if (!p.isDown) continue;
       touchState.used = true;
-      // Pause / resume / restart are buttons, not the pedal.
-      if (this.swallowed?.has(p.id)) continue;
-      if (this.pauseBtn?.visible && this.hits(p, this.pauseBtnBounds, 14)) continue;
-      if (this.hits(p, MUTE_BTN, 10)) continue;
-      if (this.pauseOverlay?.visible && (this.hits(p, this.resumeBounds) || this.hits(p, this.restartBounds))) continue;
-      any = true;
-      // inventory boxes are touch buttons (oil, spikes, turbo hold, gun)
-      const gi = (this.invItems || []).findIndex((it) => Math.abs(p.x - it.icon.x) < 48 && p.y > it.icon.y - 40 && p.y < it.icon.y + 50);
-      if (gi >= 0) {
-        const it = this.invItems[gi];
-        if (it.kind === 'turbo') tb = true;
-        else gear[it.action] = true;
-        continue;
-      }
-      if (inBtn(p, BTN_DRIFT)) hb = true;
-      else if (inBtn(p, BTN_TURBO)) tb = true;
-      else if (p.x < W / 2) left = true;
-      else right = true;
     }
-    touchState.left = left; touchState.right = right;
-    touchState.handbrake = hb; touchState.turbo = tb; touchState.any = any;
-    Object.assign(touchState, gear);
   }
 
   drawTouchButtons() {
     const g = this.btnG;
     g.clear();
-    const show = this.overlayVisible();
-    BTN_DRIFT.text?.setVisible(show);
-    BTN_TURBO.text?.setVisible(show);
-    if (!show) return;
-    const draw = (b, color, label, down) => {
-      g.fillStyle(color, down ? 0.55 : 0.25).fillCircle(b.x, b.y, b.r);
-      g.lineStyle(4, color, 0.9).strokeCircle(b.x, b.y, b.r);
-      if (!b.text) b.text = this.add.text(b.x, b.y, label, { fontFamily: FONT, fontSize: '24px', fontStyle: 'bold', color: '#fff', stroke: '#000', strokeThickness: 4 }).setOrigin(0.5).setDepth(7);
-      b.text.setVisible(true);
-    };
-    draw(BTN_DRIFT, 0xffb02e, 'DRIFT', touchState.handbrake);
-    draw(BTN_TURBO, 0x4fc3ff, 'TURBO', touchState.turbo);
+    if (BTN_DRIFT.text) BTN_DRIFT.text.setVisible(false);
+    if (BTN_TURBO.text) BTN_TURBO.text.setVisible(false);
   }
 
   // ---- speed lines, turbo streaks, danger glow ------------------------------
@@ -501,9 +461,11 @@ export default class UIScene extends Phaser.Scene {
     this.speedText.setColor(s.turboActive ? '#ffffff' : s.belowPace ? '#ff8a80' : '#ffffff');
     this.unitText.setText('KM/H');
     this.paceLabel.setText(`PACE ${s.paceKmh}`).setColor(s.belowPace ? '#ff5a4d' : '#9be7a8');
+    if (this.turboLabel) this.turboLabel.setText(`TURBO  [${hudBindingLabel('turbo')}]`);
 
-    this.scoreText.setText(formatScore(s.score));
-    this.distText.setText(`${s.distM} m`);
+    const scoreX = touchOverlayVisible() ? W - 168 : W - 24;
+    this.scoreText.setX(scoreX).setText(formatScore(s.score));
+    this.distText.setX(scoreX).setText(`${s.distM} m`);
     if (this.lapText) {
       const mult = s.lapMult || 1;
       const multLabel = Number.isInteger(mult) ? `x${mult}` : `x${mult.toFixed(1)}`;
@@ -516,8 +478,8 @@ export default class UIScene extends Phaser.Scene {
       else if (s.mode === 'weekly') this.modeText.setText('WEEKLY SEED');
       else this.modeText.setText('PRACTICE');
     }
-    this.bestText.setText(`BEST ${formatScore(s.best)}`);
-    this.killText.setText(s.copKills ? `COPS DOWN ${s.copKills}` : '');
+    this.bestText.setX(scoreX).setText(`BEST ${formatScore(s.best)}`);
+    this.killText.setX(scoreX).setText(s.copKills ? `COPS DOWN ${s.copKills}` : '');
     const bg = this.boxG; bg.clear();
     if (s.boxT > 0.05 && !s.gameOver) {
       const f = clamp(s.boxT / s.bustTime, 0, 1);
@@ -833,9 +795,9 @@ export default class UIScene extends Phaser.Scene {
   syncPauseChrome(s) {
     const paused = !!s?.paused && !s?.gameOver;
     const menu = !!this.controls?.isOpen;
-    if (this.pauseOverlay) this.pauseOverlay.setVisible(paused && !menu);
+    if (this.pauseOverlay) this.pauseOverlay.setVisible(paused && !menu && !layoutEditOn());
     if (this.banner && paused) this.banner.setVisible(false);
-    if (this.pauseBtn) this.pauseBtn.setVisible(!s?.paused && !s?.gameOver);
+    if (this.pauseBtn) this.pauseBtn.setVisible(!s?.paused && !s?.gameOver && !touchOverlayVisible());
     if (this.cbLabel) this.cbLabel.setText(`COLOURBLIND MODE   ${isColourblind() ? 'ON' : 'OFF'}`);
     if (this.qualityLabel) this.qualityLabel.setText(`DETAIL   ${quality() === 'low' ? 'LOW' : 'HIGH'}`);
     if (this.resumeKeyText) this.resumeKeyText.setText(bindingLabel('pause'));
@@ -1189,7 +1151,7 @@ UIScene.prototype.drawInventory = function (s) {
       if (frac > 0.01) g.fillStyle(meter, 1).fillRoundedRect(bx, by, Math.max(2, bw * frac), bh, 2);
       it.icon.setAlpha(hot ? 1 : 0.45);
       it.count.setText(String(Math.round(frac * 100))).setColor(active ? '#ffffff' : ready ? '#9be7ff' : '#9aa0a8').setAlpha(1);
-      it.lab.setText(`[${keyLabel(primaryKey('turbo'))}] ${it.label}`).setAlpha(hot ? 1 : 0.55);
+      it.lab.setText(`[${hudBindingLabel('turbo')}] ${it.label}`).setAlpha(hot ? 1 : 0.55);
       continue;
     }
     const n = inv[it.key] ?? 0;
@@ -1197,7 +1159,7 @@ UIScene.prototype.drawInventory = function (s) {
     g.lineStyle(2, n > 0 ? 0xffd84a : 0x6a6070, n > 0 ? 0.9 : 0.5); g.strokeRoundedRect(x - 44, y - 32, 88, 74, 10);
     it.icon.setAlpha(n > 0 ? 1 : 0.45);
     it.count.setText(String(n)).setColor('#ffffff').setAlpha(n > 0 ? 1 : 0.5);
-    it.lab.setText(`[${keyLabel(primaryKey(it.key === 'ammo' ? 'gun' : it.key))}] ${it.label}`);
+    it.lab.setText(`[${hudBindingLabel(it.key === 'ammo' ? 'gun' : it.key)}] ${it.label}`);
     it.lab.setAlpha(n > 0 ? 1 : 0.55);
   }
 };
