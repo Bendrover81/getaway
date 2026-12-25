@@ -12,8 +12,8 @@
 //   * Gun: shoots the nearest cop alongside (limited ammo, short cooldown).
 //     Gun kills score more than drop kills.
 // ---------------------------------------------------------------------------
-import Phaser from 'phaser';
 import { COPS, CAR } from '../config.js';
+import { simChance, simRand } from '../sim/rng.js';
 import CopCar from '../objects/CopCar.js';
 import { COP_ORDER, copVariant } from '../vehicles.js';
 import { roadAngle } from '../world/RoadPath.js';
@@ -226,8 +226,8 @@ export default class CopManager {
   // Cop takes a shot at you
   copShoots(c, game) {
     const p = game.player;
-    const hit = chance(COPS.shotHitChance);
-    const tx = p.x + (hit ? rand(-10, 10) : rand(-60, 60)), ty = p.y + (hit ? rand(-25, 25) : rand(-90, 90));
+    const hit = simChance(COPS.shotHitChance);
+    const tx = p.x + (hit ? simRand(-10, 10) : simRand(-60, 60)), ty = p.y + (hit ? simRand(-25, 25) : simRand(-90, 90));
     this.tracer(c.x, c.y - 8, tx, ty, 0xff5544);
     this.flash(c.x + Math.sign(p.x - c.x) * 22, c.y - 8, 0xffaa66);
     if (hit && p.takeHit({ damage: COPS.shotDamage, speedLoss: 0, x: c.x, y: c.y, cop: true, soft: true })) {
@@ -338,8 +338,8 @@ export default class CopManager {
     this.gunCooldown = COPS.gunCooldown;
     const side = Math.sign(best.x - p.x) || 1;
     const mx = p.x + side * 28, my = p.y - 4;
-    const hit = chance(COPS.gunHitChance);
-    const tx = best.x + (hit ? rand(-8, 8) : rand(-40, 40)), ty = best.y + (hit ? rand(-20, 20) : rand(-60, 60));
+    const hit = simChance(COPS.gunHitChance);
+    const tx = best.x + (hit ? simRand(-8, 8) : simRand(-40, 40)), ty = best.y + (hit ? simRand(-20, 20) : simRand(-60, 60));
     const ang = Math.atan2(ty - my, tx - mx) * (180 / Math.PI);
     this.tracer(mx, my, tx, ty, 0xffe066);
     this.muzzle(mx, my, ang);
@@ -357,13 +357,13 @@ export default class CopManager {
   tracer(x1, y1, x2, y2, color) { this.tracers.push({ x1, y1, x2, y2, color, life: 0.13 }); }
 
   muzzle(x, y, angle) {
-    const star = this.scene.add.image(x, y, 'muzzle').setDepth(33).setBlendMode(Phaser.BlendModes.ADD).setAngle(angle).setScale(0.35);
+    const star = this.scene.add.image(x, y, 'muzzle').setDepth(33).setBlendMode(1).setAngle(angle).setScale(0.35);
     this.scene.tweens.add({ targets: star, alpha: 0, scale: 1.35, duration: 90, onComplete: () => star.destroy() });
     const gun = this.scene.add.image(x, y, 'side-gun').setDepth(22).setAngle(angle).setScale(0.7);
     this.scene.tweens.add({ targets: gun, alpha: 0, x: x - Math.cos(angle * Math.PI / 180) * 6, duration: 110, delay: 30, onComplete: () => gun.destroy() });
     const rad = angle * Math.PI / 180;
     for (let i = 0; i < 4; i++) {
-      const spark = this.scene.add.image(x, y, 'spark').setDepth(32).setBlendMode(Phaser.BlendModes.ADD).setTint(0xffe07a).setScale(0.6);
+      const spark = this.scene.add.image(x, y, 'spark').setDepth(32).setBlendMode(1).setTint(0xffe07a).setScale(0.6);
       this.scene.tweens.add({
         targets: spark,
         x: x + Math.cos(rad) * rand(12, 36) + rand(-8, 8),
@@ -374,7 +374,7 @@ export default class CopManager {
   }
 
   flash(x, y, color) {
-    const img = this.scene.add.image(x, y, 'puff').setDepth(31).setBlendMode(Phaser.BlendModes.ADD).setTint(color).setScale(1.8);
+    const img = this.scene.add.image(x, y, 'puff').setDepth(31).setBlendMode(1).setTint(color).setScale(1.8);
     this.scene.tweens.add({ targets: img, alpha: 0, scale: 0.6, duration: 120, onComplete: () => img.destroy() });
   }
 

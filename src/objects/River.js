@@ -7,10 +7,10 @@
 // and sometimes one snaps its jaws. If the player is in the water and not
 // airborne, the crocs lunge and the run ends: TAKEN BY CROCS.
 // ---------------------------------------------------------------------------
-import Phaser from 'phaser';
 import { ROAD_HALF, RIVER, OUTBACK } from '../config.js';
 import { centerX } from '../world/RoadPath.js';
-import { rand, randInt, pick } from '../utils/math.js';
+import { rand } from '../utils/math.js';
+import { simRand, simRandom } from '../sim/rng.js';
 
 export default class River {
   constructor(scene, d) {
@@ -20,8 +20,8 @@ export default class River {
     this.crocs = [];
     for (const side of [-1, 1]) {
       for (let i = 0; i < RIVER.crocCount; i++) {
-        const off = side * (ROAD_HALF + 70 + i * 150 + rand(-30, 30));
-        const dd = d + rand(-RIVER.waterWidth * 0.3, RIVER.waterWidth * 0.3);
+        const off = side * (ROAD_HALF + 70 + i * 150 + simRand(-30, 30));
+        const dd = d + simRand(-RIVER.waterWidth * 0.3, RIVER.waterWidth * 0.3);
         const img = scene.add.image(0, 0, 'croc-eyes').setDepth(6).setAlpha(0);
         this.crocs.push({
           img, side, off, dd,
@@ -52,7 +52,7 @@ export default class River {
           this.scene.tweens.add({ targets: c.img, alpha: 0, duration: 400 });
         } else {
           c.visible = true;
-          c.snapping = Math.random() < 0.3;
+          c.snapping = simRandom() < 0.3;
           c.timer = rand(1.0, 2.2);
           c.img.setTexture(c.snapping ? 'croc-open' : 'croc-eyes');
           c.img.setScale(c.snapping ? 0.7 : 1);

@@ -8,12 +8,12 @@
 // Low detail (settings.lowQuality) cuts the particle budget and skips the
 // heat-haze bands. Headlights and the night veil live in Lighting.js.
 // ---------------------------------------------------------------------------
-import Phaser from 'phaser';
 import { WEATHER } from '../config.js';
 import { zoneAt } from './Zones.js';
 import { lowQuality } from '../systems/settings.js';
 import { audio } from '../systems/Audio.js';
 import { clamp, rand, chance } from '../utils/math.js';
+import { simRand, simChance, simRandom } from '../sim/rng.js';
 
 export default class Weather {
   constructor(scene) {
@@ -29,7 +29,7 @@ export default class Weather {
     this.acc = 0;
     this.overlay = scene.add.graphics().setScrollFactor(0).setDepth(46);
     this.flashRect = scene.add.rectangle(640, 360, 1400, 800, 0xfff6e0, 0)
-      .setScrollFactor(0).setDepth(47).setBlendMode(Phaser.BlendModes.ADD);
+      .setScrollFactor(0).setDepth(47).setBlendMode(1);
   }
 
   update(dt, game) {
@@ -47,7 +47,7 @@ export default class Weather {
     if (this.kind === 'dust') {
       this.dust(dt, game, low, this.storm > 0.4 ? 16 : 7);
       this.storm = Math.max(0, this.storm - dt);
-      if (this.storm <= 0 && chance(dt * 0.045)) this.storm = rand(5, 8);
+      if (this.storm <= 0 && simChance(dt * 0.045)) this.storm = simRand(5, 8);
       if (this.storm > 0.4) slick = WEATHER.dustGrip;
       wind += this.devilsUpdate(dt, game, low);
     } else {
@@ -72,8 +72,8 @@ export default class Weather {
       this.gustCool -= dt;
       if (this.gust <= 0 && this.gustCool <= 0) {
         this.gust = WEATHER.gustSeconds;
-        this.gustDir = chance(0.5) ? -1 : 1;
-        this.gustCool = rand(6, 11);
+        this.gustDir = simChance(0.5) ? -1 : 1;
+        this.gustCool = simRand(6, 11);
         audio.gust();
       }
     } else if (this.kind === 'haze') {
@@ -195,20 +195,20 @@ export default class Weather {
   devilsUpdate(dt, game, low) {
     const p = game.player;
     let push = 0;
-    if (!low && this.devils.length < 1 && chance(dt * 0.15)) {
-      const side = chance(0.5) ? -1 : 1;
+    if (!low && this.devils.length < 1 && simChance(dt * 0.15)) {
+      const side = simChance(0.5) ? -1 : 1;
       this.devils.push({
-        x: p.x + side * rand(280, 700),
-        d: p.d + rand(200, 900),
-        vx: -side * rand(40, 90),
-        life: rand(3.5, 6),
-        spin: Math.random() * 6,
+        x: p.x + side * simRand(280, 700),
+        d: p.d + simRand(200, 900),
+        vx: -side * simRand(40, 90),
+        life: simRand(3.5, 6),
+        spin: simRandom() * 6,
       });
     }
     for (let i = this.devils.length - 1; i >= 0; i--) {
       const dv = this.devils[i];
       dv.life -= dt;
-      dv.d += rand(20, 80) * dt;
+      dv.d += simRand(20, 80) * dt;
       dv.x += dv.vx * dt;
       dv.spin += dt * 5;
       if (dv.life <= 0) {

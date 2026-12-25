@@ -7,33 +7,26 @@
 // The HUD lives in UIScene (it asks us for `hudState()` every frame).
 // ---------------------------------------------------------------------------
 import Phaser from 'phaser';
-import { GAME_WIDTH, GAME_HEIGHT, CAR, DRIFT, OFFROAD, AIR, SPAWN, HUD, COLORS, TURBO, PURSUIT, OUTBACK, RIVER, ROAD_HALF, LIGHT, POTHOLE, LAUNCH, PICKUP, COPS, STARTER, TRAFFIC_WARN, LAP, ZONE_LEN, BOSS } from '../config.js';
-import EnemyManager from '../systems/EnemyManager.js';
-import BossFight from '../systems/BossFight.js';
+import { GAME_WIDTH, GAME_HEIGHT, CAR, DRIFT, OFFROAD, HUD, COLORS, PURSUIT, RIVER, ROAD_HALF, LIGHT, COPS, TRAFFIC_WARN, PAUSE, GAME_VERSION } from '../config.js';
 import { zoneOrdinal } from '../world/Zones.js';
-import CopManager from '../systems/CopManager.js';
-import River from '../objects/River.js';
-import { zoneAt, zoneName, zoneEnd, zoneStartDistance, lapIndex, lapMultiplier } from '../world/Zones.js';
-import Weather from '../world/Weather.js';
+import { zoneAt, lapIndex } from '../world/Zones.js';
 import Lighting from '../world/Lighting.js';
-import BossGate from '../systems/BossGate.js';
 import { devOn, devZoneParam, devBossParam } from '../dev.js';
-import { centerX as cx2 } from '../world/RoadPath.js';
-import { centerX, roadAngle } from '../world/RoadPath.js';
+import { centerX, centerX as cx2 } from '../world/RoadPath.js';
 import Road from '../world/Road.js';
 import Scenery from '../world/Scenery.js';
-import Spawner from '../world/Spawner.js';
-import GetawayVehicle from '../objects/GetawayVehicle.js';
-import { PICKUP_TYPES } from '../objects/Pickup.js';
-import EntityManager from '../objects/EntityManager.js';
-import { GROUPS } from '../objects/Entity.js';
 import Particles from '../systems/Particles.js';
 import SkidMarks from '../systems/SkidMarks.js';
-import PursuitPressure from '../systems/PursuitPressure.js';
 import CameraRig from '../systems/CameraRig.js';
 import { bus } from '../systems/bus.js';
 import { audio } from '../systems/Audio.js';
 import { loadBoard, loadVehicleId, recordRun, toggleColourblind, logRun, nextRunNumber, feedbackDue } from '../systems/settings.js';
+import Simulation from '../sim/Simulation.js';
+import { InputRecorder } from '../sim/inputs.js';
+import { attachProofHash } from '../sim/proof.js';
+import { currentWeekly } from '../sim/weekly.js';
+import { randomSeed } from '../sim/rng.js';
+import { FIXED_DT, MAX_STEPS_PER_FRAME, TICK_HZ } from '../sim/clock.js';
 import { clearDrivingTouch, touchState } from '../input/touchState.js';
 import { keysFor, onBindingsChange, matchesAction, menuIsOpen, codeFromEvent, isPrimary } from '../input/bindings.js';
 import { clamp, rand } from '../utils/math.js';
@@ -49,6 +42,9 @@ export default class GameScene extends Phaser.Scene {
 
   init(data) {
     this.vehicleId = (data && data.vehicleId) || loadVehicleId();
+    this.mode = (data && data.mode) === 'weekly' ? 'weekly' : 'practice';
+    this.runSeed = (data && data.seed) || (this.mode === 'weekly' ? currentWeekly().seed : randomSeed());
+    this.weekId = this.mode === 'weekly' ? ((data && data.weekId) || currentWeekly().weekId) : null;
   }
 
   create() {
@@ -62,153 +58,122 @@ export default class GameScene extends Phaser.Scene {
     clearDrivingTouch();
     this.cameras.main.setBackgroundColor(COLORS.ground);
 
-    // --- world ---
-    this.entities = new EntityManager();       // everything that can be hit
-    this.player = new GetawayVehicle(this, centerX(0), 0, this.vehicleId);
-    this.launchActive = true;      // drag-style start: countdown, then GO
-    this.launchT = 0;
-    this.launchHeldEarly = false;  // throttle held before GO (jump start) -> no perfect bonus
-    this.runTime = 0;              // time since GO (for the quarter-mile time)
-    this.quarterMileDone = false;
-    this.inventory = { oil: STARTER.oil, spikes: STARTER.spikes, ammo: STARTER.ammo };
+    // --- world (render) ---
     this.road = new Road(this);
     this.scenery = new Scenery(this);
     this.particles = new Particles(this);
     this.skids = new SkidMarks(this);
-    this.spawner = new Spawner(this, this.entities);
-    this.camRig = new CameraRig(this, this.player);
-    this.pursuit = new PursuitPressure();       // the chase gap (keep your speed up!)
-    this.cops = new CopManager(this);           // cop cars, your drops and the gun
-    this.enemies = new EnemyManager(this);
-    this.fight = new BossFight(this);
-    this.pendingZoneBanner = false;
-    this.devBossQueued = false;
-
-    // --- rivers / zones / lap ---
-    this.rivers = [];            // River objects (crocs) keyed by distance
-    this.zone = zoneName(0);
-    this.zoneId = zoneAt(0).id;
-    this.zoneSeen = new Set();
-    this.introBanner = false;
-    this.weather = new Weather(this);
     this.lighting = new Lighting(this);
-    this.boss = new BossGate();
-    this.wet = 0;
     this.night = 0;
-    this.distScore = 0;
-    this.scoreAt = 0;
     this.pauseCount = 0;
     this.pauseMs = 0;
     this.pauseStarted = 0;
+    this.pauseBudgetMs = PAUSE.budgetSec * 1000;
+    this.pauseRemainMs = PAUSE.maxPerPauseSec * 1000;
+    this.pauseGrace = 0;
     this.askFeedback = false;
     this.runLogged = false;
+    this.simAcc = 0;
+    this.recorder = new InputRecorder();
+    this.pauseLog = [];
     this.warm = this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH * 4, GAME_HEIGHT * 4, COLORS.warmLight, LIGHT.warmAlpha)
       .setScrollFactor(0).setDepth(60).setBlendMode(Phaser.BlendModes.MULTIPLY);
 
-    // --- run state ---
-    this.gameOver = false;
-    this.driftBank = 0;      // points from finished drifts
-    this.airBank = 0;        // points from jumps
-    this.awardedRoadblocks = new Set();
-    this.awardedNear = new Set();
-    this.bonusBank = 0;      // close-call points
-    this.endReason = null;   // 'wrecked' | 'busted'
-    this.finalScore = undefined;
     this.newBest = false;
     this.board = loadBoard();
     this.best = this.board[0]?.score || 0;
     this.record = null;
-    this.lastSkid = { x: this.player.x, y: this.player.y };
     this.smokeAcc = 0;
     this.splashAcc = 0;
     this.splashSnd = 0;
     this.dustAcc = 0;
     this.flameAcc = 0;
 
+    this.sim = new Simulation({
+      scene: this,
+      seed: this.runSeed,
+      mode: this.mode,
+      vehicleId: this.vehicleId,
+      persist: true,
+      dev: devOn(),
+      startZone: devZoneParam(),
+      startBoss: devBossParam(),
+    });
+    this.bindSim();
+    this.camRig = new CameraRig(this, this.player);
+    this.sim.camRig = this.camRig;
+    this.lastSkid = { x: this.player.x, y: this.player.y };
+
     this.setupKeyboard();
-    this.setupPlayerEvents();
     audio.attach(this);
 
-    // Start the HUD scene once; it stays on top and survives restarts.
     if (!this.scene.isActive('UI')) this.scene.launch('UI');
     this.scene.bringToTop('UI');
     this.scene.get('UI').setPresentationFrozen(false);
     bus.emit('reset');
     this.time.delayedCall(0, () => { if (this.launchActive) bus.emit('launch', { stage: 0 }); });
 
-    // Prime the world so the first frame isn't empty.
-    this.spawner.update(this.player.d);
     this.drawWorld(0);
     this.ready = true;
-    const jump = devZoneParam();
-    if (jump) {
-      const start = zoneStartDistance(jump);
-      if (start != null) this.debugTeleport(start + 1600);
-    }
-    if (devBossParam()) this.devBossQueued = true;
+  }
+
+  bindSim() {
+    const s = this.sim;
+    this.player = s.player;
+    this.entities = s.entities;
+    this.spawner = s.spawner;
+    this.pursuit = s.pursuit;
+    this.cops = s.cops;
+    this.enemies = s.enemies;
+    this.fight = s.fight;
+    this.rivers = s.rivers;
+    this.weather = s.weather;
+    this.boss = s.boss;
+    this.inventory = s.inventory;
+  }
+
+  syncFromSim() {
+    const s = this.sim;
+    this.player = s.player;
+    this.entities = s.entities;
+    this.rivers = s.rivers;
+    this.inventory = s.inventory;
+    this.zone = s.zone;
+    this.zoneId = s.zoneId;
+    this.wet = s.wet;
+    this.endReason = s.endReason;
+    this.finalScore = s.finalScore;
   }
 
   // =========================================================================
   update(time, delta) {
     if (this.paused) {
-      // TweenManager times gaps with Date.now() and does not advance that clock
-      // while paused, so a resume would otherwise replay the whole pause at once.
       this.tweens.prevTime = Date.now();
+      this.tickPauseClock(delta);
       return;
     }
-    const dt = Math.min(delta, 50) / 1000; // cap so a lag spike can't teleport the car
-    const p = this.player;
+    const frameDt = Math.min(delta, 100) / 1000;
+    this.simAcc += frameDt;
+    let steps = 0;
     const input = this.readInput();
-    // Captured before the countdown clears the pedal, so the engine can rev on the line.
     const launchThrottle = input.throttle || input.turbo;
-
-    // ---- drag-style launch: hold the van on the line during the countdown ----
-    if (this.launchActive) {
-      this.updateLaunch(dt, input);
-      input.throttle = false; input.brake = false; input.turbo = false; input.steer = 0;
+    while (this.simAcc >= FIXED_DT && steps < MAX_STEPS_PER_FRAME) {
+      this.recorder.capture(this.sim.tick, input);
+      this.sim.step(input);
+      this.simAcc -= FIXED_DT;
+      steps++;
     }
+    if (steps === MAX_STEPS_PER_FRAME) this.simAcc = 0;
+    this.syncFromSim();
+    if (this.sim.gameOver && !this.runLogged) this.persistRun();
 
-    p.shallowTarget = this.onShallowBridge(p.x, p.d) ? 1 : 0;
-    this.weather.update(dt, this);
-    if (this.launchActive) {
-      p.vel.f = 0; p.vel.x = 0; // held on the line until GO (no creeping)
-    } else {
-      p.update(dt, input);
-    }
-    this.updateRunTiming(dt, input);
-    this.bankDistance();
-    if (!this.launchActive && !this.gameOver) this.boss.update(dt, p.d);
-    if (!this.launchActive && !this.gameOver) this.fight.update(dt, this);
-    if (this.devBossQueued && !this.launchActive && !this.gameOver) {
-      this.devBossQueued = false;
-      this.triggerDevBoss();
-    }
-    this.updateGear();
-    this.entities.update(dt, this);
-    if (!this.launchActive) this.spawner.update(p.d);
-    this.road.rivers = this.spawner.rivers.map((r) => r.d);
-    this.updateRivers(dt);
-    this.updateZones();
-
-    this.handleCollisions();
-    this.cops.update(dt, this);
-    this.enemies.update(dt, this);
-    this.checkNearMisses();
-
-    // Chase gap: speed vs. pace decides whether the chasers close in.
-    if (!this.gameOver && !this.launchActive) { // chase doesn't start until GO
-      this.pursuit.update(dt, p.vel.f, p.d);
-      // Far out in the dirt the chase gap drains faster (soft limit).
-      if (p.gapDrain > 0) this.pursuit.penalize(OUTBACK.gapDrainRate * p.gapDrain * dt);
-      // BUSTED comes from the cops boxing you in (CopManager), not the gap itself
-    }
-    this.entities.cull(p.d - SPAWN.cullBehind);
-
-    this.effects(dt, input);
-    this.camRig.update(dt);
+    const p = this.player;
+    this.effects(frameDt, input);
+    this.camRig.update(frameDt);
     this.lighting.update(this);
-    this.drawWorld(dt);
-    this.syncAudio(dt, launchThrottle);
+    this.drawWorld(frameDt);
+    this.syncAudio(frameDt, launchThrottle);
+    void p;
   }
 
   drawWorld(dt) {
@@ -299,9 +264,15 @@ export default class GameScene extends Phaser.Scene {
     if (paused) {
       this.pauseCount += 1;
       this.pauseStarted = performance.now();
+      this.pauseRemainMs = PAUSE.maxPerPauseSec * 1000;
+      this.pauseGrace = 0;
+      this.pauseLog.push({ startTick: this.sim?.tick || 0, endTick: null });
     } else if (this.pauseStarted) {
       this.pauseMs += performance.now() - this.pauseStarted;
       this.pauseStarted = 0;
+      this.pauseGrace = 0;
+      const last = this.pauseLog[this.pauseLog.length - 1];
+      if (last && last.endTick == null) last.endTick = this.sim?.tick || 0;
     }
     this.time.paused = paused;
     this.tweens.prevTime = Date.now();
@@ -383,7 +354,7 @@ export default class GameScene extends Phaser.Scene {
 
   /** Combine keyboard + touch into one simple input object for the car. */
   readInput() {
-    if (this.gameOver) return { throttle: false, brake: false, steer: 0, handbrake: false, turbo: false };
+    if (this.sim?.gameOver) return { throttle: false, brake: false, steer: 0, handbrake: false, turbo: false, oil: false, spikes: false, gun: false };
     const down = (keys) => keys.some((k) => k.isDown);
     let steer = 0;
     if (down(this.keys.left) || touchState.left) steer -= 1;
@@ -392,10 +363,95 @@ export default class GameScene extends Phaser.Scene {
     return {
       steer,
       brake,
-      throttle: down(this.keys.up) || (touchState.any && !brake), // touching = gas pedal
+      throttle: down(this.keys.up) || (touchState.any && !brake),
       handbrake: down(this.keys.handbrake) || touchState.handbrake,
       turbo: down(this.keys.turbo) || touchState.turbo,
+      oil: down(this.keys.useOil) || !!touchState.useOil,
+      spikes: down(this.keys.useSpikes) || !!touchState.useSpikes,
+      gun: down(this.keys.shoot) || !!touchState.shoot,
     };
+  }
+
+  tickPauseClock(delta) {
+    if (!this.paused || this.sim?.gameOver) return;
+    const ms = Math.min(delta, 50);
+    if (this.mode === 'weekly' && !devOn()) {
+      if (this.pauseGrace > 0) {
+        this.pauseGrace -= ms / 1000;
+        if (this.pauseGrace <= 0) {
+          this.paused = false;
+          this.applyPause(false);
+        }
+        return;
+      }
+      this.pauseRemainMs -= ms;
+      this.pauseBudgetMs -= ms;
+      if (this.pauseRemainMs <= 0 || this.pauseBudgetMs <= 0) {
+        this.pauseGrace = PAUSE.graceSec;
+      }
+    } else {
+      this.pauseRemainMs = Math.max(0, this.pauseRemainMs - ms);
+    }
+  }
+
+  persistRun() {
+    if (this.runLogged || !this.sim) return;
+    this.syncFromSim();
+    const s = this.sim;
+    const score = s.score;
+    const p = s.player;
+    const distM = Math.floor(p.d / HUD.pixelsPerMeter);
+    const pauses = this.pauseStats();
+    const runNumber = nextRunNumber();
+    this.askFeedback = feedbackDue(runNumber);
+    const lap = lapIndex(p.d) + 1;
+    const stats = s.stats();
+    const proof = attachProofHash({
+      version: GAME_VERSION,
+      mode: this.mode,
+      seed: this.runSeed >>> 0,
+      weekId: this.weekId,
+      vehicleId: p.vehicle?.id || this.vehicleId,
+      dev: devOn(),
+      eligible: this.mode === 'weekly' && !devOn(),
+      inputs: this.recorder.snapshot(),
+      pauses: this.pauseLog.map((e) => ({ startTick: e.startTick, endTick: e.endTick ?? s.tick })),
+      ticks: s.tick,
+      finalStats: stats,
+      claimedStats: stats,
+    });
+    this.runProof = proof;
+    this.record = recordRun({
+      score,
+      distanceM: distM,
+      vehicleId: p.vehicle?.id,
+      vehicleName: p.vehicle?.name,
+      pauseCount: pauses.pauseCount,
+      pauseMs: pauses.pauseMs,
+      lap,
+    });
+    logRun({
+      score,
+      distanceM: distM,
+      vehicleId: p.vehicle?.id,
+      vehicleName: p.vehicle?.name,
+      pauseCount: pauses.pauseCount,
+      pauseMs: pauses.pauseMs,
+      lap,
+      zone: s.zone,
+      reason: s.endReason,
+      runNumber,
+      mode: this.mode,
+      seed: this.runSeed >>> 0,
+      weekId: this.weekId,
+      dev: devOn(),
+      eligible: proof.eligible,
+      proof,
+    });
+    this.runLogged = true;
+    this.board = this.record.board;
+    this.best = Math.max(this.best, this.record.best, score);
+    this.newBest = !!this.record.isNew;
   }
 
 
@@ -1039,10 +1095,6 @@ export default class GameScene extends Phaser.Scene {
     return Math.max(0, Math.round((points || 0) * this.lapMult));
   }
 
-  get lapMult() {
-    return lapMultiplier(lapIndex(this.player?.d || 0));
-  }
-
   bankDistance() {
     const d = this.player.d;
     const prev = this.scoreAt || 0;
@@ -1058,38 +1110,44 @@ export default class GameScene extends Phaser.Scene {
   }
 
   get score() {
-    if (this.finalScore !== undefined) return this.finalScore;
-    return Math.floor((this.distScore || 0) + this.driftBank + this.airBank + this.bonusBank);
+    return this.sim ? this.sim.score : 0;
+  }
+
+  get lapMult() {
+    return this.sim ? this.sim.lapMult : 1;
+  }
+
+  get launchActive() {
+    return !!this.sim?.launchActive;
+  }
+
+  get gameOver() {
+    return !!this.sim?.gameOver;
   }
 
   // =========================================================================
   // DEBUG helpers (used by the automated play-tests; handy in the console too:
   //   game.scene.keys.Game.debugTeleport(8000))
   debugTeleport(d) {
-    const p = this.player;
-    p.d = d;
-    p.x = centerX(d);
-    p.heading = roadAngle(d);
-    this.spawner.skipTo(d + 300);
-    this.enemies?.skipTo(d);
-    this.fight?.abort();
-    if (this.boss) this.boss.sync(d);
-    this.spawner.nextRoadblockD = Math.max(this.spawner.nextRoadblockD, d + 4000);
-    this.entities.cull(d - 100);
-    this.pursuit.gap = PURSUIT.maxGap;
-    this.scoreAt = d;
-    if (this.boss) this.boss.sync(d);
-    this.quarterMileDone = true; // debug jumps shouldn't trigger the quarter-mile popup
-    this.launchActive = false;
-    if (this.treeStage !== undefined) {}
-    bus.emit('launch', { stage: 'hide' });
+    this.sim?.debugTeleport(d);
+    this.syncFromSim();
   }
 
-  debugCenter(d) { return centerX(d); }
+  skipZoneWindow() {
+    this.sim?.skipZoneWindow();
+    this.syncFromSim();
+  }
+
+  triggerDevBoss() {
+    this.sim?.triggerDevBoss();
+  }
+
+  debugCenter(d) { return this.sim?.debugCenter(d); }
 
   // =========================================================================
   // HUD DATA (read by UIScene every frame)
   hudState() {
+    this.syncFromSim();
     const p = this.player;
     // No roadblocks, so the roadblock warning banner stays off.
     const warn = null;
@@ -1138,6 +1196,14 @@ export default class GameScene extends Phaser.Scene {
       trafficWarn: this.trafficWarnings(),
       boss: this.fight?.snapshot() || null,
       dev: devOn() ? { zone: zoneOrdinal(p.d) + 1, zoneId: zoneAt(p.d).id } : null,
+      mode: this.mode,
+      seed: this.runSeed,
+      weekId: this.weekId,
+      eligible: this.mode === 'weekly' && !devOn(),
+      pauseRemainMs: Math.max(0, this.pauseRemainMs || 0),
+      pauseBudgetMs: Math.max(0, this.pauseBudgetMs || 0),
+      pauseGrace: this.pauseGrace || 0,
+      competitivePause: this.mode === 'weekly' && !devOn(),
     };
   }
 

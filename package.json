@@ -1,11 +1,14 @@
 {
   "name": "getaway",
-  "version": "1.0.0",
+  "version": "1.4.0",
   "description": "GETAWAY - widescreen top-down endless getaway driver (Phaser 3 + Vite)",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node scripts/test.mjs",
+    "verify-seed": "node scripts/verify-seed.mjs",
+    "replay": "node scripts/replay.mjs"
   },
   "keywords": [],
   "author": "",

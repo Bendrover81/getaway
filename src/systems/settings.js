@@ -104,6 +104,12 @@ export function logRun(entry) {
     zone: entry.zone || '',
     reason: entry.reason || '',
     runNumber: entry.runNumber || null,
+    mode: entry.mode || 'practice',
+    seed: entry.seed == null ? null : (entry.seed >>> 0),
+    weekId: entry.weekId || null,
+    dev: !!entry.dev,
+    eligible: !!entry.eligible,
+    proof: entry.proof || null,
     date: Date.now(),
   });
   if (list.length > 40) list = list.slice(-40);

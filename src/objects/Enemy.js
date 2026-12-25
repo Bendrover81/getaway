@@ -6,7 +6,8 @@
 import Entity, { GROUPS } from './Entity.js';
 import { ENEMY } from '../config.js';
 import { centerX, dirtCenterX, roadAngle } from '../world/RoadPath.js';
-import { clamp, rand } from '../utils/math.js';
+import { clamp } from '../utils/math.js';
+import { simRand as rand } from '../sim/rng.js';
 import { audio } from '../systems/Audio.js';
 import { bus } from '../systems/bus.js';
 

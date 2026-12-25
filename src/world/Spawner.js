@@ -15,7 +15,8 @@ import Kangaroo from '../objects/Kangaroo.js';
 import { centerX, roadSlope, roadCurvature, dirtOffset, dirtCenterX, crossingDistance } from './RoadPath.js';
 import { difficulty } from './RoadPath.js';
 import { airTimeFor } from '../systems/Airborne.js';
-import { lerp, rand, randInt, pick, chance, clamp } from '../utils/math.js';
+import { lerp, clamp } from '../utils/math.js';
+import { simRand as rand, simRandInt as randInt, simPick as pick, simChance as chance, simRandom } from '../sim/rng.js';
 
 const clampOff = (off) => clamp(off, -(ROAD_HALF - 24), ROAD_HALF - 24);
 import Obstacle from '../objects/Obstacle.js';
@@ -227,7 +228,7 @@ export default class Spawner {
       ramp: 14,
     };
     // some traffic patterns become a ROAD TRAIN
-    let r = Math.random() * Object.values(w).reduce((a, b) => a + b, 0);
+    let r = simRandom() * Object.values(w).reduce((a, b) => a + b, 0);
     for (const [name, weight] of Object.entries(w)) {
       r -= weight;
       if (r <= 0) {
@@ -283,7 +284,7 @@ export default class Spawner {
     for (let k = 0; k < n; k++) {
       const off = this.shoulderOffset(side);
       const dd = d + rand(-120, 160);
-      const t = Math.random();
+      const t = simRandom();
       if (onDrivingBand(off, dd, 40) && t < 0.67) continue;
       if (t < 0.34) this.entities.add(new RoughPatch(this.scene, { x: this.at(off, dd), d: dd }));
       else if (t < 0.67) this.obstacle('rock', off, dd, { angle: rand(0, 360) });
@@ -359,7 +360,7 @@ export default class Spawner {
     const list = zone.scenery || [];
     let total = 0;
     for (const s of list) total += s.w;
-    let r = Math.random() * (total || 1);
+    let r = simRandom() * (total || 1);
     for (const s of list) {
       r -= s.w;
       if (r <= 0) return s.key;
@@ -377,7 +378,7 @@ export default class Spawner {
       if (this.plannedRiverNear(d, 320) || this.nearRoadblock(d) || this.inJumpClear(d, 30)) continue;
       const side = chance(0.5) ? -1 : 1;
       // distance out from the asphalt edge: mostly near, sometimes far
-      const out = Math.pow(Math.random(), 1.6) * 1500 + 70;
+      const out = Math.pow(simRandom(), 1.6) * 1500 + 70;
       let off = side * (ROAD_HALF + out);
       const dirt = dirtOffset(d);
       if (Math.abs(off - dirt) < DIRT_HALF + 80) {
@@ -476,7 +477,7 @@ export default class Spawner {
   // =========================================================================
   pickWeighted(weights) {
     const total = Object.values(weights).reduce((a, b) => a + b, 0);
-    let r = Math.random() * total;
+    let r = simRandom() * total;
     for (const [k, w] of Object.entries(weights)) { r -= w; if (r <= 0) return k; }
     return Object.keys(weights)[0];
   }
