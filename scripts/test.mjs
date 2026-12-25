@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import Simulation from '../src/sim/Simulation.js';
-import { InputRecorder } from '../src/sim/inputs.js';
+import { InputRecorder, packInput, ACTION } from '../src/sim/inputs.js';
 import { attachProofHash, proofHash } from '../src/sim/proof.js';
 import { verifyRun } from '../src/sim/replay.js';
 import { verifySeed } from '../src/sim/verifySeed.js';
@@ -34,6 +34,17 @@ import { submitCompletedRun } from '../src/chain/submit.js';
 import { setDemoMode, demoOn, competitiveUiOn } from '../src/demo.js';
 import { goatCounterConfig, injectGoatCounter, liveFeedbackUrl, feedbackEnabled } from '../src/launch.js';
 import { zoneAt, blendAt } from '../src/world/Zones.js';
+import {
+  loadBindings, setBinding, resetBindings, loadPadBindings, setPadBinding,
+  keysFor, padsFor,
+} from '../src/input/bindings.js';
+import { applyDeadzone, pollGamepad, STICK_DEADZONE } from '../src/input/gamepad.js';
+import { composeInput } from '../src/input/compose.js';
+import { mapTouchPointers } from '../src/input/touchMap.js';
+import {
+  defaultLayout, loadTouchLayout, saveTouchLayout, setTouchPart, resetTouchLayout,
+  clampButton, orientationOf, touchControlsEnabled,
+} from '../src/input/touchLayout.js';
 
 installNodeShims();
 
@@ -370,6 +381,116 @@ try {
   check('demo mode flag off', !demoOn() && competitiveUiOn());
   setDemoMode(null);
 }
+
+// --- Build 7: remapping, touch, gamepad, movable layout ---
+resetBindings();
+resetTouchLayout();
+const defKeys = loadBindings();
+check('default steer left', defKeys.left === 'LEFT');
+check('default steer right', defKeys.right === 'RIGHT');
+check('default brake', defKeys.brake === 'DOWN');
+check('default gas', defKeys.gas === 'UP');
+check('default drift', defKeys.drift === 'SPACE');
+check('default oil', defKeys.oil === 'A');
+check('default spikes', defKeys.spikes === 'S');
+check('default turbo', defKeys.turbo === 'D');
+check('default gun', defKeys.gun === 'F');
+check('default pause', defKeys.pause === 'P');
+check('default restart', defKeys.restart === 'Y');
+check('default mute', defKeys.mute === 'M');
+check('shift turbo extra', keysFor('turbo').includes('SHIFT'));
+check('esc pause extra', keysFor('pause').includes('ESC'));
+
+const rebound = setBinding('oil', 'Q');
+check('rebind oil to Q', rebound.ok && loadBindings().oil === 'Q');
+const swapped = setBinding('oil', 'S');
+check('conflict swaps oil and spikes', swapped.ok && swapped.swapped === 'spikes' && loadBindings().oil === 'S' && loadBindings().spikes === 'Q');
+check('persisted key swap', JSON.parse(localStorage.getItem('getaway.controls')).oil === 'S');
+resetBindings();
+check('reset keys to defaults', loadBindings().oil === 'A' && loadBindings().spikes === 'S' && loadBindings().turbo === 'D');
+
+const defPad = loadPadBindings();
+check('default pad drift A', defPad.drift === 0);
+check('default pad oil X', defPad.oil === 2);
+check('default pad turbo RB', defPad.turbo === 5);
+check('default pad gun LB', defPad.gun === 4);
+check('default pad pause start', defPad.pause === 9);
+check('rt turbo extra', padsFor('turbo').includes(7));
+const padSwap = setPadBinding('oil', 3);
+check('pad conflict swaps oil and spikes', padSwap.ok && padSwap.swapped === 'spikes' && loadPadBindings().oil === 3 && loadPadBindings().spikes === 2);
+check('persisted pad swap', JSON.parse(localStorage.getItem('getaway.controls.pad')).oil === 3);
+resetBindings();
+check('reset pad defaults', loadPadBindings().oil === 2 && loadPadBindings().spikes === 3);
+
+check('deadzone ignores small stick', applyDeadzone(0.1, STICK_DEADZONE) === 0);
+check('deadzone passes large stick', applyDeadzone(0.8, STICK_DEADZONE) > 0.5);
+check('no pad does not throw', pollGamepad(() => []).connected === false);
+check('missing getter does not throw', pollGamepad(null).connected === false);
+
+function fakePad({ axes = [0, 0, 0, 0], down = [] } = {}) {
+  const buttons = Array.from({ length: 16 }, (_, i) => ({ pressed: down.includes(i), value: down.includes(i) ? 1 : 0 }));
+  return { connected: true, mapping: 'standard', axes, buttons, id: 'test-pad' };
+}
+const idlePad = pollGamepad(() => [fakePad()]);
+check('idle pad connected', idlePad.connected && !idlePad.left && !idlePad.right && !idlePad.throttle);
+const leftPad = pollGamepad(() => [fakePad({ axes: [-0.9, 0, 0, 0] })]);
+check('stick left after deadzone', leftPad.left && !leftPad.right);
+const noisePad = pollGamepad(() => [fakePad({ axes: [-0.1, 0.05, 0, 0] })]);
+check('stick noise inside deadzone', !noisePad.left && !noisePad.brake && !noisePad.throttle);
+const dpadPad = pollGamepad(() => [fakePad({ down: [15, 0, 7] })]);
+check('dpad right + A drift + RT turbo', dpadPad.right && dpadPad.handbrake && dpadPad.turbo);
+const brakePad = pollGamepad(() => [fakePad({ axes: [0, 0.9, 0, 0], down: [6] })]);
+check('stick down and LT brake', brakePad.brake && !brakePad.throttle);
+
+const composed = composeInput({
+  keys: { throttle: true, left: true },
+  touch: { right: true, handbrake: true, any: true },
+  pad: { gun: true, turbo: true },
+});
+const mask = packInput(composed);
+check('compose feeds bitmask', !!(mask & ACTION.throttle) && !!(mask & ACTION.left) && !!(mask & ACTION.right) && !!(mask & ACTION.handbrake) && !!(mask & ACTION.turbo) && !!(mask & ACTION.gun));
+check('compose steer both ways cancels', composeInput({ keys: { left: true }, pad: { right: true } }).steer === 0);
+
+const land = defaultLayout('landscape');
+const viewL = { width: 800, height: 400 };
+const slideLeft = mapTouchPointers([{ id: 1, x: land.steer.x * 800 - 40, y: land.steer.y * 400 }], land, viewL);
+const slideRight = mapTouchPointers([{ id: 1, x: land.steer.x * 800 + 40, y: land.steer.y * 400 }], land, viewL);
+check('touch slide left', slideLeft.left && !slideLeft.right && slideLeft.any);
+check('touch slide right', slideRight.right && !slideRight.left);
+const gunHold = mapTouchPointers([{ id: 2, x: land.gun.x * 800, y: land.gun.y * 400 }], land, viewL);
+check('touch hold gun', gunHold.gun && gunHold.any);
+const pauseTap = mapTouchPointers([{ id: 3, x: land.pause.x * 800, y: land.pause.y * 400 }], land, viewL);
+check('touch pause button', pauseTap.pause);
+const multi = mapTouchPointers([
+  { id: 1, x: land.steer.x * 800 - 30, y: land.steer.y * 400 },
+  { id: 2, x: land.gun.x * 800, y: land.gun.y * 400 },
+], land, viewL);
+check('multi-touch steer and gun', multi.left && multi.gun);
+
+check('orientation portrait', orientationOf(390, 844) === 'portrait');
+check('orientation landscape', orientationOf(844, 390) === 'landscape');
+const clamped = clampButton({ x: -0.4, y: 1.8 }, { w: 0.2, h: 0.2 }, { width: 400, height: 800 });
+check('clamp keeps button on screen', clamped.x > 0 && clamped.x < 1 && clamped.y > 0 && clamped.y < 1);
+saveTouchLayout('landscape', { ...defaultLayout('landscape'), pause: { x: 0.2, y: 0.2 } }, { width: 800, height: 400 });
+saveTouchLayout('portrait', { ...defaultLayout('portrait'), pause: { x: 0.8, y: 0.1 } }, { width: 400, height: 800 });
+check('landscape layout persisted', Math.abs(loadTouchLayout('landscape').pause.x - 0.2) < 0.001);
+check('portrait layout persisted separately', Math.abs(loadTouchLayout('portrait').pause.x - 0.8) < 0.001);
+setTouchPart('landscape', 'turbo', { x: 2, y: -1 }, { width: 800, height: 400 });
+const turboPos = loadTouchLayout('landscape', { width: 800, height: 400 }).turbo;
+check('drag clamp stays in viewport', turboPos.x <= 1 && turboPos.x >= 0 && turboPos.y <= 1 && turboPos.y >= 0);
+resetTouchLayout('landscape');
+check('reset layout restores landscape defaults', Math.abs(loadTouchLayout('landscape').pause.x - defaultLayout('landscape').pause.x) < 0.001);
+check('reset landscape leaves portrait custom', Math.abs(loadTouchLayout('portrait').pause.x - 0.8) < 0.001);
+resetTouchLayout();
+check('reset all layouts', Math.abs(loadTouchLayout('portrait').pause.x - defaultLayout('portrait').pause.x) < 0.001);
+{
+  const landDef = defaultLayout('landscape');
+  const view = { width: 800, height: 400 };
+  const steerRight = mapTouchPointers([{ id: 1, x: landDef.steer.x * 800 + 50, y: landDef.steer.y * 400 }], landDef, view);
+  check('default slide right stays on steer pad', steerRight.right && !steerRight.handbrake);
+}
+check('force touch url', touchControlsEnabled({ preference: 'auto', force: true, touchDevice: false }));
+check('touch off overrides device', !touchControlsEnabled({ preference: 'off', force: true, touchDevice: true }));
 
 const titleSrc = readFileSync('src/scenes/TitleScene.js', 'utf8');
 const uiSrc = readFileSync('src/scenes/UIScene.js', 'utf8');

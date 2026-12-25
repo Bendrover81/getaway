@@ -16,6 +16,8 @@ import {
 } from '../systems/settings.js';
 import ControlsMenu from '../ui/ControlsMenu.js';
 import { controlsHint, matchesAction } from '../input/bindings.js';
+import { currentPad } from '../input/runtime.js';
+import { refreshTouchOverlay, layoutEditOn } from '../ui/TouchOverlay.js';
 import { currentWeekly } from '../sim/weekly.js';
 import { randomSeed } from '../sim/rng.js';
 import WalletBar from '../ui/WalletBar.js';
@@ -99,6 +101,7 @@ export default class TitleScene extends Phaser.Scene {
       stroke: '#000000', strokeThickness: 3,
     })).setOrigin(0.5).setDepth(41);
 
+    this.padWas = { start: false, confirm: false };
     this.time.delayedCall(250, () => {
       this.input.keyboard.on('keydown', (e) => this.onKey(e));
       this.input.on('pointerdown', (p) => this.onPointer(p));
@@ -345,6 +348,18 @@ export default class TitleScene extends Phaser.Scene {
     return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
   }
 
+  pollPadTitle() {
+    if (this.started || this.controls?.isOpen || this.ageGate?.isOpen || this.potPanel?.isOpen) {
+      this.padWas = { start: !!currentPad().pause, confirm: !!(currentPad().buttons && currentPad().buttons[0]) };
+      return;
+    }
+    const pad = currentPad();
+    const start = !!pad.pause;
+    const confirm = !!(pad.buttons && pad.buttons[0]);
+    if ((start && !this.padWas.start) || (confirm && !this.padWas.confirm)) this.start();
+    this.padWas = { start, confirm };
+  }
+
   onKey(e) {
     if (this.started) return;
     if (this.ageGate?.isOpen) { this.ageGate.handleKey(e); return; }
@@ -449,6 +464,9 @@ export default class TitleScene extends Phaser.Scene {
     audio.tick(dt);
     if (this.controlsHint) this.controlsHint.setText(controlsHint());
     this.setScoresVisible(!this.controls?.isOpen);
+    if (this.controls?.isOpen) this.controls.tick();
+    refreshTouchOverlay({ active: layoutEditOn() });
+    this.pollPadTitle();
     this.d += 520 * dt;
     const cy = -this.d;
     this.cameras.main.setScroll(-W / 2, cy - H / 2);

@@ -32,7 +32,7 @@ npm run verify-seed -- next    # preview next week's seed
 ```
 
 The dev server also listens on your network (`host: true`), so you can open it on a phone on the same Wi-Fi.
-Add `?touch=1` to the URL to force the on-screen touch buttons on a desktop browser.
+Add `?touch=1` or `?dev=1&touch=1` to the URL to force the on-screen touch buttons on a desktop browser.
 `?dev=1` is a hidden test flag (not shown in normal play). With it, `]` skips to the end of the current zone, `B` starts the current zone boss, `?dev=1&zone=3` starts in that zone (1 to 8, or an id such as `pilbara`), and `?dev=1&zone=3&boss=1` starts straight in that zone's boss fight. A tiny corner readout lists the zone and those keys only while `?dev=1` is on. Any `?dev=1` run is marked ineligible for competitive / leaderboard submission.
 
 The free Zone 1 demo is at `demo.html` or `?demo=1`. It stays on the opening highway and Big Kev, hides pot / WebAuth / leaderboard chrome, and never skips past Zone 1 even with `?dev=1`. Beating Big Kev shows **DEMO COMPLETE**. `how-it-works.html` is the public transparency page, linked from the title screen and the pot preview.
@@ -42,23 +42,23 @@ The game is **1280x720** (16:9) and scales to fit your window. The car is locked
 
 ## Controls
 
-| Action              | Keyboard (defaults)      | Touch                                       |
-|---------------------|--------------------------|---------------------------------------------|
-| Start               | Space, Enter or Up       | tap                                         |
-| Gas                 | Up arrow                 | touch anywhere (auto-gas)                   |
-| Brake               | Down arrow               | -                                           |
-| Steer               | Left / Right arrows      | hold the left / right half of the screen    |
-| **Drift (handbrake)** | **Space**              | **DRIFT button** (bottom right)             |
-| **Turbo**           | **D** (Shift also works) | hold the **TURBO** box, or the **TURBO button** (bottom left) |
-| **Oil slick**       | **A**                    | tap the **OIL** box (bottom centre)         |
-| **Spike strip**     | **S**                    | tap the **SPIKES** box                      |
-| **Side gun**        | **F** (hold to keep firing) | hold the **GUN** box                     |
-| Pause / Resume      | P or Esc                 | PAUSE button (top right)                    |
-| Mute                | M                        | speaker button, just left of PAUSE          |
-| Restart             | Y                        | RESTART while paused, or tap game over      |
-| Controls            | title or pause menu      | CONTROLS button                             |
+| Action              | Keyboard (defaults)      | Touch                                       | Controller (defaults)        |
+|---------------------|--------------------------|---------------------------------------------|------------------------------|
+| Start               | Space, Enter or Up       | tap                                         | A or Start                   |
+| Gas                 | Up arrow                 | hold a driving button (auto-gas)            | left stick up or D-pad up    |
+| Brake               | Down arrow               | **BRAKE** (left cluster)                    | LT, B, stick down, D-pad down |
+| Steer               | Left / Right arrows      | **LEFT / RIGHT** pad (slide between them)   | left stick or D-pad          |
+| **Drift (handbrake)** | **Space**              | **DRIFT** (left cluster)                    | A                            |
+| **Turbo**           | **D** (Shift also works) | hold **TURBO** (right cluster)              | RB or RT                     |
+| **Oil slick**       | **A**                    | tap **OIL**                                 | X                            |
+| **Spike strip**     | **S**                    | tap **SPIKES**                              | Y                            |
+| **Side gun**        | **F** (hold to keep firing) | hold **GUN**                             | LB                           |
+| Pause / Resume      | P or Esc                 | PAUSE button (top corner)                   | Start                        |
+| Mute                | M                        | speaker button, just left of PAUSE          | bind in Controls             |
+| Restart             | Y                        | RESTART while paused, or tap game over      | Back                         |
+| Controls            | title or pause menu      | CONTROLS button                             | —                            |
 
-`1`, `2` and `4` still fire oil, spikes and the gun until you bind those keys to something else. Every action can be rebound in the **Controls** menu (title screen, or pause during a run). The menu shows the current key, refuses a duplicate, and **Reset defaults** restores this table. Bindings are saved in `localStorage` (`getaway.controls`). On the title screen, the mute key does not start the run. Mute is saved in `localStorage`.
+`1`, `2` and `4` still fire oil, spikes and the gun until you bind those keys to something else. Every action can be rebound in the **Controls** menu (title screen, or pause during a run) for both keys and controller buttons. Click a binding, then press any key or controller button (`Esc` cancels). If that key or button is already used, the two actions swap so neither is left unbound. **Reset defaults** restores this table. Bindings are saved in `localStorage` (`getaway.controls` and `getaway.controls.pad`). Touch controls auto-detect a phone and can be forced On / Off in the same menu. **Move touch buttons** lets you drag each control, with separate saved layouts for portrait and landscape (`getaway.touchLayout`). On the title screen, the mute key does not start the run. Mute is saved in `localStorage`. A short toast appears when a controller connects or disconnects.
 
 Braking (Down) is a counter, not a full stop: cops that are pinning you overshoot or run into each other, a tailgater takes brake-check damage, and your speed punches back as soon as you let go.
 
@@ -297,9 +297,15 @@ src/
     EnemyManager.js         Zone enemy packs and thrown hazards
   input/
     touchState.js           Shared touch input state
-    bindings.js             Rebindable keys, saved in localStorage
+    touchLayout.js          Movable touch buttons, portrait / landscape
+    touchMap.js             Pointers to discrete driving actions
+    bindings.js             Rebindable keys and controller buttons
+    gamepad.js              Web Gamepad polling and analog deadzone
+    compose.js              Keyboard + touch + controller into the replay bitmask
+    runtime.js              Controller connect toasts and shared polling
   ui/
     ControlsMenu.js         Controls menu (title and pause)
+    TouchOverlay.js         On-screen driving buttons and layout editor
   art/textures.js           All placeholder textures (van, cars, props, ramp...)
   art/plate.js              The big GETAWAY number plate (title + game over)
   utils/math.js             clamp / lerp / damp / hash...
