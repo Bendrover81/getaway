@@ -43,8 +43,8 @@ export default class ControlsMenu {
 
   build() {
     const depth = 80;
-    const cardW = 760, cardH = 660;
-    const cardX = (W - cardW) / 2, cardY = (H - cardH) / 2;
+    const cardW = 700, cardH = 640;
+    const cardX = (W - cardW) / 2, cardY = (H - cardH) / 2 + 8;
     const g = this.scene.add.graphics();
     g.fillStyle(0x000000, 0.62).fillRect(0, 0, W, H);
     g.fillStyle(0x120e16, 0.98).fillRoundedRect(cardX, cardY, cardW, cardH, 16);
@@ -59,8 +59,8 @@ export default class ControlsMenu {
     const help = text(W / 2, cardY + 68, 14, '#ffe08a', 'One key each. A key already in use is refused.');
     this.noteText = text(W / 2, cardY + cardH - 92, 15, '#ffffff', this.note);
 
-    const rowH = 36;
-    const y0 = cardY + 96;
+    const rowH = 34;
+    const y0 = cardY + 92;
     this.rows = ACTIONS.map((a, i) => {
       const y = y0 + i * rowH;
       const label = text(cardX + 36, y + rowH / 2, 18, '#f4f1ea', a.label, 0);

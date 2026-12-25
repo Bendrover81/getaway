@@ -9,7 +9,7 @@
 // Nothing here names the zone that comes next. Callers ask where the car is
 // now. The first-visit banner is raised by GameScene, not by this file.
 // ---------------------------------------------------------------------------
-import { LAP, LAP_LEN, ZONE_LEN, ZONES, DIFFICULTY } from '../config.js';
+import { LAP, LAP_LEN, ZONE_LEN, ZONES, DIFFICULTY, DAY } from '../config.js';
 import { clamp, lerp, smoothstep } from '../utils/math.js';
 
 // Bitumen stays in the grey family in every zone so the road still reads.
@@ -345,11 +345,19 @@ export function lapMultiplier(lap) {
 
 /**
  * Hour 0..24. Red Centre opens at sunrise, Top End crosses midday,
- * Pilbara runs into sunset, the Nullarbor is night, Queensland is dawn.
+ * Pilbara runs into dusk, the Nullarbor is night, dawn breaks on the
+ * Coastal highway, and Queensland is afternoon. Night does not linger
+ * through Coastal, Snowy, or Queensland.
  */
 export function hourOfDay(d) {
-  const u = LAP_LEN > 0 ? (((d % LAP_LEN) + LAP_LEN) % LAP_LEN) / LAP_LEN : 0;
-  return (LAP.dayStartHour + u * 24) % 24;
+  const len = ZONE_LEN;
+  const intoLap = ((d % LAP_LEN) + LAP_LEN) % LAP_LEN;
+  const zi = clamp(Math.floor(intoLap / len), 0, 7);
+  const t = clamp((intoLap - zi * len) / len, 0, 1);
+  const span = DAY.hours[zi] || DAY.hours[0];
+  let h = span[0] + (span[1] - span[0]) * t;
+  h = ((h % 24) + 24) % 24;
+  return h;
 }
 
 /** -1 deep night, 0 on the horizon, 1 at noon. */

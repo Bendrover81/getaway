@@ -8,13 +8,16 @@
 // ---------------------------------------------------------------------------
 import Phaser from 'phaser';
 import { GAME_WIDTH, GAME_HEIGHT, CAR, DRIFT, OFFROAD, AIR, SPAWN, HUD, COLORS, TURBO, PURSUIT, OUTBACK, RIVER, ROAD_HALF, LIGHT, POTHOLE, LAUNCH, PICKUP, COPS, STARTER, TRAFFIC_WARN, LAP, ZONE_LEN, BOSS } from '../config.js';
+import EnemyManager from '../systems/EnemyManager.js';
+import BossFight from '../systems/BossFight.js';
+import { zoneOrdinal } from '../world/Zones.js';
 import CopManager from '../systems/CopManager.js';
 import River from '../objects/River.js';
 import { zoneAt, zoneName, zoneEnd, zoneStartDistance, lapIndex, lapMultiplier } from '../world/Zones.js';
 import Weather from '../world/Weather.js';
 import Lighting from '../world/Lighting.js';
 import BossGate from '../systems/BossGate.js';
-import { devOn, devZoneParam } from '../dev.js';
+import { devOn, devZoneParam, devBossParam } from '../dev.js';
 import { centerX as cx2 } from '../world/RoadPath.js';
 import { centerX, roadAngle } from '../world/RoadPath.js';
 import Road from '../world/Road.js';
@@ -76,6 +79,10 @@ export default class GameScene extends Phaser.Scene {
     this.camRig = new CameraRig(this, this.player);
     this.pursuit = new PursuitPressure();       // the chase gap (keep your speed up!)
     this.cops = new CopManager(this);           // cop cars, your drops and the gun
+    this.enemies = new EnemyManager(this);
+    this.fight = new BossFight(this);
+    this.pendingZoneBanner = false;
+    this.devBossQueued = false;
 
     // --- rivers / zones / lap ---
     this.rivers = [];            // River objects (crocs) keyed by distance
@@ -95,9 +102,8 @@ export default class GameScene extends Phaser.Scene {
     this.pauseStarted = 0;
     this.askFeedback = false;
     this.runLogged = false;
-    this.warm = this.add.rectangle(0, 0, 10, 10, COLORS.warmLight, LIGHT.warmAlpha)
-      .setScrollFactor(0).setDepth(60).setBlendMode(Phaser.BlendModes.MULTIPLY).setOrigin(0);
-    this.warm.setSize(GAME_WIDTH, GAME_HEIGHT);
+    this.warm = this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH * 4, GAME_HEIGHT * 4, COLORS.warmLight, LIGHT.warmAlpha)
+      .setScrollFactor(0).setDepth(60).setBlendMode(Phaser.BlendModes.MULTIPLY);
 
     // --- run state ---
     this.gameOver = false;
@@ -139,6 +145,7 @@ export default class GameScene extends Phaser.Scene {
       const start = zoneStartDistance(jump);
       if (start != null) this.debugTeleport(start + 1600);
     }
+    if (devBossParam()) this.devBossQueued = true;
   }
 
   // =========================================================================
@@ -171,6 +178,11 @@ export default class GameScene extends Phaser.Scene {
     this.updateRunTiming(dt, input);
     this.bankDistance();
     if (!this.launchActive && !this.gameOver) this.boss.update(dt, p.d);
+    if (!this.launchActive && !this.gameOver) this.fight.update(dt, this);
+    if (this.devBossQueued && !this.launchActive && !this.gameOver) {
+      this.devBossQueued = false;
+      this.triggerDevBoss();
+    }
     this.updateGear();
     this.entities.update(dt, this);
     if (!this.launchActive) this.spawner.update(p.d);
@@ -180,6 +192,7 @@ export default class GameScene extends Phaser.Scene {
 
     this.handleCollisions();
     this.cops.update(dt, this);
+    this.enemies.update(dt, this);
     this.checkNearMisses();
 
     // Chase gap: speed vs. pace decides whether the chasers close in.
@@ -237,6 +250,11 @@ export default class GameScene extends Phaser.Scene {
       if (devOn() && code === 'BracketRight') {
         event?.preventDefault?.();
         this.skipZoneWindow();
+        return;
+      }
+      if (devOn() && code === 'B') {
+        event?.preventDefault?.();
+        this.triggerDevBoss();
         return;
       }
     };
@@ -358,6 +376,7 @@ export default class GameScene extends Phaser.Scene {
       music: {
         zone: zoneAt(p.d).id,
         cue: this.boss?.phase || 'drive',
+        boss: this.fight?.def?.music || null,
       },
     });
   }
@@ -399,15 +418,20 @@ export default class GameScene extends Phaser.Scene {
         if (pressed) bus.emit('popup', { text: `NO ${label}`, color: '#d8d8d8', size: 18 });
         continue;
       }
-      this.useGear(item);
+      this.useGear(item, pressed);
     }
   }
 
-  useGear(item) {
+  useGear(item, pressed = true) {
     if (item === 'ammo') {
-      if (this.cops.fire(this)) {
+      if (this.cops.gunCooldown > 0) return;
+      const fired = this.cops.fire(this, { quiet: true }) || this.enemies.fire(this) || this.fight.fire(this);
+      if (fired) {
         this.inventory.ammo--;
+        this.cops.gunCooldown = COPS.gunCooldown;
         audio.gun();
+      } else if (pressed) {
+        bus.emit('popup', { text: 'NO TARGET ALONGSIDE', color: '#d8d8d8', size: 18 });
       }
       return;
     }
@@ -526,7 +550,15 @@ export default class GameScene extends Phaser.Scene {
   updateZones() {
     if (this.launchActive || this.gameOver) return;
     const zone = zoneAt(this.player.d);
-    if (!this.introBanner) {
+    if (this.fight?.active) {
+      this.zoneId = zone.id;
+      this.zone = zone.name;
+      return;
+    }
+    if (this.pendingZoneBanner) {
+      this.pendingZoneBanner = false;
+      this.announceZone(zone);
+    } else if (!this.introBanner) {
       this.introBanner = true;
       this.announceZone(zone);
     } else if (zone.id !== this.zoneId) {
@@ -534,6 +566,14 @@ export default class GameScene extends Phaser.Scene {
     }
     this.zoneId = zone.id;
     this.zone = zone.name;
+  }
+
+  triggerDevBoss() {
+    if (!devOn() || this.gameOver) return;
+    if (this.fight.active) this.fight.abort();
+    const zone = zoneAt(this.player.d);
+    this.boss.hold();
+    this.fight.start(zone.id, this, lapIndex(this.player.d));
   }
 
   announceZone(zone) {
@@ -575,12 +615,15 @@ export default class GameScene extends Phaser.Scene {
   /** Collected a pickup. Never slows the player. */
   onPickup(pk) {
     const p = this.player;
-    const info = PICKUP_TYPES[pk.type];
+    const info = pk.snack
+      ? { label: pk.snack.label, color: pk.snack.color }
+      : PICKUP_TYPES[pk.type];
     let text = info.label;
-    if (pk.type === 'health') {
+    if (pk.type === 'snack' || pk.type === 'health') {
       const before = p.hp;
-      p.hp = Math.min(p.maxHp, p.hp + PICKUP.healthAmount);
-      text = `HEALTH +${Math.round(p.hp - before)}`;
+      const heal = pk.snack?.heal || PICKUP.healthAmount;
+      p.hp = Math.min(p.maxHp, p.hp + heal);
+      text = `${info.label} +${Math.round(p.hp - before)}`;
     } else if (pk.type === 'turbo') {
       p.addTurbo(PICKUP.turboAmount);
       text = 'TURBO CANISTER';
@@ -601,7 +644,7 @@ export default class GameScene extends Phaser.Scene {
       });
     }
     bus.emit('popup', { text, color: info.color, size: 24 });
-    bus.emit('pickup', { type: pk.type });
+    bus.emit('pickup', { type: pk.type === 'snack' ? 'health' : pk.type });
   }
 
   /** Drove over a pothole: jolt + shake + popup. */
@@ -1028,6 +1071,9 @@ export default class GameScene extends Phaser.Scene {
     p.x = centerX(d);
     p.heading = roadAngle(d);
     this.spawner.skipTo(d + 300);
+    this.enemies?.skipTo(d);
+    this.fight?.abort();
+    if (this.boss) this.boss.sync(d);
     this.spawner.nextRoadblockD = Math.max(this.spawner.nextRoadblockD, d + 4000);
     this.entities.cull(d - 100);
     this.pursuit.gap = PURSUIT.maxGap;
@@ -1090,6 +1136,8 @@ export default class GameScene extends Phaser.Scene {
       paused: !!this.paused,
       warn,
       trafficWarn: this.trafficWarnings(),
+      boss: this.fight?.snapshot() || null,
+      dev: devOn() ? { zone: zoneOrdinal(p.d) + 1, zoneId: zoneAt(p.d).id } : null,
     };
   }
 

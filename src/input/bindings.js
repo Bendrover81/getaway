@@ -146,6 +146,7 @@ export function codeFromEvent(e) {
   if (e.code && SPECIAL[e.code]) return SPECIAL[e.code];
   if (e.code && /^Key[A-Z]$/.test(e.code)) return e.code.slice(3);
   if (e.code && /^Digit[0-9]$/.test(e.code)) return DIGITS[Number(e.code.slice(5))];
+  if (e.code === 'BracketRight' || e.key === ']') return 'BracketRight';
   return null;
 }
 

@@ -89,7 +89,7 @@ export default class UIScene extends Phaser.Scene {
     this.gapMark = T(W / 2, 306, 18, '#ffd21a', 0.5, 0.5);
     this.behindText = T(W / 2, 96, 26, '#ff3030', 0.5, 0.5);
 
-    this.hint = T(W / 2, H - 36, 14, '#ffffff', 0.5, 0.5, false).setText(controlsHint());
+    this.hint = T(W / 2, H - 168, 14, '#ffffff', 0.5, 0.5, false).setText(controlsHint());
     this.add.text(W / 2, H - 8, '© 2026 Bendrover. All rights reserved.', {
       fontFamily: FONT, fontSize: '12px', color: '#d9cbb6',
     }).setOrigin(0.5, 1).setDepth(72);
@@ -164,9 +164,12 @@ export default class UIScene extends Phaser.Scene {
     bus.on('gameover', this.onOver);
     bus.on('reset', this.onReset);
     bus.on('banner', this.onBanner);
+    this.onBossIntro = (o) => this.showBossIntro(o);
+    bus.on('bossIntro', this.onBossIntro);
     this.events.once('shutdown', () => {
       bus.off('popup', this.onPopup); bus.off('hit', this.onHit);
-      bus.off('gameover', this.onOver); bus.off('reset', this.onReset);
+      bus.off('gameover', this.onOver);       bus.off('reset', this.onReset);
+      bus.off('bossIntro', this.onBossIntro);
     });
 
     this.createPauseUi();
@@ -195,6 +198,8 @@ export default class UIScene extends Phaser.Scene {
     this.hideFeedback();
     this.pendingOver = 0;
     this.treeStage = null; if (this.treeText) this.treeText.setVisible(false);
+    if (this.treeG) this.treeG.clear();
+    if (this.bossIntro) this.bossIntro.setVisible(false);
     for (const p of this.popups) p.t.destroy();
     this.popups = [];
   }
@@ -227,8 +232,13 @@ export default class UIScene extends Phaser.Scene {
       if (this.flash.alpha > 0) this.flash.setAlpha(Math.max(0, this.flash.alpha - dt * 1.4));
     }
     // the tree only exists during the countdown (+ a moment for GO)
-    if (!s.launchActive && this.treeStage !== null && this.treeStage !== 'go') { this.treeStage = null; this.treeText.setVisible(false); }
+    if (s.gameOver || (!s.launchActive && this.treeStage !== null && this.treeStage !== 'go')) {
+      this.treeStage = null;
+      this.treeText.setVisible(false);
+    }
     this.drawTree();
+    this.drawBossHud(s);
+    this.drawDevHud(s);
     this.drawBars(s);
     this.drawInventory(s);
     this.updateTexts(s, dt);
@@ -593,10 +603,12 @@ export default class UIScene extends Phaser.Scene {
 
   // ---- popups ---------------------------------------------------------------
   addPopup({ text, color = '#ffffff', size = 28 }) {
-    const slot = this.popupSlot++ % 3;
-    // just above the van (it eases up the screen when cops are close)
     const vy = this.vanScreenY ?? 446;
-    const t = this.add.text(W / 2, vy - 150 + slot * 36, text, {
+    let y = vy - 150;
+    for (const p of this.popups) {
+      if (Math.abs(p.t.y - y) < 34) y -= 36;
+    }
+    const t = this.add.text(W / 2, y, text, {
       fontFamily: FONT, fontSize: size + 'px', fontStyle: 'bold', color, stroke: '#000000', strokeThickness: 5,
     }).setOrigin(0.5).setDepth(20);
     this.popups.push({ t, age: 0 });
@@ -723,6 +735,7 @@ export default class UIScene extends Phaser.Scene {
     const paused = !!s?.paused && !s?.gameOver;
     const menu = !!this.controls?.isOpen;
     if (this.pauseOverlay) this.pauseOverlay.setVisible(paused && !menu);
+    if (this.banner && paused) this.banner.setVisible(false);
     if (this.pauseBtn) this.pauseBtn.setVisible(!s?.paused && !s?.gameOver);
     if (this.cbLabel) this.cbLabel.setText(`COLOURBLIND MODE   ${isColourblind() ? 'ON' : 'OFF'}`);
     if (this.qualityLabel) this.qualityLabel.setText(`DETAIL   ${quality() === 'low' ? 'LOW' : 'HIGH'}`);
@@ -860,7 +873,7 @@ export default class UIScene extends Phaser.Scene {
     this.tweens.killTweensOf(banner);
     // A delayed fade tween can pin alpha at 0 for its whole delay and hide the line.
     // Show it at full strength immediately, then fade it out on a timer.
-    banner.setText(text).setVisible(true).setAlpha(1).setScale(1).setDepth(80);
+    banner.setText(text).setVisible(true).setAlpha(1).setScale(1).setDepth(28).setY(248);
     banner.setScrollFactor(0);
     if (banner.updateText) banner.updateText();
     const token = (this.bannerToken = (this.bannerToken || 0) + 1);
@@ -900,7 +913,8 @@ export default class UIScene extends Phaser.Scene {
     }).setOrigin(0.5);
     this.fbTitle = label(x + w / 2, y + 52, 20, '#ffe08a', 'Enjoying GETAWAY?');
     this.fbTitle.setWordWrapWidth(w - 36);
-    this.fbUp = label(x + 110, y + 148, 16, '#1a1208', 'THUMBS UP');
+    this.fbUp = label(x + 110, y + 146, 16, '#1a1208', 'THUMBS UP');
+    this.fbUp.setStroke('#1a1208', 0);
     this.fbDown = label(x + 284, y + 148, 16, '#ffe08a', 'THUMBS DOWN');
     const askG = this.add.graphics();
     const paint = (gfx, bx, by, bw, bh, fill) => {
@@ -1016,6 +1030,64 @@ UIScene.prototype.onLaunch = function ({ stage }) {
   } else {
     this.treeText.setText(String(3 - stage)).setColor('#ffb02e').setFontSize(56).setVisible(true);
   }
+};
+
+UIScene.prototype.showBossIntro = function ({ name, phrase, portrait }) {
+  if (!this.bossIntro) {
+    const bg = this.add.rectangle(W / 2, 118, 520, 84, 0x120e16, 0.88).setStrokeStyle(3, 0xffd84a);
+    const face = this.add.image(W / 2 - 200, 118, portrait || 'port-kev').setDisplaySize(64, 64);
+    const title = this.add.text(W / 2 - 150, 104, '', {
+      fontFamily: FONT, fontSize: '26px', fontStyle: 'bold', color: '#ffd23f', stroke: '#000', strokeThickness: 5,
+    }).setOrigin(0, 0.5);
+    const line = this.add.text(W / 2 - 150, 132, '', {
+      fontFamily: FONT, fontSize: '16px', fontStyle: 'bold', color: '#ffe08a', stroke: '#000', strokeThickness: 4,
+    }).setOrigin(0, 0.5);
+    this.bossIntro = this.add.container(0, 0, [bg, face, title, line]).setDepth(32).setVisible(false);
+    this.bossIntroFace = face;
+    this.bossIntroTitle = title;
+    this.bossIntroLine = line;
+  }
+  this.bossIntroFace.setTexture(portrait || 'port-kev');
+  this.bossIntroTitle.setText(name || '');
+  this.bossIntroLine.setText(phrase || '');
+  this.bossIntro.setVisible(true).setAlpha(1);
+  if (this.bossIntroTimer) this.bossIntroTimer.remove(false);
+  this.bossIntroTimer = this.time.delayedCall(1700, () => { if (this.bossIntro) this.bossIntro.setVisible(false); });
+};
+
+UIScene.prototype.drawBossHud = function (s) {
+  if (!this.bossBarG) this.bossBarG = this.add.graphics().setDepth(11);
+  if (!this.bossBarText) {
+    this.bossBarText = this.add.text(W / 2, 78, '', {
+      fontFamily: FONT, fontSize: '14px', fontStyle: 'bold', color: '#ffe08a', stroke: '#000', strokeThickness: 4,
+    }).setOrigin(0.5).setDepth(12);
+  }
+  const g = this.bossBarG;
+  g.clear();
+  const b = s.boss;
+  if (!b || s.gameOver) {
+    this.bossBarText.setVisible(false);
+    if (this.bossIntro) this.bossIntro.setVisible(false);
+    return;
+  }
+  const frac = b.maxHp > 0 ? clamp(b.hp / b.maxHp, 0, 1) : 0;
+  g.fillStyle(0x000000, 0.55).fillRect(W / 2 - 180, 70, 360, 14);
+  g.fillStyle(0xff4b3e, 1).fillRect(W / 2 - 178, 72, 356 * frac, 10);
+  const extra = b.spins != null ? `   SPIN ${b.spins}/${b.needSpins}` : '';
+  this.bossBarText.setText(`${b.name}${extra}`).setVisible(true);
+};
+
+UIScene.prototype.drawDevHud = function (s) {
+  if (!s.dev) {
+    if (this.devHud) this.devHud.setVisible(false);
+    return;
+  }
+  if (!this.devHud) {
+    this.devHud = this.add.text(12, H - 22, '', {
+      fontFamily: FONT, fontSize: '12px', fontStyle: 'bold', color: '#9be7ff', stroke: '#000', strokeThickness: 3,
+    }).setOrigin(0, 1).setDepth(70);
+  }
+  this.devHud.setText(`DEV  zone ${s.dev.zone}  ] next  B boss`).setVisible(true);
 };
 
 UIScene.prototype.drawTree = function () {

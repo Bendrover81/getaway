@@ -51,19 +51,19 @@ export default class TitleScene extends Phaser.Scene {
     this.buildQuality(fixed);
     this.controls = new ControlsMenu(this);
 
-    this.controlsHint = fixed(this.add.text(W / 2, H - 92, controlsHint(), {
+    this.controlsHint = fixed(this.add.text(W / 2, H - 128, controlsHint(), {
       fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '15px', fontStyle: 'bold', color: '#ffe08a',
       stroke: '#000000', strokeThickness: 4,
     })).setOrigin(0.5).setDepth(41);
 
-    this.prompt = fixed(this.add.text(W / 2, H - 58, 'SPACE  ·  ENTER  ·  UP  ·  PLAY', {
-      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '28px', fontStyle: 'bold', color: '#ffffff',
-      stroke: '#000000', strokeThickness: 6,
+    this.prompt = fixed(this.add.text(W / 2, H - 96, 'SPACE  ·  ENTER  ·  UP  ·  PLAY', {
+      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '24px', fontStyle: 'bold', color: '#ffffff',
+      stroke: '#000000', strokeThickness: 5,
     })).setOrigin(0.5).setDepth(41);
     this.tweens.add({ targets: this.prompt, alpha: { from: 1, to: 0.3 }, duration: 650, yoyo: true, repeat: -1 });
-    this.playBounds = { x: W / 2 - 280, y: H - 78, w: 560, h: 40 };
+    this.playBounds = { x: W / 2 - 280, y: H - 108, w: 560, h: 36 };
 
-    fixed(this.add.text(W / 2, H - 16, '© 2026 Bendrover. All rights reserved.', {
+    this.copyright = fixed(this.add.text(W / 2, H - 22, '© 2026 Bendrover. All rights reserved.', {
       fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '13px', color: '#f3e6c8',
       stroke: '#000000', strokeThickness: 3,
     })).setOrigin(0.5).setDepth(41);
@@ -123,7 +123,7 @@ export default class TitleScene extends Phaser.Scene {
   buildScores(fixed) {
     const board = loadBoard();
     const x = 1004;
-    fixed(this.add.text(x, 188, 'HIGH SCORES', {
+    this.scoreTitle = fixed(this.add.text(x, 188, 'HIGH SCORES', {
       fontFamily: 'Arial Black, Arial, sans-serif', fontSize: '16px', color: '#ffd23f', stroke: '#000', strokeThickness: 4,
     })).setOrigin(0, 0).setDepth(44);
     this.scoreLines = [];
@@ -236,7 +236,7 @@ export default class TitleScene extends Phaser.Scene {
   onPointer(p) {
     if (this.started) return;
     if (this.controls?.isOpen) { this.controls.handlePointer(p); return; }
-    if (this.hits(p, this.hitControls)) { this.controls.open(); return; }
+    if (this.hits(p, this.hitControls)) { this.controls.open(); this.setScoresVisible(false); return; }
     if (this.hits(p, this.hitPrev)) { this.shift(-1); return; }
     if (this.hits(p, this.hitNext)) { this.shift(1); return; }
     for (const card of this.cards) {
@@ -255,10 +255,16 @@ export default class TitleScene extends Phaser.Scene {
     this.scene.start('Game', { vehicleId: this.vehicleId });
   }
 
+  setScoresVisible(on) {
+    if (this.scoreTitle) this.scoreTitle.setVisible(on);
+    for (const line of this.scoreLines || []) line.setVisible(on);
+  }
+
   update(time, delta) {
     const dt = Math.min(delta, 50) / 1000;
     audio.tick(dt);
     if (this.controlsHint) this.controlsHint.setText(controlsHint());
+    this.setScoresVisible(!this.controls?.isOpen);
     this.d += 520 * dt;
     const cy = -this.d;
     this.cameras.main.setScroll(-W / 2, cy - H / 2);
@@ -269,7 +275,7 @@ export default class TitleScene extends Phaser.Scene {
     const v = this.vehicles[this.index];
     const t = time / 1000;
     this.preview.setTexture(v.tex).setVisible(true);
-    this.preview.setPosition(Math.sin(t * 0.9) * 36, cy + 250);
+    this.preview.setPosition(Math.sin(t * 0.9) * 36, cy + 168);
     this.preview.setAngle(Math.cos(t * 0.9) * 4);
   }
 }

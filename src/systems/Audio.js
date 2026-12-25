@@ -55,18 +55,28 @@ const ZONE_MUSIC = {
   },
 };
 
-// Placeholder boss theme. A later fight keeps this cue until BossGate.finish().
+// Fallback boss theme, plus one distinct loop per zone boss.
 const BOSS_THEME = {
   drone: 46, eighth: 0.2, filter: 540,
   phrase: [55, 0, 82.41, 0, 73.42, 65.41, 0, 55, 49, 0, 73.42, 0, 82.41, 98, 0, 73.42],
+};
+const BOSS_THEMES = {
+  kev:     { drone: 41, eighth: 0.18, filter: 620, phrase: [82.41, 82.41, 0, 98, 110, 0, 98, 82.41, 73.42, 0, 82.41, 98, 0, 110, 98, 0] },
+  swoop:   { drone: 55, eighth: 0.16, filter: 900, phrase: [110, 0, 130.81, 146.83, 0, 164.81, 146.83, 0, 130.81, 110, 0, 98, 110, 130.81, 0, 146.83] },
+  ronnie:  { drone: 49, eighth: 0.17, filter: 700, phrase: [98, 110, 123.47, 0, 110, 98, 87.31, 0, 98, 123.47, 146.83, 0, 123.47, 110, 98, 0] },
+  duke:    { drone: 46, eighth: 0.15, filter: 780, phrase: [92.5, 92.5, 110, 0, 123.47, 110, 92.5, 0, 82.41, 92.5, 110, 123.47, 0, 110, 92.5, 0] },
+  warlord: { drone: 36, eighth: 0.19, filter: 480, phrase: [73.42, 0, 69.3, 73.42, 82.41, 0, 73.42, 65.41, 0, 61.74, 65.41, 73.42, 0, 82.41, 73.42, 0] },
+  barry:   { drone: 58, eighth: 0.21, filter: 1100, phrase: [116.54, 130.81, 146.83, 0, 130.81, 116.54, 110, 0, 116.54, 146.83, 164.81, 0, 146.83, 130.81, 116.54, 0] },
+  reg:     { drone: 52, eighth: 0.16, filter: 640, phrase: [103.83, 0, 98, 103.83, 116.54, 0, 98, 87.31, 103.83, 0, 116.54, 130.81, 0, 116.54, 103.83, 0] },
+  clive:   { drone: 44, eighth: 0.18, filter: 560, phrase: [87.31, 98, 0, 110, 98, 87.31, 0, 82.41, 87.31, 98, 110, 0, 123.47, 110, 98, 0] },
 };
 
 // Per-ride engine. Gains are fractions of the engine bus (engG), kept warm and
 // a bit soft so a long chase does not fatigue the ear.
 const ENGINES = {
   v8: {
-    base: 32, range: 74, cut: 220, cutRange: 560, lp: 480,
-    saw: 0.5, tri: 0.55, harm: 0.22, harmMul: 2.01, sub: 0.68,
+    base: 28, range: 62, cut: 180, cutRange: 480, lp: 420,
+    saw: 0.38, tri: 0.62, harm: 0.28, harmMul: 2.01, sub: 0.82,
     noise: 0.028, whine: 0, whineBase: 400, whineRange: 200,
     throb: 0.2, throbHz: 27, gears: 4, shiftDip: 0.24, shiftTime: 0.14, bark: 0.11,
     flutter: 0, clatter: 0, clatterHz: 18,
@@ -130,6 +140,10 @@ class SoundManager {
     this.tyreD = 0;
     this.turboAmp = 0;
     this.game = null;
+    this.samples = {};
+    this.samplesReady = false;
+    this.sampleLoadStarted = false;
+    this.sampleNodes = null;
   }
 
   // -------------------------------------------------------------------------
@@ -186,6 +200,7 @@ class SoundManager {
     if (!this.ctx) return;
     if (!this.paused && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
     this.unlocked = true;
+    this.loadSamples();
   }
 
   toggleMute() {
@@ -562,6 +577,76 @@ class SoundManager {
       s.start();
     }
     this.builtLoops = true;
+    this.ensureSampleLoops();
+  }
+
+  /** Load bundled CC0 recordings. Synth stays as the fallback if a file fails. */
+  loadSamples() {
+    if (this.sampleLoadStarted || !this.ctx) return;
+    this.sampleLoadStarted = true;
+    const base = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL) || '/';
+    const files = {
+      engine: 'audio/engine.ogg',
+      engineHigh: 'audio/engine-high.ogg',
+      tire: 'audio/tire.ogg',
+      turbo: 'audio/turbo.ogg',
+      siren: 'audio/siren.ogg',
+      crash: 'audio/crash.ogg',
+      impact: 'audio/impact.ogg',
+    };
+    const jobs = Object.entries(files).map(async ([key, rel]) => {
+      try {
+        const res = await fetch(`${base}${rel}`);
+        if (!res.ok) return;
+        const raw = await res.arrayBuffer();
+        this.samples[key] = await this.ctx.decodeAudioData(raw.slice(0));
+      } catch (e) { /* keep the synth fallback for this voice */ }
+    });
+    Promise.all(jobs).then(() => {
+      this.samplesReady = !!(this.samples.engine && this.samples.tire);
+      if (this.builtLoops) this.ensureSampleLoops();
+    });
+  }
+
+  ensureSampleLoops() {
+    if (!this.ctx || this.sampleNodes || !this.samples.engine) return;
+    const ctx = this.ctx;
+    const mk = (buf, loop) => {
+      if (!buf) return null;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = !!loop;
+      const g = ctx.createGain();
+      g.gain.value = 0.0001;
+      src.connect(g);
+      g.connect(this.loopsGain);
+      src.start();
+      this.live.add(src);
+      this.sources.push(src);
+      this.loopNodes.push(src, g);
+      return { src, g };
+    };
+    this.sampleNodes = {
+      engine: mk(this.samples.engine, true),
+      engineHigh: mk(this.samples.engineHigh, true),
+      tire: mk(this.samples.tire, true),
+      turbo: mk(this.samples.turbo, true),
+      siren: mk(this.samples.siren, true),
+    };
+  }
+
+  playSample(key, gain = 0.2) {
+    if (!this.ctx || !this.samples[key] || this.paused) return false;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.samples[key];
+    const g = this.ctx.createGain();
+    g.gain.value = gain;
+    src.connect(g);
+    g.connect(this.sfx);
+    src.start();
+    this.shots.add(src);
+    src.onended = () => { this.shots.delete(src); try { src.disconnect(); g.disconnect(); } catch (e) {} };
+    return true;
   }
 
   renderEngine(state, dt) {
@@ -632,6 +717,20 @@ class SoundManager {
       flut = Math.sin(t * 95) > 0 ? profile.flutter : profile.flutter * 0.15;
     }
     this.glide(v.flutterG.gain, flut, 0.02);
+
+    // Real recorded V8 loop, pitch-shifted with RPM. Synth stays muted while this runs.
+    const sn = this.sampleNodes;
+    if (sn?.engine) {
+      const rate = clamp(0.72 + rpm * 0.85 + (this.shiftT > 0 ? -0.08 : 0), 0.62, 1.85);
+      this.glide(sn.engine.src.playbackRate, rate, 0.05);
+      this.glide(sn.engine.g.gain, 0.22 + drive * 0.28, 0.06);
+      if (sn.engineHigh) {
+        const hi = clamp((drive - 0.55) / 0.5, 0, 1);
+        this.glide(sn.engineHigh.src.playbackRate, rate * 1.04, 0.05);
+        this.glide(sn.engineHigh.g.gain, hi * 0.16, 0.08);
+      }
+      this.glide(v.engG.gain, 0.0001, 0.05);
+    }
   }
 
   renderTyres(state, dt) {
@@ -664,6 +763,14 @@ class SoundManager {
     this.glide(v.gravelG.gain, Math.max(this.tyreD * 0.8, roll) * 0.055 * crackle, 0.04);
     this.glide(v.squeal.frequency, 980 + slip * 1600 + speed * 360, 0.05);
     this.glide(v.squealG.gain, this.tyreA * (1 - dirt * 0.85) * 0.028, 0.04);
+    const tire = this.sampleNodes?.tire;
+    if (tire) {
+      const amt = Math.max(this.tyreA, this.tyreD * 0.7);
+      this.glide(tire.g.gain, amt * 0.34, amt > 0.05 ? 0.04 : 0.1);
+      this.glide(tire.src.playbackRate, 0.92 + slip * 0.28 + speed * 0.08, 0.06);
+      this.glide(v.squealG.gain, 0.0001, 0.05);
+      this.glide(v.asphaltG.gain, this.tyreA * 0.02, 0.05);
+    }
   }
 
   /**
@@ -679,7 +786,7 @@ class SoundManager {
     const zone = music?.zone || 'red';
     const boss = cue === 'boss';
     const approach = cue === 'approach';
-    const theme = boss ? BOSS_THEME : (ZONE_MUSIC[zone] || ZONE_MUSIC.red);
+    const theme = boss ? (BOSS_THEMES[music?.boss] || BOSS_THEME) : (ZONE_MUSIC[zone] || ZONE_MUSIC.red);
     this.musicT = (this.musicT || 0) + (dt || 0.016);
     const eighth = theme.eighth * (approach ? 1.16 : 1);
     const step = Math.floor(this.musicT / eighth);
@@ -763,6 +870,13 @@ class SoundManager {
     this.glide(v.turboG.gain, this.turboAmp * 0.07, 0.05);
     this.glide(v.turboSaw.frequency, 58 + this.turboAmp * 28, 0.08);
     this.glide(v.turboSawG.gain, this.turboAmp * 0.035, 0.06);
+    const turbo = this.sampleNodes?.turbo;
+    if (turbo) {
+      this.glide(turbo.g.gain, this.turboAmp * 0.28, 0.05);
+      this.glide(turbo.src.playbackRate, 0.95 + this.turboAmp * 0.2, 0.06);
+      this.glide(v.turboG.gain, 0.0001, 0.05);
+      this.glide(v.turboSawG.gain, 0.0001, 0.05);
+    }
   }
 
   renderSiren(state, dt) {
@@ -805,6 +919,12 @@ class SoundManager {
     this.glide(v.siren2.frequency, freq2, tau);
     this.glide(v.sirenG.gain, this.sirenAmp * 0.05, rise ? 0.12 : 0.18);
     this.glide(v.siren2G.gain, this.sirenAmp * g2, 0.1);
+    const siren = this.sampleNodes?.siren;
+    if (siren) {
+      this.glide(siren.g.gain, this.sirenAmp * 0.32, rise ? 0.12 : 0.18);
+      this.glide(v.sirenG.gain, 0.0001, 0.08);
+      this.glide(v.siren2G.gain, 0.0001, 0.08);
+    }
   }
 
   silenceLoops() {
@@ -828,6 +948,7 @@ class SoundManager {
     this.sources = [];
     this.loopNodes = [];
     this.vox = null;
+    this.sampleNodes = null;
     this.builtLoops = false;
     this.loopsSilenced = false;
   }
@@ -1031,6 +1152,7 @@ class SoundManager {
 
   turboPunch() {
     if (!this.ctx || this.paused) return;
+    if (this.playSample('turbo', 0.22)) return;
     this.noise({
       dur: 0.16, gain: 0.07, attack: 0.008,
       filter: 400, filterTo: 1600, filterType: 'bandpass', q: 0.6,
@@ -1084,6 +1206,9 @@ class SoundManager {
 
   crash({ heavy = false, scrape = false, scale = 1 } = {}) {
     const g = clamp(scale || 1, 0.45, 1.35);
+    if (this.playSample(heavy ? 'crash' : 'impact', (heavy ? 0.28 : 0.16) * g)) {
+      if (scrape && !heavy) return;
+    }
     if (scrape && !heavy) {
       this.noise({
         dur: 0.12, gain: 0.08 * g, attack: 0.003,
@@ -1115,6 +1240,27 @@ class SoundManager {
     this.tone({ type: 'triangle', freq: 860, freqTo: 640, dur: 0.12, gain: 0.07, attack: 0.004, filter: 2000 });
     this.tone({ type: 'triangle', freq: 700, freqTo: 420, dur: 0.16, gain: 0.07, attack: 0.004, when: 0.12, filter: 1800 });
     this.tone({ type: 'sine', freq: 392, freqTo: 196, dur: 0.28, gain: 0.08, attack: 0.006, when: 0.22, filter: 1400 });
+  }
+
+  bossSting() {
+    this.tone({ type: 'sawtooth', freq: 110, freqTo: 55, dur: 0.28, gain: 0.06, attack: 0.01, filter: 700 });
+    this.tone({ type: 'triangle', freq: 220, dur: 0.18, gain: 0.05, attack: 0.008, when: 0.08, filter: 1400 });
+  }
+
+  bossDown() {
+    this.tone({ type: 'triangle', freq: 196, dur: 0.16, gain: 0.07, attack: 0.006, filter: 1800 });
+    this.tone({ type: 'triangle', freq: 247, dur: 0.16, gain: 0.07, attack: 0.006, when: 0.1, filter: 2000 });
+    this.tone({ type: 'triangle', freq: 330, dur: 0.28, gain: 0.08, attack: 0.008, when: 0.2, filter: 2200 });
+  }
+
+  enemy(kind) {
+    const map = {
+      bikie: [180, 90], raider: [140, 70], nomad: [220, 140], rager: [160, 60],
+      emu: [420, 280], dropbear: [260, 120], cattle: [110, 70], dog: [640, 480],
+    };
+    const pair = map[kind] || [200, 100];
+    this.tone({ type: 'square', freq: pair[0], freqTo: pair[1], dur: 0.12, gain: 0.045, attack: 0.004, filter: 1600 });
+    this.noise({ dur: 0.08, gain: 0.05, attack: 0.003, filter: 900, filterType: 'bandpass', q: 0.8 });
   }
 
   wreckedSting() {

@@ -4,7 +4,7 @@
 // Everything (road drawing, scenery, traffic, spawner, car physics) asks these
 // functions where the road centre is, so they always agree with each other.
 // ---------------------------------------------------------------------------
-import { CURVES, DIRT_ROAD } from '../config.js';
+import { CURVES, DIRT_ROAD, ROAD_HALF, DIRT_HALF } from '../config.js';
 import { TAU, lerp, smoothstep } from '../utils/math.js';
 import { difficultyAt } from './Zones.js';
 
@@ -67,4 +67,29 @@ export function dirtCurvature(d) {
 /** Distance of crossing n (1-based). The roads cross twice per weave. */
 export function crossingDistance(n) {
   return (n - 0.5) * DIRT_ROAD.waveLength / 2;
+}
+
+/**
+ * True when a sideways offset sits on the bitumen, the dirt road, or the
+ * strip between them while the two roads are crossing or running close.
+ * Solid scenery must stay off this band.
+ */
+export function onDrivingBand(off, d, pad = 36) {
+  if (Math.abs(off) <= ROAD_HALF + pad) return true;
+  const dirt = dirtOffset(d);
+  if (Math.abs(off - dirt) <= DIRT_HALF + pad) return true;
+  const a0 = -ROAD_HALF - pad;
+  const a1 = ROAD_HALF + pad;
+  const b0 = dirt - DIRT_HALF - pad;
+  const b1 = dirt + DIRT_HALF + pad;
+  const gap = Math.max(a0, b0) <= Math.min(a1, b1)
+    ? 0
+    : (a1 < b0 ? b0 - a1 : a0 - b1);
+  // Crossing or a short hop between the roads: keep the join clear.
+  if (gap < 140) {
+    const lo = Math.min(a0, b0);
+    const hi = Math.max(a1, b1);
+    if (off >= lo && off <= hi) return true;
+  }
+  return false;
 }
