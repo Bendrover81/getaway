@@ -1,11 +1,11 @@
 // Fairness / layout checks for a candidate weekly seed.
-import { LAP_LEN, ZONE_LEN, ROAD_HALF, DIRT_HALF } from '../config.js';
+import { LAP_LEN, ZONE_LEN, ROAD_HALF, DIRT_HALF, CURVE_JUMP } from '../config.js';
 import { setSimSeed } from './rng.js';
 import { installNodeShims, createHeadlessScene } from './headless.js';
 import EntityManager from '../objects/EntityManager.js';
 import Spawner from '../world/Spawner.js';
 import { GROUPS } from '../objects/Entity.js';
-import { centerX, dirtOffset, onDrivingBand, crossingDistance } from '../world/RoadPath.js';
+import { centerX, dirtOffset, onDrivingBand, crossingDistance, nextCurveStart, nearCrossing } from '../world/RoadPath.js';
 import { zoneAt, ZONE_LIST } from '../world/Zones.js';
 import { bossForZone } from '../systems/BossCatalog.js';
 import { rollSnack } from '../world/snacks.js';
@@ -41,6 +41,26 @@ export function verifySeed(seed, opts = {}) {
 
   if (pickups.length < 8) issues.push('too_few_pickups');
   if (ramps.length < 4) issues.push('too_few_ramps');
+  if (ramps.length > 1800) issues.push('too_many_ramps');
+  for (const r of ramps) {
+    const kind = r.kind || (r.big ? 'river' : r.shortcut ? 'curve' : r.safe ? 'cross' : 'jump');
+    if (kind === 'river' || kind === 'boss') continue;
+    if (kind === 'cross') {
+      if (!nearCrossing(r.d + 880, 400) && !nearCrossing(r.d, 1200)) {
+        issues.push(`cross_ramp_off_crossing:${Math.round(r.d)}`);
+      }
+      continue;
+    }
+    if (kind === 'curve') {
+      const start = nextCurveStart(Math.max(CURVE_JUMP.firstD, r.d - 80), r.d + 80);
+      if (start == null || Math.abs(start - r.d) > 80) issues.push(`curve_ramp_off_start:${Math.round(r.d)}`);
+      const off = r.x - centerX(r.d);
+      if (Math.abs(off) > ROAD_HALF - 8) issues.push(`curve_ramp_off_bitumen:${Math.round(r.d)}`);
+      continue;
+    }
+    issues.push(`unexpected_ramp:${kind}:${Math.round(r.d)}`);
+    if (issues.length > 24) break;
+  }
 
   // Solid scenery must stay off the driving band.
   for (const e of solids) {

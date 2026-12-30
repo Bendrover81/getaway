@@ -103,6 +103,7 @@ Braking (Down) is a counter, not a full stop: cops that are pinning you overshoo
   x1 -> x6. Let go cleanly after about a second for a **drift boost**. Crash mid-drift and the drift points are lost.
   Sliding into a cop is a **drift ram**: they spin out and you do not slow down. Boxed in, drift-slam one side and
   shoot the other.
+- **Hard top speed.** Turbo, drift boost, and the jump kick can push you toward **666 km/h** on the speedometer. They never stack past that cap. Change `HARD_TOP_SPEED_KMH` in `src/config.js` to retune it.
 - **Turbo** is your catch-up tool: a big speed burst from the turbo meter. The meter fills from **drifting**,
   **airtime** and **close calls** (passing near an obstacle without touching it).
 - **Ramps** (more often on the dirt shoulders, sometimes on the bitumen): any contact launches you — centre,
@@ -123,6 +124,7 @@ Braking (Down) is a counter, not a full stop: cops that are pinning you overshoo
   Bendrover sign on the shoulder, well off the bitumen, dirt road, and crossover strip. Hit the ramp and you jump your
   own road: no damage, no slowdown, and the usual +5% speed kick. Traffic and cops on the other road pass underneath.
   Miss the ramp and you can drive straight through. There are no posts or trees on the approach or the landing.
+  Curve-start jumps sit on the bitumen at the beginning of a bend and cut across the bush, landing back on the road past the corner. Random mid-road ramps are gone.
   A jump out of a drift stays over the road: sideways surge is clamped, and while airborne the van tracks the curve
   underneath instead of sliding off into the scrub.
 - **The scrub is still drivable.** Red dirt runs past the roads. It is slower, dusty and bumpy. There is no wall: the

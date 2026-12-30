@@ -357,9 +357,11 @@ for (let z = 1; z <= 8; z++) {
     maxJump = Math.max(maxJump, chopJump);
   }
   check('swoop smooth motion', sim.fight.def?.id === 'swoop' && maxJump < 80, `jump=${maxJump}`);
+  let landGuard = 0;
+  while (sim.player.airborne && landGuard++ < 180) sim.step(input);
   const hp0 = sim.fight.hp;
   const grounded = sim.fight.fire(sim);
-  check('swoop ground gun misses', grounded === false && sim.fight.hp === hp0, `fired=${grounded} hp=${sim.fight.hp}`);
+  check('swoop ground gun misses', grounded === false && sim.fight.hp === hp0, `fired=${grounded} hp=${sim.fight.hp} air=${sim.player.airborne}`);
   sim.player.air.start(1.1, 70);
   const airHit = sim.fight.fire(sim);
   check('swoop jump-only hit', airHit === true && sim.fight.hp < hp0, `fired=${airHit} hp=${sim.fight.hp}/${hp0}`);
@@ -875,10 +877,18 @@ check('touch off overrides device', !touchControlsEnabled({ preference: 'off', f
   const keys = new Set(traffic.map((e) => e.defKey));
   check('aussie traffic spawned', traffic.length > 0, `n=${traffic.length} keys=${[...keys].join(',')}`);
   const seenKeys = new Set();
-  const longSim = new Simulation({ seed: 42, mode: 'practice', vehicleId: 'van', headless: true });
-  for (let t = 0; t < 60 * 50; t++) {
-    longSim.step(go);
-    for (const e of longSim.entities.all) if (e.def?.kind === 'traffic') seenKeys.add(e.defKey);
+  const { installNodeShims, createHeadlessScene } = await import('../src/sim/headless.js');
+  const { default: EntityManager } = await import('../src/objects/EntityManager.js');
+  const { default: Spawner } = await import('../src/world/Spawner.js');
+  const { setSimSeed } = await import('../src/sim/rng.js');
+  installNodeShims();
+  setSimSeed(42);
+  const trafficScene = createHeadlessScene();
+  const trafficEntities = new EntityManager();
+  const trafficSpawner = new Spawner(trafficScene, trafficEntities);
+  for (let d = 0; d <= 80000; d += 400) {
+    trafficSpawner.update(d);
+    for (const e of trafficEntities.all) if (e.def?.kind === 'traffic') seenKeys.add(e.defKey);
   }
   check('tradie ute spawns', seenKeys.has('tradie'), [...seenKeys].join(','));
   check('p-plater hatch spawns', seenKeys.has('pplate'), [...seenKeys].join(','));
@@ -897,6 +907,96 @@ check('touch off overrides device', !touchControlsEnabled({ preference: 'off', f
     if (onDrivingBand(off, e.d, 40) || e.solid) marksClear = false;
   }
   check('landmarks stay off driving band', marksClear, `n=${marks.length}`);
+}
+
+// --- Polish: 666 km/h hard cap, purposeful jumps, phone menus ---
+{
+  const { HARD_TOP_SPEED_KMH, HUD, hardTopSpeed, CURVE_JUMP } = await import('../src/config.js');
+  const { nextCurveStart, crossingDistance, nearCrossing, curveJumpPlan } = await import('../src/world/RoadPath.js');
+  const { installNodeShims, createHeadlessScene } = await import('../src/sim/headless.js');
+  const { default: EntityManager } = await import('../src/objects/EntityManager.js');
+  const { default: Spawner } = await import('../src/world/Spawner.js');
+  const { setSimSeed } = await import('../src/sim/rng.js');
+  const { GROUPS } = await import('../src/objects/Entity.js');
+  const { centerX } = await import('../src/world/RoadPath.js');
+
+  check('hard top speed constant is 666 km/h', HARD_TOP_SPEED_KMH === 666);
+  check('hard top speed matches speedometer', Math.round(hardTopSpeed() * HUD.speedToKmh) === 666, `${hardTopSpeed()}`);
+  check('dial includes the hard cap', HUD.dialMaxSpeed >= hardTopSpeed());
+
+  const cap = hardTopSpeed();
+  const sim = new Simulation({ seed: 666, mode: 'practice', vehicleId: 'ute', headless: true });
+  const go = { throttle: true, brake: false, steer: 0, handbrake: false, turbo: true, oil: false, spikes: false, gun: false };
+  for (let t = 0; t < 240; t++) sim.step(go);
+  const p = sim.player;
+  p.turbo = 1;
+  let peakKmh = 0;
+  for (let n = 0; n < 24; n++) {
+    p.vel.f = Math.max(p.vel.f, cap * 0.92);
+    p.vel.x = 40;
+    p.applyJumpKick();
+    p.clampToHardCap();
+    p.drifting = true;
+    p.slideTime = 2.4;
+    p.driftPoints = 80;
+    p.heading = 0.2;
+    p.endDrift();
+    p.launch(Math.hypot(p.vel.x, p.vel.f));
+    p.air.active = false;
+    for (let t = 0; t < 8; t++) sim.step({ ...go, handbrake: n % 2 === 0 });
+    peakKmh = Math.max(peakKmh, Math.round(p.speed * HUD.speedToKmh), Math.round(sim.maxSpeed * HUD.speedToKmh));
+    check(`boost chain ${n} stays at or under 666`, p.speed <= cap + 0.01 && sim.maxSpeed <= cap + 0.01,
+      `speed=${p.speed} max=${sim.maxSpeed} cap=${cap}`);
+  }
+  check('chained boosts never exceed 666 km/h', peakKmh <= 666, `peak=${peakKmh}`);
+
+  installNodeShims();
+  setSimSeed(42);
+  const scene = createHeadlessScene();
+  const entities = new EntityManager();
+  const spawner = new Spawner(scene, entities);
+  for (let d = 0; d <= 40000; d += 400) spawner.update(d);
+  const ramps = entities.all.filter((e) => e.alive && e.group === GROUPS.RAMP);
+  check('far fewer jumps than the old random spam', ramps.length < 28 && ramps.length >= 6, `ramps=${ramps.length}`);
+  let placed = true;
+  let detail = '';
+  for (const r of ramps) {
+    const kind = r.kind || '';
+    if (kind === 'river' || kind === 'boss') continue;
+    if (kind === 'cross') {
+      if (!nearCrossing(r.d + 880, 420) && !nearCrossing(r.d, 1200)) {
+        placed = false;
+        detail = `cross ${Math.round(r.d)}`;
+      }
+      continue;
+    }
+    if (kind === 'curve') {
+      const start = nextCurveStart(Math.max(CURVE_JUMP.firstD, r.d - 80), r.d + 80);
+      const off = Math.abs(r.x - centerX(r.d));
+      if (start == null || Math.abs(start - r.d) > 80 || off > 190) {
+        placed = false;
+        detail = `curve ${Math.round(r.d)} off=${off.toFixed(1)} start=${start}`;
+      }
+      continue;
+    }
+    placed = false;
+    detail = `kind ${kind} d=${Math.round(r.d)}`;
+  }
+  check('jumps only at crossroads and curve starts', placed, detail);
+  const curveRamps = ramps.filter((r) => r.kind === 'curve');
+  const crossRamps = ramps.filter((r) => r.kind === 'cross');
+  check('curve-start jumps exist', curveRamps.length >= 2, `n=${curveRamps.length}`);
+  check('crossroads jumps exist', crossRamps.length >= 2, `n=${crossRamps.length}`);
+  const plan = curveJumpPlan(curveRamps[0]?.d || 3000);
+  check('curve jump aims past the bend', plan.landD > plan.startD + 400, JSON.stringify(plan));
+  check('first crossing still has a jump nearby', ramps.some((r) => Math.abs(r.d - (crossingDistance(1) - 880)) < 40 || Math.abs(r.d - (crossingDistance(2) - 880)) < 40));
+
+  const indexHtml = readFileSync('index.html', 'utf8');
+  const demoHtml = readFileSync('demo.html', 'utf8');
+  check('index viewport meta', indexHtml.includes('name="viewport"') && indexHtml.includes('width=device-width'));
+  check('demo viewport meta', demoHtml.includes('name="viewport"') && demoHtml.includes('width=device-width'));
+  const menuCss = readFileSync('src/ui/controlsMenu.css', 'utf8');
+  check('controls menu phone tap targets', menuCss.includes('min-height: 48px') && menuCss.includes('overflow-y: auto'));
 }
 
 const titleSrc = readFileSync('src/scenes/TitleScene.js', 'utf8');

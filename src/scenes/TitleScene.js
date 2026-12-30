@@ -15,6 +15,7 @@ import {
   quality, toggleQuality, loadBoard,
 } from '../systems/settings.js';
 import ControlsMenu from '../ui/ControlsMenu.js';
+import TitleChrome from '../ui/TitleChrome.js';
 import { controlsHint, matchesAction } from '../input/bindings.js';
 import { currentPad } from '../input/runtime.js';
 import { refreshTouchOverlay, layoutEditOn } from '../ui/TouchOverlay.js';
@@ -67,6 +68,8 @@ export default class TitleScene extends Phaser.Scene {
     this.buildQuality(fixed);
     this.buildMode(fixed);
     this.controls = new ControlsMenu(this);
+    this.titleChrome = new TitleChrome(this);
+    this.events.once('shutdown', () => this.titleChrome?.hide());
     if (competitiveUiOn()) {
       this.walletBar = new WalletBar(this, { x: 16, y: 14, depth: 46 });
       this.potPanel = new PotPanel(this);
@@ -349,7 +352,7 @@ export default class TitleScene extends Phaser.Scene {
   }
 
   pollPadTitle() {
-    if (this.started || this.controls?.isOpen || this.ageGate?.isOpen || this.potPanel?.isOpen) {
+    if (this.started || this.controls?.isOpen || this.titleChrome?.settingsOpen || this.ageGate?.isOpen || this.potPanel?.isOpen) {
       this.padWas = { start: !!currentPad().pause, confirm: !!(currentPad().buttons && currentPad().buttons[0]) };
       return;
     }
@@ -365,6 +368,10 @@ export default class TitleScene extends Phaser.Scene {
     if (this.ageGate?.isOpen) { this.ageGate.handleKey(e); return; }
     if (this.potPanel?.isOpen) { this.potPanel.handleKey(e); return; }
     if (this.controls?.isOpen) { this.controls.handleKey(e); return; }
+    if (this.titleChrome?.settingsOpen) {
+      if (String(e.key || '').toLowerCase() === 'escape') this.titleChrome.closeSettings();
+      return;
+    }
     if (matchesAction('mute', e) || matchesAction('radio', e)) return;
     const k = String(e.key || '').toLowerCase();
     if (k === 'arrowleft' || k === 'left') { this.shift(-1); return; }
@@ -388,6 +395,7 @@ export default class TitleScene extends Phaser.Scene {
     if (walletHit === 'pot') { this.potPanel.open(); return; }
     if (walletHit) return;
     if (this.controls?.isOpen) { this.controls.handlePointer(p); return; }
+    if (this.titleChrome?.settingsOpen) return;
     if (this.hits(p, this.hitControls)) { this.controls.open(); this.setScoresVisible(false); return; }
     if (this.hits(p, this.hitPrev)) { this.shift(-1); return; }
     if (this.hits(p, this.hitNext)) { this.shift(1); return; }
@@ -465,6 +473,11 @@ export default class TitleScene extends Phaser.Scene {
     if (this.controlsHint) this.controlsHint.setText(controlsHint());
     this.setScoresVisible(!this.controls?.isOpen);
     if (this.controls?.isOpen) this.controls.tick();
+    if (this.titleChrome && (this.controls?.isOpen || this.titleChrome.settingsOpen)) {
+      this.titleChrome.chrome?.classList.remove('on');
+    } else {
+      this.titleChrome?.show();
+    }
     refreshTouchOverlay({ active: layoutEditOn() });
     this.pollPadTitle();
     this.d += 520 * dt;

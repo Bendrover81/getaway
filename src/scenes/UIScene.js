@@ -17,6 +17,7 @@ import { pickupTex } from '../objects/Pickup.js';
 import { createPlate } from '../art/plate.js';
 import { clearDrivingTouch, touchState } from '../input/touchState.js';
 import ControlsMenu from '../ui/ControlsMenu.js';
+import PauseMenu from '../ui/PauseMenu.js';
 import { bindingLabel, controlsHint, hudBindingLabel, onBindingsChange } from '../input/bindings.js';
 import { touchOverlayVisible, layoutEditOn, refreshTouchOverlay } from '../ui/TouchOverlay.js';
 import { clamp, lerp, rand } from '../utils/math.js';
@@ -196,6 +197,7 @@ export default class UIScene extends Phaser.Scene {
     this.demo = demoOn();
     this.createPauseUi();
     this.controls = new ControlsMenu(this);
+    this.pauseMenu = new PauseMenu(this);
     if (competitiveUiOn()) {
       this.walletBar = new WalletBar(this, { x: 16, y: 8, depth: 59 });
       for (const node of this.walletBar.nodes || []) node.setVisible(false);
@@ -231,6 +233,7 @@ export default class UIScene extends Phaser.Scene {
     if (this.submitText) this.submitText.setVisible(false);
     if (this.potPanel?.isOpen) this.potPanel.close();
     if (this.pauseOverlay) this.pauseOverlay.setVisible(false);
+    if (this.pauseMenu) this.pauseMenu.close();
     if (this.pauseBtn) this.pauseBtn.setVisible(true);
     if (this.banner) { this.tweens.killTweensOf(this.banner); this.banner.setVisible(false); }
     this.hideFeedback();
@@ -820,7 +823,13 @@ export default class UIScene extends Phaser.Scene {
   syncPauseChrome(s) {
     const paused = !!s?.paused && !s?.gameOver;
     const menu = !!this.controls?.isOpen;
-    if (this.pauseOverlay) this.pauseOverlay.setVisible(paused && !menu && !layoutEditOn());
+    // Phaser pause chrome shrinks with the 1280x720 canvas. The DOM sheet stays readable.
+    if (this.pauseOverlay) this.pauseOverlay.setVisible(false);
+    if (this.pauseMenu) {
+      if (paused && !menu && !layoutEditOn()) this.pauseMenu.open();
+      else this.pauseMenu.close();
+      if (this.pauseMenu.isOpen) this.pauseMenu.refresh(s);
+    }
     if (this.banner && paused) this.banner.setVisible(false);
     if (this.pauseBtn) this.pauseBtn.setVisible(!s?.paused && !s?.gameOver && !touchOverlayVisible());
     if (this.cbLabel) this.cbLabel.setText(`COLOURBLIND MODE   ${isColourblind() ? 'ON' : 'OFF'}`);
@@ -907,6 +916,10 @@ export default class UIScene extends Phaser.Scene {
     if (this.controls?.isOpen) {
       this.swallow(pointer);
       this.controls.handlePointer(pointer);
+      return;
+    }
+    if (this.pauseMenu?.isOpen) {
+      this.swallow(pointer);
       return;
     }
     const hud = this.game_?.hudState?.() || {};

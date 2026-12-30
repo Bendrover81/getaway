@@ -21,6 +21,7 @@ export default class Ramp extends Entity {
     this.big = !!o.big;
     this.shortcut = !!o.shortcut;
     this.safe = !!o.safe; // crossing jumps: cops land them, they do not botch
+    this.kind = o.kind || (o.big ? 'river' : o.shortcut ? 'curve' : o.safe ? 'cross' : 'jump');
     this.aim = o.aim || null;
     this.solid = false;
     if (this.aim) {
@@ -40,10 +41,10 @@ export default class Ramp extends Entity {
    */
   tryLaunch(vehicle, game) {
     const speed = Math.hypot(vehicle.vel.x, vehicle.vel.f);
-    const boost = RAMP.launchSpeedBoost;
-    if (speed > 1) {
-      vehicle.vel.x *= boost;
-      vehicle.vel.f *= boost;
+    if (typeof vehicle.applyJumpKick === 'function') vehicle.applyJumpKick();
+    else if (speed > 1) {
+      vehicle.vel.x *= RAMP.launchSpeedBoost;
+      vehicle.vel.f *= RAMP.launchSpeedBoost;
     }
     const hop = speed < RAMP.minLaunchSpeed;
     // Aimed shortcut: keep every bit of that speed, but point it across the
@@ -60,7 +61,8 @@ export default class Ramp extends Entity {
       }
     }
     vehicle.rampCooldown = 0.8;
-    vehicle.launch(speed * boost, { hop, big: this.big && !hop, guide: !!this.aim && !hop });
+    const launched = Math.hypot(vehicle.vel.x, vehicle.vel.f);
+    vehicle.launch(launched, { hop, big: this.big && !hop, guide: !!this.aim && !hop });
     game.onRamp(this, hop ? 'hop' : 'launch');
   }
 }
