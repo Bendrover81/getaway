@@ -1,0 +1,157 @@
+#pause-menu {
+  position: fixed;
+  inset: 0;
+  z-index: 74;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+  padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  box-sizing: border-box;
+  touch-action: pan-y;
+  font-family: Arial, Helvetica, sans-serif;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+#pause-menu.on { display: flex; }
+#pause-menu .pm-card {
+  width: min(640px, 100%);
+  max-height: min(700px, 100%);
+  background: rgba(22, 16, 24, 0.96);
+  border: 3px solid #ffd84a;
+  border-radius: 18px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: #f4f1ea;
+  box-sizing: border-box;
+}
+#pause-menu .pm-head,
+#pause-menu .pm-foot {
+  flex: 0 0 auto;
+  padding: 14px 16px 8px;
+  text-align: center;
+}
+#pause-menu h2 {
+  margin: 0;
+  color: #ffd23f;
+  font-size: 42px;
+  letter-spacing: 0.04em;
+}
+#pause-menu .pm-timer {
+  margin: 8px 0 0;
+  color: #ffe08a;
+  font-size: 16px;
+  font-weight: 700;
+  min-height: 20px;
+}
+#pause-menu .pm-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 8px 16px 16px;
+  touch-action: pan-y;
+}
+#pause-menu .pm-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+#pause-menu button {
+  border: 2px solid #ffd84a;
+  background: #2c241c;
+  color: #ffe08a;
+  font: 700 18px Arial, Helvetica, sans-serif;
+  border-radius: 12px;
+  min-height: 52px;
+  padding: 10px 14px;
+  cursor: pointer;
+  touch-action: manipulation;
+  width: 100%;
+}
+#pause-menu .pm-resume {
+  background: #ffd23f;
+  color: #2a1600;
+  border-color: #fff0b8;
+  min-height: 72px;
+}
+#pause-menu .pm-restart {
+  min-height: 72px;
+  color: #ffffff;
+}
+#pause-menu .pm-resume small,
+#pause-menu .pm-restart small {
+  display: block;
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 700;
+  opacity: 0.85;
+}
+#pause-menu .pm-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+#pause-menu .pm-sliders {
+  display: grid;
+  gap: 10px;
+  margin-top: 4px;
+}
+#pause-menu .pm-sliders label {
+  display: block;
+  color: #9be7ff;
+  font-size: 14px;
+  font-weight: 700;
+}
+#pause-menu .pm-sliders input {
+  width: 100%;
+  height: 32px;
+}
+#pause-menu .pm-age {
+  margin: 8px 0 0;
+  color: #ffb0a8;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+  min-height: 18px;
+}
+
+@media (max-width: 900px), (max-height: 540px) {
+  #pause-menu {
+    padding: 0;
+    align-items: stretch;
+  }
+  #pause-menu .pm-card {
+    width: 100%;
+    max-width: 100%;
+    height: 100%;
+    max-height: 100%;
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+  }
+  #pause-menu .pm-head {
+    padding: max(14px, env(safe-area-inset-top)) 14px 8px;
+  }
+  #pause-menu h2 { font-size: 32px; }
+  #pause-menu .pm-timer { font-size: 16px; }
+  #pause-menu .pm-body { padding: 8px 12px max(16px, env(safe-area-inset-bottom)); }
+  #pause-menu button {
+    min-height: 52px;
+    font-size: 18px;
+  }
+  #pause-menu .pm-resume,
+  #pause-menu .pm-restart { min-height: 64px; }
+  #pause-menu .pm-sliders label { font-size: 16px; }
+  #pause-menu .pm-sliders input { height: 44px; }
+}
+
+@media (max-height: 540px) and (orientation: landscape) {
+  #pause-menu h2 { font-size: 26px; }
+  #pause-menu .pm-head { padding-top: 8px; }
+  #pause-menu .pm-pair { margin-bottom: 8px; }
+}

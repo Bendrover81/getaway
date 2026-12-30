@@ -1,9 +1,9 @@
-import { CAR, HUD, PAUSE } from '../config.js';
+import { HUD, PAUSE, hardTopSpeed } from '../config.js';
 import { TICK_HZ } from './clock.js';
 import { ACTION } from './inputs.js';
 
 const MAX_SCORE_PER_SEC = 12000;
-const MAX_SPEED = CAR.maxSpeed * 1.55;
+const MAX_SPEED = hardTopSpeed() + 1;
 
 export function inspectRun(proof, replayed) {
   const flags = [];

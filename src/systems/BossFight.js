@@ -312,8 +312,9 @@ export default class BossFight {
     const wantDd = 255 + Math.sin(this.t * 1.05) * 18;
     const targetX = centerX(p.d + wantDd) + wantDx;
     const targetD = p.d + wantDd;
-    const ax = (targetX - this.chop.x) * 3.4 - this.chop.vx * 2.6;
-    const ad = (targetD - this.chop.d) * 3.2 - this.chop.vd * 2.4;
+    const follow = p.airborne ? 1.35 : 1;
+    const ax = (targetX - this.chop.x) * 3.4 * follow - this.chop.vx * 2.6;
+    const ad = (targetD - this.chop.d) * 3.2 * follow - this.chop.vd * 2.4;
     this.chop.vx = finite(this.chop.vx + ax * dt);
     this.chop.vd = finite(this.chop.vd + ad * dt);
     this.chop.x = finite(this.chop.x + this.chop.vx * dt, targetX);
@@ -333,10 +334,10 @@ export default class BossFight {
       this.nextRampD += 920;
       if (id === 'kev') {
         const x = dirtCenterX(d);
-        game.entities.add(new Ramp(game.scene, { x, d, safe: true }));
+        game.entities.add(new Ramp(game.scene, { x, d, safe: true, kind: 'boss' }));
       } else {
-        game.entities.add(new Ramp(game.scene, { x: centerX(d), d, safe: true }));
-        game.entities.add(new Ramp(game.scene, { x: dirtCenterX(d + 40), d: d + 40, safe: true }));
+        game.entities.add(new Ramp(game.scene, { x: centerX(d), d, safe: true, kind: 'boss' }));
+        game.entities.add(new Ramp(game.scene, { x: dirtCenterX(d + 40), d: d + 40, safe: true, kind: 'boss' }));
       }
       game.road?.jumpClears?.push({ a: d - JUMP.clearBefore, b: d + JUMP.clearAfter });
     }

@@ -18,7 +18,11 @@ export const GAME_WIDTH = 1280;
 export const GAME_HEIGHT = 720;
 
 // Replay / anti-cheat. Bump when simulation rules change.
-export const GAME_VERSION = '1.8.0';
+export const GAME_VERSION = '1.9.0';
+
+// Hard ceiling for the player van, including turbo, drift boost, and jump kick.
+// Shown on the in-game speedometer. Change this one number to retune the cap.
+export const HARD_TOP_SPEED_KMH = 666;
 
 export const WEEKLY = {
   salt: 'GETAWAY-WEEK',
@@ -87,6 +91,16 @@ export const CURVES = {
   amplitudeEnd: 520,    // ...and at full difficulty (sharper sweeps)
   introStart: 1800,     // road is dead straight until here, then eases into curves
   introEnd: 5200,
+};
+
+// Shortcut jumps sit on the bitumen at the start of a real bend, not at random.
+export const CURVE_JUMP = {
+  firstD: 2600,
+  scanStep: 40,
+  enter: 0.022,          // |curvature| that counts as a bend starting
+  minGap: 3400,          // px between curve-start jumps
+  lookAhead: 1800,       // search this far for the apex
+  crossClear: 1500,      // skip a curve jump this close to a crossroads
 };
 
 // Difficulty is 0 (opening) -> 1 (the hard plateau). It is looked up from how
@@ -390,9 +404,14 @@ export const FX = {
 
 export const HUD = {
   speedToKmh: 0.25,     // km/h per px/s
-  dialMaxSpeed: 1900,   // speed at the end of the speedometer dial (px/s)
+  dialMaxSpeed: 2664,   // 666 km/h hard cap sits at the end of the dial
   pixelsPerMeter: 14.4, // = 3.6 / speedToKmh, so distance and speed readouts agree
 };
+
+/** Player speed in px/s that matches HARD_TOP_SPEED_KMH on the speedometer. */
+export function hardTopSpeed() {
+  return HARD_TOP_SPEED_KMH / HUD.speedToKmh;
+}
 
 export const SCORE = {
   storageKey: 'getaway.best',   // legacy single best; still written so older reads keep working

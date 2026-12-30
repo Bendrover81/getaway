@@ -20,7 +20,7 @@
 //   driftStart, driftEnd, driftBoost, driftLost, hit, wall, launch, land, dead
 // ---------------------------------------------------------------------------
 import EventEmitter from '../sim/events.js';
-import { CAR, TURBO, DRIFT, OFFROAD, ROUGH, OUTBACK, AIR, RAMP, ROAD_HALF, POTHOLE, SHALLOW, DIRT_HALF, WEATHER } from '../config.js';
+import { CAR, TURBO, DRIFT, OFFROAD, ROUGH, OUTBACK, AIR, RAMP, ROAD_HALF, POTHOLE, SHALLOW, DIRT_HALF, WEATHER, hardTopSpeed } from '../config.js';
 import { centerX, roadAngle, dirtCenterX, dirtAngle } from '../world/RoadPath.js';
 import { clamp, lerp, approach, damp, dampAngle } from '../utils/math.js';
 import Airborne, { airTimeFor, peakHeightFor } from '../systems/Airborne.js';
@@ -72,6 +72,9 @@ export default class GetawayVehicle {
     this.potholeCooldown = 0;
     this.boostTimer = 0;
     this.boostAmount = 0;
+    this.jumpBonus = 0;
+    this.jumpBonusTimer = 0;
+    this.driveCap = CAR.maxSpeed;
 
     // surface
     this.offroad = 0;         // 0 = asphalt .. 1 = dirt (smoothly blended)
@@ -132,6 +135,8 @@ export default class GetawayVehicle {
     this.wallCooldown = Math.max(0, this.wallCooldown - dt);
     this.rampCooldown = Math.max(0, this.rampCooldown - dt);
     this.boostTimer = Math.max(0, this.boostTimer - dt);
+    if (!this.air.active) this.jumpBonusTimer = Math.max(0, this.jumpBonusTimer - dt);
+    if (this.jumpBonusTimer <= 0) this.jumpBonus = 0;
 
     if (this.dead) {
       this.updateDead(dt);
@@ -172,13 +177,9 @@ export default class GetawayVehicle {
     // ---- 3. forward speed (throttle / brake / coasting) using the current nose
     let vF = this.forwardSpeed();
     let vS = this.sideSpeed();
-    const boostBonus = this.boostTimer > 0 ? this.boostAmount * Math.min(1, this.boostTimer / 0.5) : 0;
-    let cap = CAR.maxSpeed * S.maxSpeed + (this.turboActive ? TURBO.speedBonus : 0) + boostBonus;
-    cap *= lerp(1, OFFROAD.maxSpeedMult, off);
-    cap *= lerp(1, 1 + (S.offroadSpeed - 1) * 0.4, this.dirtRoad);
-    if (this.onRough && !air && off > 0.35) cap *= ROUGH.speedMult;
-    cap *= lerp(1, OUTBACK.farSpeedMult, this.far);
-    cap *= lerp(1, SHALLOW.speedMult, this.shallow);
+    let cap = this.speedCapNow();
+    if (this.jumpBonusTimer > 0) cap = Math.min(hardTopSpeed(), cap + this.jumpBonus * Math.min(1, this.jumpBonusTimer / 0.45));
+    this.driveCap = cap;
     const accel = CAR.accel * S.accel * (this.turboActive ? TURBO.accelMult : 1) * lerp(1, OFFROAD.accelMult, off);
     const overCapDecel = CAR.drag * 3 + OFFROAD.extraDrag * off + OUTBACK.farDrag * this.far;
 
@@ -212,6 +213,7 @@ export default class GetawayVehicle {
     }
     if (this.onRough && !air && vF > cap) vF = approach(vF, cap, 500 * dt);
     vF = Math.max(0, vF);
+    if (!air) vF = Math.min(vF, hardTopSpeed());
     if (vF > CAR.cruiseSpeed * 0.9) this.beenFast = true;
 
     // ---- 4. handbrake -> drift state
@@ -254,6 +256,7 @@ export default class GetawayVehicle {
     // A gust or dust devil shoves sideways only. Forward speed stays as it is.
     if (!air && !this.dead && this.wind) this.x += this.wind * dt;
     if (air && this.airTrack) this.trackAirRoad(dt);
+    this.clampToHardCap();
     this.softLimit();
 
 
@@ -268,6 +271,7 @@ export default class GetawayVehicle {
       this.airTrack = false;
       this.events.emit('land', { time: this.airTime, hop: this.airHop, startD: this.airStartD, endD: this.d });
     }
+    this.clampToHardCap();
 
     this.syncSprite();
   }
@@ -402,6 +406,7 @@ export default class GetawayVehicle {
         const k = boost * DRIFT.boostImpulse;
         this.vel.x += Math.sin(this.heading) * k;
         this.vel.f += Math.cos(this.heading) * k;
+        this.clampToHardCap();
         this.addTurbo(TURBO.fromDriftBoost);
       }
       this.events.emit('driftEnd', {
@@ -514,8 +519,53 @@ export default class GetawayVehicle {
     }
     if (this.airTrack) this.alignJumpToRoad();
     // Lock the speed we actually leave the ramp with.
+    this.clampToHardCap();
     this.airHold = Math.hypot(this.vel.x, this.vel.f);
     this.events.emit('launch', { time: t, hop, speed });
+  }
+
+  /** Legal driving cap before the temporary jump kick. Never above the hard top speed. */
+  speedCapNow() {
+    const S = this.stats;
+    const boostBonus = this.boostTimer > 0 ? this.boostAmount * Math.min(1, this.boostTimer / 0.5) : 0;
+    let cap = CAR.maxSpeed * S.maxSpeed + (this.turboActive ? TURBO.speedBonus : 0) + boostBonus;
+    cap = Math.min(cap, hardTopSpeed());
+    const off = this.outback || 0;
+    cap *= lerp(1, OFFROAD.maxSpeedMult, off);
+    cap *= lerp(1, 1 + (S.offroadSpeed - 1) * 0.4, this.dirtRoad || 0);
+    if (this.onRough && !this.airborne && off > 0.35) cap *= ROUGH.speedMult;
+    cap *= lerp(1, OUTBACK.farSpeedMult, this.far || 0);
+    cap *= lerp(1, SHALLOW.speedMult, this.shallow || 0);
+    return cap;
+  }
+
+  /**
+   * Jump +5% is a temporary kick toward the hard cap.
+   * A second jump refreshes that kick from the pre-jump speed instead of multiplying again.
+   */
+  applyJumpKick() {
+    const speed = Math.hypot(this.vel.x, this.vel.f);
+    if (speed <= 1) return speed;
+    const base = Math.max(0, speed - (this.jumpBonus || 0));
+    const next = Math.min(base * RAMP.launchSpeedBoost, hardTopSpeed());
+    const scale = next / speed;
+    this.vel.x *= scale;
+    this.vel.f *= scale;
+    this.jumpBonus = Math.max(0, next - base);
+    this.jumpBonusTimer = 1.15;
+    return next;
+  }
+
+  /** Keep the van at or under the speedometer hard cap. Never a slowdown below current legal speed. */
+  clampToHardCap() {
+    const cap = hardTopSpeed();
+    const mag = Math.hypot(this.vel.x, this.vel.f);
+    if (mag > cap && mag > 0.001) {
+      const s = cap / mag;
+      this.vel.x *= s;
+      this.vel.f *= s;
+    }
+    if (this.airHold > cap) this.airHold = cap;
   }
 
   /** Point the takeoff along the road under the ramp and clamp leftover drift slide. */
@@ -554,7 +604,8 @@ export default class GetawayVehicle {
 
   /** Keep at least the takeoff speed. Never slows the van back down. */
   holdJumpSpeed() {
-    const target = this.airHold;
+    const cap = hardTopSpeed();
+    const target = Math.min(this.airHold || 0, cap);
     if (!target) return;
     const mag = Math.hypot(this.vel.x, this.vel.f);
     if (mag < target - 0.01) {
@@ -562,7 +613,8 @@ export default class GetawayVehicle {
       this.vel.x *= s;
       this.vel.f *= s;
     } else if (mag > target) {
-      this.airHold = mag;
+      this.airHold = Math.min(mag, cap);
+      this.clampToHardCap();
     }
   }
 

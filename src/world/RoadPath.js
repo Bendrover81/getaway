@@ -4,7 +4,7 @@
 // Everything (road drawing, scenery, traffic, spawner, car physics) asks these
 // functions where the road centre is, so they always agree with each other.
 // ---------------------------------------------------------------------------
-import { CURVES, DIRT_ROAD, ROAD_HALF, DIRT_HALF } from '../config.js';
+import { CURVES, CURVE_JUMP, DIRT_ROAD, ROAD_HALF, DIRT_HALF } from '../config.js';
 import { TAU, lerp, smoothstep } from '../utils/math.js';
 import { difficultyAt } from './Zones.js';
 
@@ -67,6 +67,57 @@ export function dirtCurvature(d) {
 /** Distance of crossing n (1-based). The roads cross twice per weave. */
 export function crossingDistance(n) {
   return (n - 0.5) * DIRT_ROAD.waveLength / 2;
+}
+
+/** True when a dirt road / bitumen crossing sits near this distance. */
+export function nearCrossing(d, margin = CURVE_JUMP.crossClear) {
+  const half = DIRT_ROAD.waveLength / 2;
+  const n = Math.max(1, Math.round((d / half) + 0.5));
+  for (let i = n - 1; i <= n + 1; i++) {
+    if (i >= 1 && Math.abs(crossingDistance(i) - d) <= margin) return true;
+  }
+  return false;
+}
+
+/**
+ * Distance of the next bitumen bend start at or after `fromD`.
+ * A start is where |curvature| rises through CURVE_JUMP.enter after a quieter stretch.
+ */
+export function nextCurveStart(fromD, limitD = fromD + 80000) {
+  const step = CURVE_JUMP.scanStep;
+  const enter = CURVE_JUMP.enter;
+  let d = Math.max(CURVE_JUMP.firstD, fromD);
+  d = Math.ceil(d / step) * step;
+  let prev = Math.abs(roadCurvature(d - step));
+  for (; d <= limitD; d += step) {
+    const k = Math.abs(roadCurvature(d));
+    if (prev < enter && k >= enter) return d;
+    prev = k;
+  }
+  return null;
+}
+
+/** Apex of the bend that begins at `startD`, plus a landing past that bend. */
+export function curveJumpPlan(startD) {
+  let apex = startD + 400;
+  let best = 0;
+  for (let s = 80; s <= CURVE_JUMP.lookAhead; s += CURVE_JUMP.scanStep) {
+    const k = Math.abs(roadCurvature(startD + s));
+    if (k > best) {
+      best = k;
+      apex = startD + s;
+    }
+  }
+  const signed = roadCurvature(apex);
+  const side = Math.sign(signed) || 1;
+  let landD = apex + 520;
+  for (let s = 200; s <= 1400; s += CURVE_JUMP.scanStep) {
+    if (Math.abs(roadCurvature(apex + s)) < CURVE_JUMP.enter * 0.65) {
+      landD = apex + s + 220;
+      break;
+    }
+  }
+  return { startD, apex, landD, side, peak: best };
 }
 
 /**

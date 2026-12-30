@@ -9,11 +9,11 @@
 // All objects are added to the EntityManager, so later systems (cops, oil,
 // spikes) can live in the same world and use the same collision groups.
 // ---------------------------------------------------------------------------
-import { ROAD, ROAD_HALF, OFFROAD_HALF, DIRT_ROAD, DIRT_HALF, JUMP, SPAWN, OBSTACLES, laneCenter, ROO, ROO_SIGN, ROADTRAIN, RIVER, OUTBACK, POTHOLE, PICKUP, RAMP, WILDLIFE } from '../config.js';
+import { ROAD, ROAD_HALF, OFFROAD_HALF, DIRT_ROAD, DIRT_HALF, JUMP, SPAWN, OBSTACLES, laneCenter, ROO, ROO_SIGN, ROADTRAIN, RIVER, OUTBACK, POTHOLE, PICKUP, RAMP, WILDLIFE, CURVE_JUMP } from '../config.js';
 import { topEndSegments, zoneAt } from './Zones.js';
 import Kangaroo from '../objects/Kangaroo.js';
 import Wildlife, { wildlifeForZone } from '../objects/Wildlife.js';
-import { centerX, roadSlope, roadCurvature, dirtOffset, dirtCenterX, crossingDistance } from './RoadPath.js';
+import { centerX, roadSlope, dirtOffset, dirtCenterX, crossingDistance, nextCurveStart, curveJumpPlan, nearCrossing } from './RoadPath.js';
 import { difficulty } from './RoadPath.js';
 import { airTimeFor } from '../systems/Airborne.js';
 import { lerp, clamp, hash } from '../utils/math.js';
@@ -76,6 +76,7 @@ export default class Spawner {
 
     this.spawnRivers(horizon); // first, so patterns can avoid rivers
     this.spawnCrossings(horizon);
+    this.spawnCurveJumps(horizon);
     if (this.scene.road) {
       this.scene.road.jumpClears = this.scene.road.jumpClears.filter((z) => z.b > playerD - 500);
     }
@@ -125,6 +126,7 @@ export default class Spawner {
     let n = this.nextCrossN ?? 1;
     while (crossingDistance(n) < d - 200) n++;
     this.nextCrossN = n;
+    if ((this.nextCurveScanD ?? 0) < d - 200) this.nextCurveScanD = d - 200;
   }
 
   /** The next roadblock still ahead of the car (for the HUD warning). */
@@ -151,7 +153,7 @@ export default class Spawner {
       aim = { d: opts.aimD, x: centerX(opts.aimD) + opts.aimOff };
     }
     const ramp = this.entities.add(new Ramp(this.scene, {
-      x, d, big: opts.big, aim, shortcut: !!opts.shortcut, safe: !!opts.safe,
+      x, d, big: opts.big, aim, shortcut: !!opts.shortcut, safe: !!opts.safe, kind: opts.kind,
     }));
     this.markJumpClear(d, opts.clearBefore, opts.clearAfter);
     return ramp;
@@ -206,13 +208,46 @@ export default class Spawner {
       const clearBefore = warn + 160;
       this.placeCrossroadsSign(d);
       this.ramp(0, d0, {
-        cross: 'tarmac', aimD: aim, aimOff: 0, safe: true, warn, clearBefore, noSign: true,
+        cross: 'tarmac', aimD: aim, aimOff: 0, safe: true, warn, clearBefore, noSign: true, kind: 'cross',
       });
       const off = dirtOffset(d0);
       this.ramp(off, d0, {
-        cross: 'dirt', aimD: aim, aimOff: dirtOffset(aim), safe: true, warn, clearBefore, noSign: true,
+        cross: 'dirt', aimD: aim, aimOff: dirtOffset(aim), safe: true, warn, clearBefore, noSign: true, kind: 'cross',
       });
     }
+  }
+
+  /**
+   * Bitumen shortcut at the start of a bend: launch across the bush, cut the
+   * corner, and land back on the road past the bend.
+   */
+  spawnCurveJumps(horizon) {
+    if (this.nextCurveScanD == null) this.nextCurveScanD = CURVE_JUMP.firstD;
+    while (this.nextCurveScanD < horizon) {
+      const start = nextCurveStart(this.nextCurveScanD, horizon + CURVE_JUMP.lookAhead);
+      if (start == null || start >= horizon) {
+        this.nextCurveScanD = horizon;
+        break;
+      }
+      this.nextCurveScanD = start + CURVE_JUMP.minGap;
+      this.placeCurveJump(start);
+    }
+  }
+
+  placeCurveJump(startD) {
+    if (this.plannedRiverNear(startD, 900) || nearCrossing(startD, CURVE_JUMP.crossClear)) return;
+    const plan = curveJumpPlan(startD);
+    if (plan.peak < CURVE_JUMP.enter) return;
+    if (this.plannedRiverNear(plan.landD, 700) || nearCrossing(plan.landD, 700)) return;
+    // Sit on the inside of the coming bend, still on the bitumen.
+    const off = plan.side * Math.min(ROAD_HALF * 0.38, ROAD_HALF - 48);
+    this.ramp(off, plan.startD, {
+      shortcut: true,
+      kind: 'curve',
+      aimD: plan.landD,
+      aimOff: 0,
+      safe: true,
+    });
   }
 
   randLaneOffset() {
@@ -230,9 +265,9 @@ export default class Spawner {
     const flavour = zoneAt(d).traffic ?? 1;
     const w = {
       // Still sparse: a zone can thin the traffic out, not pack it into a wall.
+      // Jumps are placed only at crossroads and curve starts, never as a random pattern.
       traffic: (10 + diff * 5) * flavour,
       offroad: 16,
-      ramp: 14,
     };
     // some traffic patterns become a ROAD TRAIN
     let r = simRandom() * Object.values(w).reduce((a, b) => a + b, 0);
@@ -301,27 +336,6 @@ export default class Spawner {
     }
   }
 
-  p_ramp(d) {
-    // Shortcut on the inside of a bend: off the asphalt, aimed so the jump
-    // cuts the dirt and comes down on the road past the apex.
-    let apex = d + 400;
-    let best = 0;
-    for (let s = 200; s <= 1600; s += 80) {
-      const k = Math.abs(roadCurvature(d + s));
-      if (k > best) { best = k; apex = d + s; }
-    }
-    const k = roadCurvature(apex);
-    let side = Math.sign(k);
-    if (!side) side = Math.sign(roadSlope(apex + 500) - roadSlope(apex - 200)) || (chance(0.5) ? 1 : -1);
-    const reach = jumpReach(1100, false);
-    const rampD = Math.max(d, apex - reach * 0.42);
-    const aimD = rampD + reach;
-    if (this.plannedRiverNear(rampD, 700) || this.plannedRiverNear(aimD, 500)) return;
-    const off = side * (ROAD_HALF + rand(52, 96));
-    // Land on the inside lanes, with room either side if the jump runs long or short.
-    const aimOff = side * rand(12, ROAD_HALF * 0.45);
-    this.ramp(off, rampD, { shortcut: true, aimD, aimOff });
-  }
 
   // =========================================================================
   // KANGAROOS + WARNING SIGNS
@@ -654,11 +668,11 @@ export default class Spawner {
     for (const side of [-1, 1]) {
       const off = side * (ROAD_HALF + rand(40, 78));
       const aimOff = side * rand(16, ROAD_HALF * 0.4);
-      const r = this.ramp(off, bankD + rand(-12, 12), { big: true, aimD, aimOff });
+      const r = this.ramp(off, bankD + rand(-12, 12), { big: true, aimD, aimOff, kind: 'river' });
       river.ramps.push(r);
       if (chance(RIVER.rampChanceSecond)) {
         const off2 = side * (ROAD_HALF + rand(110, 170));
-        const r2 = this.ramp(off2, bankD - rand(16, 48), { big: true, aimD, aimOff: side * rand(8, 36) });
+        const r2 = this.ramp(off2, bankD - rand(16, 48), { big: true, aimD, aimOff: side * rand(8, 36), kind: 'river' });
         river.ramps.push(r2);
       }
     }
@@ -667,7 +681,7 @@ export default class Spawner {
       const dirtOff = dirtOffset(bankD);
       if (Math.abs(dirtOff) > ROAD_HALF + 24) {
         const rd = this.ramp(dirtOff, bankD, {
-          big: true, aimD, aimOff: dirtOffset(aimD), cross: 'dirt',
+          big: true, aimD, aimOff: dirtOffset(aimD), cross: 'dirt', kind: 'river',
         });
         river.ramps.push(rd);
       }
