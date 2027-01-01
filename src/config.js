@@ -18,7 +18,7 @@ export const GAME_WIDTH = 1280;
 export const GAME_HEIGHT = 720;
 
 // Replay / anti-cheat. Bump when simulation rules change.
-export const GAME_VERSION = '1.9.0';
+export const GAME_VERSION = '1.10.0';
 
 // Hard ceiling for the player van, including turbo, drift boost, and jump kick.
 // Shown on the in-game speedometer. Change this one number to retune the cap.

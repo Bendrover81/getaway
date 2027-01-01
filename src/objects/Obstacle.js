@@ -6,9 +6,8 @@
 import { OBSTACLES, HIT_REF_SPEED, ROAD_HALF, ROAD } from '../config.js';
 import Entity, { GROUPS } from './Entity.js';
 import { centerX, roadAngle, dirtCenterX } from '../world/RoadPath.js';
-import { clamp, rand } from '../utils/math.js';
+import { clamp, rand, hash } from '../utils/math.js';
 import { simRandom } from '../sim/rng.js';
-import { hash } from '../utils/math.js';
 import { isColourblind } from '../systems/settings.js';
 
 export default class Obstacle extends Entity {
@@ -151,9 +150,12 @@ export default class Obstacle extends Entity {
     this.solid = false;
     const side = this.x >= player.x ? 1 : -1;
     const heavy = this.def.kind === 'traffic' ? 0.4 : 1;
-    this.vx = side * rand(90, 220) * heavy + player.vel.x * 0.4;
+    // Hash, not Math.random: knock paths must replay, and must not consume the spawn stream.
+    const knock = hash(this.x * 0.17 + this.d * 0.31 + 19);
+    const spinN = hash(this.d * 0.23 + this.x * 0.11 + 7);
+    this.vx = side * (90 + knock * 130) * heavy + player.vel.x * 0.4;
     this.vd = Math.max(player.vel.f, this.speedF) * (this.def.kind === 'traffic' ? 0.9 : 1.1);
-    this.spin = side * rand(300, 700) * heavy;
+    this.spin = side * (300 + spinN * 400) * heavy;
   }
 
   destroy() {

@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import Simulation from '../src/sim/Simulation.js';
 import { InputRecorder, packInput, ACTION } from '../src/sim/inputs.js';
-import { attachProofHash, proofHash } from '../src/sim/proof.js';
-import { verifyRun } from '../src/sim/replay.js';
+import { attachProofHash, proofHash, compactReplay } from '../src/sim/proof.js';
+import { verifyRun, verifyReplay, verifyReplayFolder } from '../src/sim/replay.js';
 import { verifySeed } from '../src/sim/verifySeed.js';
 import { currentWeekly, weeklySeed, weekId } from '../src/sim/weekly.js';
 import { sha256Hex } from '../src/sim/hash.js';
@@ -107,6 +107,14 @@ check('run produced distance', a.finalStats.distanceM > 50, `distance ${a.finalS
 const verdict = verifyRun(a);
 check('honest replay valid', verdict.valid, JSON.stringify(verdict.flags));
 check('honest replay stats', verdict.replayedStats?.score === a.finalStats.score);
+{
+  localStorage.setItem('getaway.quality', 'low');
+  const low = recordRun(123456, 60 * 12, holdThrottle);
+  localStorage.setItem('getaway.quality', 'high');
+  const high = recordRun(123456, 60 * 12, holdThrottle);
+  check('low detail matches high detail score', low.finalStats.score === high.finalStats.score && low.finalStats.distanceM === high.finalStats.distanceM,
+    `${low.finalStats.score}/${low.finalStats.distanceM} vs ${high.finalStats.score}/${high.finalStats.distanceM}`);
+}
 
 // Tamper claimed score
 const tampered = { ...a, claimedStats: { ...a.claimedStats, score: a.claimedStats.score + 999 }, finalStats: { ...a.finalStats, score: a.finalStats.score + 999 } };
@@ -134,6 +142,60 @@ const pauseProof = {
 pauseProof.proofHash = proofHash(pauseProof);
 const pauseVerdict = verifyRun(pauseProof);
 check('pause limit flagged', pauseVerdict.flags.includes('pause_limit'), JSON.stringify(pauseVerdict.flags));
+
+const compact = compactReplay(a);
+check('compact replay fields', compact.version && compact.seed === a.seed && Array.isArray(compact.inputs)
+  && compact.score === a.finalStats.score && compact.distanceM === a.finalStats.distanceM
+  && compact.zone === a.finalStats.zone && compact.proofHash === proofHash(compact));
+check('verify-replay alias', verifyReplay(a).valid);
+
+const wrongSeed = { ...a, seed: (a.seed + 99) >>> 0 };
+wrongSeed.proofHash = proofHash(wrongSeed);
+const seedVerdict = verifyRun(wrongSeed);
+check('wrong seed rejected', !seedVerdict.valid, JSON.stringify(seedVerdict.flags));
+
+const wrongVersion = { ...a, version: '0.0.1' };
+wrongVersion.proofHash = proofHash(wrongVersion);
+const versionVerdict = verifyRun(wrongVersion);
+check('tampered version rejected', !versionVerdict.valid && versionVerdict.flags.includes('version_mismatch'), JSON.stringify(versionVerdict.flags));
+
+const overCap = {
+  ...a,
+  claimedStats: { ...a.claimedStats, maxSpeedKmh: 800 },
+  finalStats: { ...a.finalStats, maxSpeedKmh: 800 },
+};
+overCap.proofHash = proofHash(overCap);
+const capVerdict = verifyRun(overCap);
+check('over-cap speed rejected', !capVerdict.valid && capVerdict.flags.includes('speed_oob'), JSON.stringify(capVerdict.flags));
+
+function botDriver(t) {
+  return {
+    throttle: true,
+    brake: false,
+    steer: t % 2 === 0 ? -1 : 1,
+    left: t % 2 === 0,
+    right: t % 2 === 1,
+    handbrake: false,
+    turbo: false,
+    oil: false,
+    spikes: false,
+    gun: false,
+  };
+}
+const botRun = recordRun(123456, 60 * 8, botDriver);
+const botVerdict = verifyRun(botRun);
+check('bot-like input rejected', !botVerdict.valid && (
+  botVerdict.flags.includes('inhuman_input_rate')
+  || botVerdict.flags.includes('uniform_cadence')
+  || botVerdict.flags.includes('zero_reaction_variance')
+  || botVerdict.flags.includes('perfect_timing')
+), JSON.stringify(botVerdict.flags));
+
+const dup = verifyReplayFolder([
+  { name: 'one.json', replay: a },
+  { name: 'two.json', replay: { ...a } },
+]);
+check('duplicate replay rejected', !dup.valid && dup.results[1].flags.includes('duplicate_replay'), JSON.stringify(dup.results[1]?.flags));
 
 // Weekly seed
 const weekly = currentWeekly();
@@ -476,6 +538,10 @@ check('feedback activates on https', liveFeedbackUrl('https://tally.so/r/example
   check('goatcounter injects nothing when empty', injectGoatCounter(fakeDoc, '') === false && kids.length === 0);
   check('goatcounter injects script when set', injectGoatCounter(fakeDoc, 'getaway') === true && kids.length === 1 && kids[0].src === 'https://gc.zgo.at/count.js' && kids[0].dataset.goatcounter === 'https://getaway.goatcounter.com/count');
 }
+
+const replayDoc = readFileSync('docs/replay-checker.md', 'utf8');
+check('replay checker doc exists', replayDoc.includes('npm run verify-replay') && /wallet/i.test(replayDoc) && replayDoc.includes('© 2026 Bendrover. All rights reserved.'));
+check('verify-replay script', readFileSync('package.json', 'utf8').includes('verify-replay'));
 
 const how = readFileSync('how-it-works.html', 'utf8');
 const howLower = how.toLowerCase();
@@ -1022,6 +1088,21 @@ check('npm run build', build.status === 0, build.stderr || build.stdout);
     }
   }
   check('dist pages built', distOk, distFiles.join(', '));
+  try {
+    const indexBuilt = readFileSync('dist/index.html', 'utf8');
+    const demoBuilt = readFileSync('dist/demo.html', 'utf8');
+    const manifest = JSON.parse(readFileSync('dist/manifest.webmanifest', 'utf8'));
+    const demoManifest = JSON.parse(readFileSync('dist/demo.webmanifest', 'utf8'));
+    const sw = readFileSync('dist/sw.js', 'utf8');
+    check('pwa manifest standalone', manifest.display === 'standalone' && manifest.name === 'GETAWAY');
+    check('demo manifest stays demo', demoManifest.start_url.includes('demo.html') && demoManifest.name.includes('Demo'));
+    check('index has home-screen tags', indexBuilt.includes('manifest.webmanifest') && indexBuilt.includes('apple-mobile-web-app-capable'));
+    check('demo has home-screen tags', demoBuilt.includes('demo.webmanifest') && demoBuilt.includes('apple-touch-icon'));
+    check('service worker skips wallet hosts', sw.includes('proton') && sw.includes('networkFirst'));
+    check('pwa icons built', readFileSync('dist/icons/icon-192.png').length > 100 && readFileSync('dist/apple-touch-icon.png').length > 100);
+  } catch (e) {
+    check('pwa assets built', false, String(e && e.message ? e.message : e));
+  }
 }
 
 if (failed) {

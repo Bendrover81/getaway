@@ -20,6 +20,7 @@ import { bootTouchOverlay } from './ui/TouchOverlay.js';
 import { bootTiltSteer } from './input/tiltSteer.js';
 import { radio } from './systems/Radio.js';
 import { bossVoice } from './systems/BossVoice.js';
+import { registerHomeScreenApp } from './pwa.js';
 import './ui/touchOverlay.css';
 
 const config = {
@@ -61,6 +62,7 @@ if (demoOn()) {
 
 // GoatCounter. The script is added only when GOATCOUNTER_CODE is set in config.js.
 injectGoatCounter(document);
+registerHomeScreenApp();
 
 // Handy for debugging in the browser console: `game.scene.keys.Game.player`
 window.game = game;

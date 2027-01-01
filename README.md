@@ -29,6 +29,8 @@ npm run preview    # serve the build locally
 npm test           # determinism, replay, seed, pot/gate, and hygiene checks
 npm run verify-seed            # current weekly seed
 npm run verify-seed -- next    # preview next week's seed
+npm run verify-replay -- path/to/replay.json
+npm run verify-replay -- replays
 ```
 
 The dev server also listens on your network (`host: true`), so you can open it on a phone on the same Wi-Fi.
@@ -228,6 +230,10 @@ Braking (Down) is a counter, not a full stop: cops that are pinning you overshoo
   `contracts/getawaypot`. Status is shown on game over and never blocks free play.
 - **Deterministic replay.** The world steps at 60 Hz from a seeded generator. The same seed and
   the same tick-indexed input log reproduce the same score, distance, zone, lap, and boss clears.
+  `npm run verify-replay` re-runs a finished replay in Node and rejects a mismatch. See
+  [`docs/replay-checker.md`](docs/replay-checker.md).
+- **Home screen.** Phones can add GETAWAY (or the Zone 1 demo) to the home screen. The service
+  worker keeps new deploys moving and never caches wallet or contract calls.
 - **Pause.** Practice pause stays relaxed and still shows a clock. Weekly-seed pause is limited
   (15 s per pause, 45 s per run). The pause panel counts down and auto-resumes after a 3-2-1
   warning. Each finished run stores pause events, the input log, and a SHA-256 proof in

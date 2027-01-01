@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
-import { verifyRun } from '../src/sim/replay.js';
+import { verifyReplay } from '../src/sim/replay.js';
 
 const path = process.argv[2];
 if (!path) {
@@ -8,6 +8,6 @@ if (!path) {
   process.exit(2);
 }
 const proof = JSON.parse(readFileSync(path, 'utf8'));
-const verdict = verifyRun(proof.proof || proof);
+const verdict = verifyReplay(proof.proof || proof.replay || proof);
 console.log(JSON.stringify(verdict, null, 2));
 process.exit(verdict.valid ? 0 : 1);

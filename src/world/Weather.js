@@ -195,7 +195,8 @@ export default class Weather {
   devilsUpdate(dt, game, low) {
     const p = game.player;
     let push = 0;
-    if (!low && this.devils.length < 1 && simChance(dt * 0.15)) {
+    // Dust-devil physics always run. Low detail only skips the particle drawing.
+    if (this.devils.length < 1 && simChance(dt * 0.15)) {
       const side = simChance(0.5) ? -1 : 1;
       this.devils.push({
         x: p.x + side * simRand(280, 700),

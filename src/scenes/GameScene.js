@@ -24,7 +24,7 @@ import { radio } from '../systems/Radio.js';
 import { loadBoard, loadVehicleId, recordRun, toggleColourblind, logRun, nextRunNumber, feedbackDue } from '../systems/settings.js';
 import Simulation from '../sim/Simulation.js';
 import { InputRecorder } from '../sim/inputs.js';
-import { attachProofHash } from '../sim/proof.js';
+import { attachProofHash, compactReplay } from '../sim/proof.js';
 import { currentWeekly } from '../sim/weekly.js';
 import { randomSeed } from '../sim/rng.js';
 import { FIXED_DT, MAX_STEPS_PER_FRAME, TICK_HZ } from '../sim/clock.js';
@@ -478,13 +478,18 @@ export default class GameScene extends Phaser.Scene {
       weekId: this.weekId,
       vehicleId: p.vehicle?.id || this.vehicleId,
       dev: devOn(),
+      demo: !!this.demo,
       eligible: this.mode === 'weekly' && !devOn() && !this.demo,
       inputs: this.recorder.snapshot(),
       pauses: this.pauseLog.map((e) => ({ startTick: e.startTick, endTick: e.endTick ?? s.tick })),
       ticks: s.tick,
+      score: stats.score,
+      distanceM: stats.distanceM,
+      zone: stats.zone,
       finalStats: stats,
       claimedStats: stats,
     });
+    proof.replay = compactReplay(proof);
     this.runProof = proof;
     this.record = this.demo ? null : recordRun({
       score,
