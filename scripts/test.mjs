@@ -36,8 +36,9 @@ import { goatCounterConfig, injectGoatCounter, liveFeedbackUrl, feedbackEnabled 
 import { zoneAt, blendAt } from '../src/world/Zones.js';
 import {
   loadBindings, setBinding, resetBindings, loadPadBindings, setPadBinding,
-  keysFor, padsFor,
+  keysFor, padsFor, pushMenu, popMenu, resetMenuStack, menuDepth, menuIsOpen,
 } from '../src/input/bindings.js';
+import { startLoopNode } from '../src/systems/Audio.js';
 import { applyDeadzone, pollGamepad, STICK_DEADZONE, gamepadActive } from '../src/input/gamepad.js';
 import { composeInput } from '../src/input/compose.js';
 import { mapTouchPointers } from '../src/input/touchMap.js';
@@ -693,6 +694,64 @@ check('reset all layouts', Math.abs(loadTouchLayout('portrait').pause.x - defaul
 }
 check('force touch url', touchControlsEnabled({ preference: 'auto', force: true, touchDevice: false }));
 check('touch off overrides device', !touchControlsEnabled({ preference: 'off', force: true, touchDevice: true }));
+
+{
+  resetMenuStack();
+  check('menu stack starts closed', !menuIsOpen() && menuDepth() === 0);
+  pushMenu();
+  pushMenu();
+  check('nested menus stay open', menuIsOpen() && menuDepth() === 2);
+  popMenu();
+  check('one pop leaves the parent menu open', menuIsOpen() && menuDepth() === 1);
+  popMenu();
+  popMenu();
+  check('menu stack never goes negative', !menuIsOpen() && menuDepth() === 0);
+  pushMenu();
+  resetMenuStack();
+  check('reset menu stack unblocks input', !menuIsOpen() && menuDepth() === 0);
+}
+
+{
+  const started = [];
+  const node = {
+    start() {
+      if (started.includes(this)) {
+        const err = new Error('cannot call start more than once');
+        err.name = 'InvalidStateError';
+        throw err;
+      }
+      started.push(this);
+    },
+  };
+  check('loop node starts once', startLoopNode(node) === true);
+  check('second loop start is ignored', startLoopNode(node) === false && started.length === 1);
+}
+
+{
+  resetTouchLayout();
+  const oldPortrait = {
+    ...defaultLayout('portrait'),
+    oil: { x: 0.61, y: 0.77 },
+    spikes: { x: 0.5, y: 0.7 },
+  };
+  const oldLandscape = {
+    ...defaultLayout('landscape'),
+    gun: { x: 0.9, y: 0.3 },
+    spikes: { x: 0.55, y: 0.5 },
+  };
+  localStorage.setItem('getaway.touchLayout', JSON.stringify({
+    portrait: oldPortrait,
+    landscape: oldLandscape,
+  }));
+  const migratedPortrait = loadTouchLayout('portrait');
+  const migratedLandscape = loadTouchLayout('landscape');
+  check('old spikes layout still loads', !!migratedPortrait.oil && !!migratedLandscape.gun);
+  check('spikes button dropped from portrait', migratedPortrait.spikes == null);
+  check('spikes button dropped from landscape', migratedLandscape.spikes == null);
+  check('old oil position kept', Math.abs(migratedPortrait.oil.x - 0.61) < 0.001 && Math.abs(migratedPortrait.oil.y - 0.77) < 0.001);
+  check('old gun position kept', Math.abs(migratedLandscape.gun.x - 0.9) < 0.001 && Math.abs(migratedLandscape.gun.y - 0.3) < 0.001);
+  resetTouchLayout();
+}
 
 {
   const {

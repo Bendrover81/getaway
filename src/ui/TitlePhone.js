@@ -4,6 +4,7 @@ import { VEHICLES } from '../vehicles.js';
 import { loadBoard } from '../systems/settings.js';
 import { demoOn, competitiveUiOn, openHowItWorks } from '../demo.js';
 import { phoneUiOn, watchPhoneUi } from './phone.js';
+import { layoutEditOn } from './TouchOverlay.js';
 import { connectedAccount, connectWallet, disconnectWallet } from '../chain/webauth.js';
 import './phoneScreens.css';
 
@@ -13,6 +14,7 @@ let titleOwner = null;
 export default class TitlePhone {
   constructor(scene) {
     this.scene = scene;
+    this.lastSig = '';
     this.ensureRoot();
     this.off = watchPhoneUi(() => this.sync());
     this.show();
@@ -51,7 +53,8 @@ export default class TitlePhone {
 
   sync() {
     if (!this.root) return;
-    const on = phoneUiOn() && !this.scene?.started;
+    const blocked = !!(this.scene?.controls?.isOpen || this.scene?.titleChrome?.settingsOpen || layoutEditOn());
+    const on = phoneUiOn() && !this.scene?.started && !blocked;
     this.root.classList.toggle('on', on);
     if (on) this.render();
   }
@@ -60,6 +63,13 @@ export default class TitlePhone {
     if (!this.panel) return;
     const scene = this.scene;
     const demo = demoOn() || scene?.demo;
+    const sig = [
+      scene?.index, scene?.mode, scene?.vehicleId, demo ? 1 : 0,
+      connectedAccount() || '', scene?.walletNote?.text || '',
+      competitiveUiOn() ? JSON.stringify(loadBoard().slice(0, 5)) : '',
+    ].join('|');
+    if (sig === this.lastSig && this.panel.childNodes.length) return;
+    this.lastSig = sig;
     const rides = VEHICLES.map((v, i) => (
       `<button type="button" data-ride="${i}" class="${i === scene.index ? 'on' : ''}">${v.short}</button>`
     )).join('');

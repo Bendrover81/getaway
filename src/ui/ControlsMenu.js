@@ -7,7 +7,7 @@
 // ---------------------------------------------------------------------------
 import {
   ACTIONS, keyBindingLabel, padBindingLabel, setBinding, setPadBinding, resetBindings,
-  codeFromEvent, pushMenu, popMenu, setCapturing,
+  codeFromEvent, pushMenu, popMenu, setCapturing, resetMenuStack,
 } from '../input/bindings.js';
 import { currentPad } from '../input/runtime.js';
 import {
@@ -97,13 +97,21 @@ export default class ControlsMenu {
   }
 
   close() {
-    if (!this.isOpen) return;
+    if (!this.isOpen) {
+      if (this.root) this.root.classList.remove('on');
+      return;
+    }
     this.isOpen = false;
     this.captureId = null;
     this.captureKind = null;
-    setCapturing(false);
-    popMenu();
+    try {
+      setCapturing(false);
+      popMenu();
+    } catch (e) {
+      resetMenuStack();
+    }
     if (this.root) this.root.classList.remove('on');
+    if (menuOwner === this) menuOwner = null;
   }
 
   touchLabel() {
@@ -306,6 +314,14 @@ export default class ControlsMenu {
   }
 
   onClick(e) {
+    try {
+      this.handleClick(e);
+    } catch (err) {
+      this.close();
+    }
+  }
+
+  handleClick(e) {
     const t = e.target.closest?.('button, [data-row]');
     if (!t) return;
     if (t.dataset.act === 'back') { this.close(); return; }

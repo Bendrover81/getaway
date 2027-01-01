@@ -2,7 +2,7 @@
  * HTML is network-first so a new GitHub Pages deploy reaches players.
  * Hashed game files can be cached. Wallet, RPC, and contract calls never are.
  */
-const CACHE = 'getaway-pwa-1.10.0';
+const CACHE = 'getaway-pwa-1.10.1';
 const SHELL = [
   './',
   './index.html',

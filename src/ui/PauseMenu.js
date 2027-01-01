@@ -133,12 +133,22 @@ export default class PauseMenu {
   }
 
   onClick(e) {
+    try {
+      this.handleClick(e);
+    } catch (err) {
+      this.ui.controls?.close();
+      this.ui.game_?.paused && this.ui.game_?.togglePause?.();
+    }
+  }
+
+  handleClick(e) {
     const t = e.target.closest?.('button, [data-act="age"]');
     if (!t) return;
     const act = t.dataset.act;
     const game = this.ui.game_;
     if (act === 'resume') {
-      game?.togglePause();
+      this.ui.controls?.close();
+      if (game?.paused) game.togglePause();
       return;
     }
     if (act === 'restart') {

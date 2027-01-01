@@ -280,6 +280,8 @@ export function matchesAction(id, e) {
 
 export function pushMenu() { menus += 1; }
 export function popMenu() { menus = Math.max(0, menus - 1); }
+export function resetMenuStack() { menus = 0; capturing = false; }
+export function menuDepth() { return menus; }
 export function setCapturing(on) { capturing = !!on; }
 export function menuIsOpen() { return menus > 0 || capturing; }
 

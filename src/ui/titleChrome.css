@@ -27,10 +27,16 @@
   font: 700 18px Arial, Helvetica, sans-serif;
   border-radius: 12px;
   min-height: 52px;
-  min-width: 140px;
-  padding: 10px 16px;
+  min-width: 0;
+  flex: 1 1 0;
+  padding: 10px 12px;
   cursor: pointer;
   touch-action: manipulation;
+}
+#title-chrome .tc-start {
+  background: #ffd23f;
+  color: #2a1600;
+  border-color: #fff0b8;
 }
 #title-settings {
   position: fixed;
@@ -117,7 +123,7 @@
   }
   #title-chrome button {
     min-height: 44px;
-    min-width: 120px;
+    min-width: 0;
     font-size: 16px;
   }
 }

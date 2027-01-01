@@ -202,7 +202,7 @@ export default class GameScene extends Phaser.Scene {
     this.camRig.update(frameDt);
     this.lighting.update(this);
     this.drawWorld(frameDt);
-    this.syncAudio(frameDt, launchThrottle);
+    try { this.syncAudio(frameDt, launchThrottle); } catch (e) { /* driving continues if a sound node fails */ }
     void p;
   }
 

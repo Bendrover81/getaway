@@ -17,9 +17,9 @@ import {
 import ControlsMenu from '../ui/ControlsMenu.js';
 import TitleChrome from '../ui/TitleChrome.js';
 import TitlePhone from '../ui/TitlePhone.js';
-import { controlsHint, matchesAction } from '../input/bindings.js';
+import { controlsHint, matchesAction, resetMenuStack } from '../input/bindings.js';
 import { currentPad } from '../input/runtime.js';
-import { refreshTouchOverlay, layoutEditOn } from '../ui/TouchOverlay.js';
+import { refreshTouchOverlay, layoutEditOn, setLayoutEdit } from '../ui/TouchOverlay.js';
 import { currentWeekly } from '../sim/weekly.js';
 import { randomSeed } from '../sim/rng.js';
 import WalletBar from '../ui/WalletBar.js';
@@ -424,6 +424,13 @@ export default class TitleScene extends Phaser.Scene {
   async start() {
     if (this.started || this.starting) return;
     if (this.ageGate?.isOpen || this.potPanel?.isOpen) return;
+    try {
+      this.controls?.close();
+      this.titleChrome?.closeSettings();
+      if (layoutEditOn()) setLayoutEdit(false);
+    } catch (e) {
+      resetMenuStack();
+    }
     this.starting = true;
     if (this.demo) this.mode = 'practice';
     if (this.mode === 'paid') {
@@ -442,13 +449,18 @@ export default class TitleScene extends Phaser.Scene {
     saveVehicleId(this.vehicleId);
     const competitive = this.mode === 'weekly' || this.mode === 'paid';
     const weekly = competitive ? currentWeekly() : null;
-    this.scene.start('Game', {
-      vehicleId: this.vehicleId,
-      mode: competitive ? 'weekly' : 'practice',
-      paid: this.mode === 'paid',
-      seed: weekly ? weekly.seed : randomSeed(),
-      weekId: weekly ? weekly.weekId : null,
-    });
+    try {
+      this.scene.start('Game', {
+        vehicleId: this.vehicleId,
+        mode: competitive ? 'weekly' : 'practice',
+        paid: this.mode === 'paid',
+        seed: weekly ? weekly.seed : randomSeed(),
+        weekId: weekly ? weekly.weekId : null,
+      });
+    } catch (e) {
+      this.started = false;
+      this.starting = false;
+    }
   }
 
   setScoresVisible(on) {
@@ -477,7 +489,7 @@ export default class TitleScene extends Phaser.Scene {
 
   update(time, delta) {
     const dt = Math.min(delta, 50) / 1000;
-    audio.tick(dt);
+    try { audio.tick(dt); } catch (e) { /* title must keep drawing after a sound error */ }
     if (this.controlsHint) this.controlsHint.setText(controlsHint());
     this.setScoresVisible(!this.controls?.isOpen);
     if (this.controls?.isOpen) this.controls.tick();
