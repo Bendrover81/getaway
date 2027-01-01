@@ -2,9 +2,11 @@
 // BossFight.js  -  One fight per zone, hooked to BossGate.active / hold / finish.
 // The van never stops. Every boss telegraphs, then attacks, and can be beaten
 // with a readable hit: gun, drift-ram, or oil. Airborne oil can blind a
-// road-vehicle boss for a few seconds. Defeat pays a bonus.
+// road-vehicle boss for a few seconds. Big Kev is beaten by dirt oil and
+// crossroads jumps: each windshield splat drops a carriage, then the gun
+// finishes the last truck. Defeat pays a bonus.
 // ---------------------------------------------------------------------------
-import { BOSS, ROAD_HALF, PIPE, JUMP } from '../config.js';
+import { BOSS, ROAD_HALF, PIPE } from '../config.js';
 import { bossForZone } from './BossCatalog.js';
 import { ZONE_LIST, zoneOrdinal, lapIndex } from '../world/Zones.js';
 import { centerX, roadAngle, dirtCenterX } from '../world/RoadPath.js';
@@ -12,8 +14,8 @@ import { bus } from './bus.js';
 import { audio } from './Audio.js';
 import { simRand, simChance } from '../sim/rng.js';
 import { demoOn } from '../demo.js';
-import Ramp from '../objects/Ramp.js';
-import { damp } from '../utils/math.js';
+import Pickup from '../objects/Pickup.js';
+import { damp, dampAngle } from '../utils/math.js';
 
 const DEG = 180 / Math.PI;
 
@@ -45,12 +47,16 @@ export default class BossFight {
     this.phaseT = 0;
     this.attackLane = 0;
     this.hitFlash = 0;
-    this.nextRampD = null;
     this.chop = { x: 0, d: 0, vx: 0, vd: 0, bank: 0 };
     this.roo = { height: 0, hop: 'idle', hopT: 0, landX: 0, landD: 0 };
     this.blindT = 0;
     this.blindCool = 0;
     this.splat = null;
+    this.hitches = [];
+    this.wrecks = [];
+    this.crashT = 0;
+    this.nextOilD = null;
+    this.kevGuns = BOSS.kevGunHp;
   }
 
   snapshot() {
@@ -65,7 +71,18 @@ export default class BossFight {
       clue: this.def.clue || '',
       telegraph: this.telegraph > 0,
       blinded: this.blindT > 0,
+      carriages: this.def.id === 'kev' ? this.kevCarriageCount() : null,
+      shootable: this.def.id === 'kev' ? this.kevShootable() : null,
+      hitFlash: this.hitFlash > 0,
     };
+  }
+
+  kevCarriageCount() {
+    return this.parts.filter((p) => p.tex === 'boss-kev-trailer').length;
+  }
+
+  kevShootable() {
+    return this.def?.id === 'kev' && this.kevCarriageCount() <= 1;
   }
 
   start(zoneId, game, lap = 0) {
@@ -73,7 +90,7 @@ export default class BossFight {
     const def = bossForZone(zoneId);
     this.def = def;
     this.zoneId = zoneId;
-    this.maxHp = def.spins ? 3 : def.hp + lap * 4;
+    this.maxHp = def.spins ? 3 : def.id === 'kev' ? (BOSS.kevCarriages - 1) + BOSS.kevGunHp : def.hp + lap * 4;
     this.hp = this.maxHp;
     this.needSpins = 3;
     this.spins = 0;
@@ -89,14 +106,17 @@ export default class BossFight {
     this.attackLane = 0;
     this.hitFlash = 0;
     this._spinLock = 0;
-    this.nextRampD = null;
     this.blindT = 0;
     this.blindCool = 0;
+    this.crashT = 0;
+    this.nextOilD = null;
+    this.kevGuns = BOSS.kevGunHp;
     this.clearSplat();
     this.chop = { x: game.player.x, d: game.player.d + 260, vx: 0, vd: 0, bank: 0 };
     this.roo = { height: 0, hop: 'idle', hopT: 0, landX: game.player.x, landD: game.player.d + 180 };
     this.clearSprites();
     this.spawnBody(game);
+    if (this.def.id === 'kev') this.driveKev(1 / 60, game, 260, false);
     this.place(game);
     game.boss.hold();
     audio.bossSting();
@@ -114,7 +134,9 @@ export default class BossFight {
     const id = this.def.id;
     const add = (tex, dx, dd, w, h, scale = 1) => {
       const spr = this.scene.add.image(p.x + dx, -(p.d + dd), tex).setDepth(14).setScale(scale);
-      this.parts.push({ tex, dx, dd, w, h, spr, hp: 1, x: p.x + dx, d: p.d + dd });
+      this.parts.push({
+        tex, dx, dd, w, h, spr, hp: 1, x: p.x + dx, d: p.d + dd, heading: 0,
+      });
       return spr;
     };
     const fx = (tex, depth, scale = 1) => {
@@ -124,9 +146,10 @@ export default class BossFight {
     };
     if (id === 'kev') {
       add('boss-kev-cab', 0, 280, 56, 90);
-      add('boss-kev-trailer', 0, 170, 56, 110);
-      add('boss-kev-trailer', 0, 50, 56, 110);
-      add('boss-kev-trailer', 0, -70, 56, 110);
+      add('boss-kev-trailer', 0, 172, 56, 110);
+      add('boss-kev-trailer', 0, 64, 56, 110);
+      add('boss-kev-trailer', 0, -44, 56, 110);
+      this.spawnKevHitches();
     } else if (id === 'swoop') {
       this.chopperShadow = fx('boss-chopper-shadow', 5, 1.15);
       add('boss-chopper', 0, 260, 88, 64, 1.35);
@@ -177,11 +200,13 @@ export default class BossFight {
     this.hitFlash = Math.max(0, this.hitFlash - dt);
     this.blindT = Math.max(0, (this.blindT || 0) - dt);
     this.blindCool = Math.max(0, (this.blindCool || 0) - dt);
+    this.crashT = Math.max(0, (this.crashT || 0) - dt);
     this._spinLock = Math.max(0, (this._spinLock || 0) - dt);
     this.think(dt, game);
     this.drive(dt, game);
-    this.ensureFightRamps(game);
+    this.ensureFightOil(game);
     this.place(game);
+    this.updateWrecks(dt, game);
     this.contact(game);
     this.updateShots(dt, game);
     this.hitDrops(game);
@@ -246,14 +271,13 @@ export default class BossFight {
     const sway = Math.sin(this.t * (id === 'barry' ? 1.4 : 1.1));
     const lead = 230 + Math.sin(this.t * 0.7) * 30;
     const attacking = this.phase === 'attack';
+    if (id === 'kev') {
+      this.driveKev(dt, game, lead, attacking);
+      return;
+    }
     for (let i = 0; i < this.parts.length; i++) {
       const part = this.parts[i];
-      if (id === 'kev') {
-        part.dd = lead - i * 108;
-        const snake = Math.sin(this.t * 2.35 - i * 0.95);
-        part.dx = snake * (i === 0 ? 36 : 108 + i * 10);
-        if (attacking) part.dx += this.attackLane * 0.18;
-      } else if (id === 'barry' || id === 'warlord') {
+      if (id === 'barry' || id === 'warlord') {
         part.dd = lead - i * 42;
         part.dx = sway * (70 + i * 8);
         if (attacking) part.dx += this.attackLane * 0.35;
@@ -292,6 +316,68 @@ export default class BossFight {
     }
   }
 
+  driveKev(dt, game, lead, attacking) {
+    const p = game.player;
+    const cab = this.parts[0];
+    if (!cab) return;
+    const snakeOn = this.kevCarriageCount() > 1;
+    const crash = this.crashT > 0;
+    const weave = snakeOn ? Math.sin(this.t * 2.15) : Math.sin(this.t * 0.8) * 0.2;
+    const amp = snakeOn ? 84 : 20;
+    const crashSway = crash ? Math.sin(this.t * 13.2) * 108 : 0;
+    const attack = attacking && snakeOn ? this.attackLane * 0.16 : 0;
+    if (p.airborne) {
+      // Hold the train in the world so a dirt jump can fly over the cab.
+      const pace = Math.max(380, (p.vel?.f || 800) * 0.52);
+      cab.d = finite((Number.isFinite(cab.d) ? cab.d : p.d + lead) + pace * dt, p.d);
+    } else {
+      const wantD = p.d + lead;
+      const curD = Number.isFinite(cab.d) ? cab.d : wantD;
+      cab.d = finite(damp(curD, wantD, 3.4, dt), wantD);
+    }
+    cab.x = finite(centerX(cab.d) + weave * amp + crashSway + attack, p.x);
+    const wantHead = roadAngle(cab.d)
+      + weave * (snakeOn ? 0.32 : 0.06)
+      + (crash ? Math.sin(this.t * 13.2) * 0.42 : 0);
+    cab.heading = dampAngle(cab.heading || 0, wantHead, 8, dt);
+    cab.dx = cab.x - centerX(cab.d);
+    cab.dd = cab.d - p.d;
+
+    const hitch = BOSS.kevHitch;
+    for (let i = 1; i < this.parts.length; i++) {
+      const prev = this.parts[i - 1];
+      const part = this.parts[i];
+      const hx = prev.x - Math.sin(prev.heading || 0) * (hitch * 0.48);
+      const hd = prev.d - Math.cos(prev.heading || 0) * (hitch * 0.48);
+      if (!Number.isFinite(part.x) || !Number.isFinite(part.d)) {
+        part.x = hx;
+        part.d = hd - hitch * 0.52;
+      }
+      const dx = hx - part.x;
+      const dd = hd - part.d;
+      const want = Math.atan2(dx, dd === 0 ? 8 : dd);
+      part.heading = dampAngle(part.heading || 0, want, snakeOn ? 5.4 : 10, dt);
+      part.x = finite(hx - Math.sin(part.heading) * (hitch * 0.52), hx);
+      part.d = finite(hd - Math.cos(part.heading) * (hitch * 0.52), hd - hitch * 0.52);
+      part.dx = part.x - centerX(part.d);
+      part.dd = part.d - p.d;
+    }
+  }
+
+  spawnKevHitches() {
+    this.clearHitches();
+    const n = Math.max(0, this.parts.length - 1);
+    for (let i = 0; i < n; i++) {
+      const spr = this.scene.add.image(0, 0, 'boss-kev-hitch').setDepth(13).setScale(1.05);
+      this.hitches.push(spr);
+    }
+  }
+
+  clearHitches() {
+    for (const h of this.hitches) h?.destroy();
+    this.hitches = [];
+  }
+
   isVehicleBoss() {
     const id = this.def?.id;
     return id === 'kev' || id === 'duke' || id === 'warlord' || id === 'barry' || id === 'reg';
@@ -307,16 +393,92 @@ export default class BossFight {
   applyWindshieldOil(game) {
     if (!this.isVehicleBoss()) return false;
     if (this.blindCool > 0) return false;
-    this.blindT = BOSS.oilBlindSeconds;
     this.blindCool = BOSS.oilBlindCooldown;
     const part = this.parts[0];
     if (part) {
       this.clearSplat();
       this.splat = this.scene.add.image(part.x, -part.d, 'oil-splat').setDepth(26).setScale(2.1).setAlpha(0.98);
     }
-    bus.emit('popup', { text: 'WINDSHIELD OIL!', color: '#c08cff', size: 26 });
     audio.oil();
+    if (this.def.id === 'kev') {
+      this.crashT = 1.35;
+      this.hitFlash = 0.22;
+      this.dropRearCarriage(game);
+      return true;
+    }
+    this.blindT = BOSS.oilBlindSeconds;
+    bus.emit('popup', { text: 'WINDSHIELD OIL!', color: '#c08cff', size: 26 });
     return true;
+  }
+
+  dropRearCarriage(game) {
+    if (this.kevCarriageCount() <= 1) {
+      bus.emit('popup', { text: 'LAST CARRIAGE  SHOOT HIM', color: '#ffd84a', size: 22 });
+      return;
+    }
+    const rear = this.parts[this.parts.length - 1];
+    if (!rear || rear.tex !== 'boss-kev-trailer') return;
+    this.parts.pop();
+    const hitch = this.hitches.pop();
+    hitch?.destroy();
+    const side = (rear.x >= (game.player?.x || 0) ? 1 : -1);
+    this.wrecks.push({
+      spr: rear.spr,
+      x: rear.x,
+      d: rear.d,
+      vx: side * 280,
+      vd: -20,
+      spin: side * 340,
+      t: 0,
+      life: 1.8,
+    });
+    this.hp = Math.max(BOSS.kevGunHp, this.hp - 1);
+    if (this.kevShootable()) {
+      this.hp = BOSS.kevGunHp;
+      this.maxHp = BOSS.kevGunHp;
+      bus.emit('popup', { text: 'CARRIAGE LOST  SHOOT HIM', color: '#ffd84a', size: 24 });
+    } else {
+      bus.emit('popup', { text: `CARRIAGE LOST  ${this.kevCarriageCount()} LEFT`, color: '#ffd84a', size: 24 });
+    }
+    audio.crash({ scrape: true, scale: 0.7 });
+  }
+
+  ensureFightOil(game) {
+    if (this.def?.id !== 'kev' || this.kevShootable()) return;
+    const p = game.player;
+    if (this.nextOilD == null) this.nextOilD = p.d + BOSS.kevOilLead;
+    while (this.nextOilD < p.d + 2400) {
+      const d = this.nextOilD;
+      this.nextOilD += BOSS.kevOilEvery;
+      if (this.inJumpClear(game, d)) continue;
+      const x = dirtCenterX(d);
+      game.entities.add(new Pickup(game.scene, { type: 'oil', x, d }));
+    }
+  }
+
+  inJumpClear(game, d) {
+    const zones = game.road?.jumpClears;
+    if (!zones) return false;
+    for (const z of zones) if (d >= z.a - 40 && d <= z.b + 40) return true;
+    return false;
+  }
+
+  updateWrecks(dt) {
+    const keep = [];
+    for (const w of this.wrecks) {
+      w.t += dt;
+      w.life -= dt;
+      w.x += w.vx * dt;
+      w.d += w.vd * dt;
+      const u = Math.min(1, w.t / 1.8);
+      w.spr?.setPosition(w.x, -w.d - 70 * u)
+        .setAngle((w.spr.angle || 0) + w.spin * dt)
+        .setScale(1 + 0.55 * u)
+        .setAlpha(1 - u * 0.92);
+      if (w.life > 0) keep.push(w);
+      else w.spr?.destroy();
+    }
+    this.wrecks = keep;
   }
 
   driveRoo(dt, game, part) {
@@ -360,8 +522,8 @@ export default class BossFight {
     const targetX = centerX(p.d + wantDd) + wantDx;
     const targetD = p.d + wantDd;
     const follow = p.airborne ? 1.35 : 1;
-    const ax = (targetX - this.chop.x) * 3.4 * follow - this.chop.vx * 2.6;
-    const ad = (targetD - this.chop.d) * 3.2 * follow - this.chop.vd * 2.4;
+    const ax = (targetX - this.chop.x) * 3.4 * follow - (this.chop.vx - (p.vel?.x || 0)) * 2.6;
+    const ad = (targetD - this.chop.d) * 3.2 * follow - (this.chop.vd - (p.vel?.f || 0)) * 2.4;
     this.chop.vx = finite(this.chop.vx + ax * dt);
     this.chop.vd = finite(this.chop.vd + ad * dt);
     this.chop.x = finite(this.chop.x + this.chop.vx * dt, targetX);
@@ -371,32 +533,19 @@ export default class BossFight {
     part.dd = this.chop.d - p.d;
   }
 
-  ensureFightRamps(game) {
-    const id = this.def?.id;
-    if (id !== 'kev' && id !== 'swoop') return;
-    const p = game.player;
-    if (this.nextRampD == null) this.nextRampD = p.d + 480;
-    while (this.nextRampD < p.d + 1500) {
-      const d = this.nextRampD;
-      this.nextRampD += 920;
-      if (id === 'kev') {
-        const x = dirtCenterX(d);
-        game.entities.add(new Ramp(game.scene, { x, d, safe: true, kind: 'boss' }));
-      } else {
-        game.entities.add(new Ramp(game.scene, { x: centerX(d), d, safe: true, kind: 'boss' }));
-        game.entities.add(new Ramp(game.scene, { x: dirtCenterX(d + 40), d: d + 40, safe: true, kind: 'boss' }));
-      }
-      game.road?.jumpClears?.push({ a: d - JUMP.clearBefore, b: d + JUMP.clearAfter });
-    }
-  }
-
   place(game) {
     const p = game.player;
     for (const part of this.parts) {
-      const d = finite(p.d + part.dd, p.d);
-      const x = finite(centerX(d) + part.dx, p.x);
-      part.x = x; part.d = d;
-      part.spr.setPosition(x, -d).setAngle(roadAngle(d) * DEG);
+      if (this.def?.id === 'kev') {
+        part.x = finite(part.x, p.x);
+        part.d = finite(part.d, p.d);
+        part.spr.setPosition(part.x, -part.d).setAngle((part.heading || 0) * DEG);
+      } else {
+        const d = finite(p.d + part.dd, p.d);
+        const x = finite(centerX(d) + part.dx, p.x);
+        part.x = x; part.d = d;
+        part.spr.setPosition(x, -d).setAngle(roadAngle(d) * DEG);
+      }
       if (this.hitFlash > 0) part.spr.setTintFill?.(0xffffff);
       else if (this.telegraph > 0) part.spr.setTint(0xffe08a);
       else part.spr.clearTint();
@@ -407,16 +556,25 @@ export default class BossFight {
     if (this.def?.id === 'kev') this.placeKev(game);
     if (this.splat && this.parts[0]) {
       const cab = this.parts[0];
-      this.splat.setPosition(cab.x, -cab.d - 8).setAngle(cab.spr.angle).setVisible(this.blindT > 0);
-      this.splat.setAlpha(0.55 + 0.4 * Math.min(1, this.blindT));
+      const splatOn = this.blindT > 0 || this.crashT > 0;
+      this.splat.setPosition(cab.x, -cab.d - 8).setAngle(cab.spr.angle).setVisible(splatOn);
+      this.splat.setAlpha(0.55 + 0.4 * Math.min(1, Math.max(this.blindT, this.crashT)));
     }
   }
 
   placeKev() {
-    for (let i = 0; i < this.parts.length; i++) {
-      const part = this.parts[i];
-      const snake = Math.sin(this.t * 2.35 - i * 0.95);
-      part.spr.setAngle(roadAngle(part.d) * DEG + snake * 16);
+    for (let i = 0; i < this.hitches.length; i++) {
+      const a = this.parts[i];
+      const b = this.parts[i + 1];
+      const hitch = this.hitches[i];
+      if (!hitch) continue;
+      if (!a || !b) {
+        hitch.setVisible(false);
+        continue;
+      }
+      const x = (a.x + b.x) / 2;
+      const d = (a.d + b.d) / 2;
+      hitch.setVisible(true).setPosition(x, -d).setAngle((((a.heading || 0) + (b.heading || 0)) / 2) * DEG);
     }
   }
 
@@ -511,6 +669,10 @@ export default class BossFight {
         this.scrape(game, part);
         continue;
       }
+      if (this.def.id === 'kev') {
+        this.scrape(game, part);
+        continue;
+      }
       if (drift && cab) this.hurt(game, BOSS.driftDamage, 'drift');
       else if (pin && cab) this.hurt(game, 1, 'pin');
       else this.scrape(game, part);
@@ -536,6 +698,9 @@ export default class BossFight {
     if (this.def.spins) return;
     if (this.def.id === 'swoop' && kind === 'gun' && !game.player?.airborne) return;
     if (this.def.id === 'swoop' && kind !== 'gun') return;
+    if (this.def.id === 'kev') {
+      if (!this.kevShootable() || kind !== 'gun') return;
+    }
     if (this.hurtCool > 0 && kind !== 'gun') return;
     this.hp = Math.max(0, this.hp - amount);
     this.hurtCool = BOSS.hurtCooldown;
@@ -571,6 +736,11 @@ export default class BossFight {
       if (s < bs) { bs = s; best = part; }
     }
     if (!best) return false;
+    if (this.def.id === 'kev' && !this.kevShootable()) {
+      this.hitFlash = 0.08;
+      bus.emit('popup', { text: 'OIL THE WINDSHIELD', color: '#c08cff', size: 18 });
+      return true;
+    }
     if (this.def.spins) this.addSpin(game);
     else this.hurt(game, BOSS.gunDamage, 'gun');
     return true;
@@ -579,6 +749,17 @@ export default class BossFight {
   hitDrops(game) {
     if (this.def.id === 'swoop') return;
     const drops = game.cops?.drops || [];
+    if (this.def.id === 'kev') {
+      const cab = this.parts[0];
+      if (!cab) return;
+      for (const dr of drops) {
+        if (!(dr.air && dr.type === 'oil')) continue;
+        if (Math.abs(cab.x - dr.x) < 104 && Math.abs(cab.d - dr.d) < 112) {
+          if (this.applyWindshieldOil(game)) dr.life = Math.min(dr.life, 0.4);
+        }
+      }
+      return;
+    }
     for (const part of this.parts) {
       for (const dr of drops) {
         if (Math.abs(part.x - dr.x) < 56 && Math.abs(part.d - dr.d) < 56) {
@@ -747,7 +928,9 @@ export default class BossFight {
 
   clearSprites() {
     this.clearSplat();
+    this.clearHitches();
     for (const p of this.parts) p.spr?.destroy();
+    for (const w of this.wrecks) w.spr?.destroy();
     for (const s of this.shots) {
       s.spr?.destroy();
       s.shadow?.destroy();
@@ -756,6 +939,7 @@ export default class BossFight {
     for (const a of this.adds) a.spr?.destroy();
     for (const s of this.fx) s?.destroy();
     this.parts = [];
+    this.wrecks = [];
     this.shots = [];
     this.adds = [];
     this.fx = [];

@@ -58,6 +58,7 @@ export default class Kangaroo extends Entity {
   }
 
   update(dt, game) {
+    if (!this.alive || !this.sprite) return;
     if (this.state === 'fling') {
       if (this.alive) stepCameraFling(this, dt, game, { duration: ROO.flingTime, baseScale: ROO.drawScale });
       return;
@@ -131,6 +132,7 @@ export default class Kangaroo extends Entity {
   }
 
   place() {
+    if (!this.sprite || !this.shadow) return;
     this.x = centerX(this.d) + this.off;
     const face = (this.dir > 0 ? 90 : -90) + roadAngle(this.d) * DEG; // facing across the road
     const lift = this.height;
@@ -165,5 +167,9 @@ export default class Kangaroo extends Entity {
 
   destroy() {
     destroyFlingBits(this);
+    this.sprite?.destroy();
+    this.shadow?.destroy();
+    this.sprite = null;
+    this.shadow = null;
   }
 }

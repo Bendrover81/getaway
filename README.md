@@ -91,8 +91,9 @@ Braking (Down) is a counter, not a full stop: cops that are pinning you overshoo
   - **A Oil**: a slick behind you. The pickup and the roadside drums are plain blue metal barrels, with no brand
     markings. Cops that hit the slick **spin out** and drop out of the chase. The slick is a bit wider and lasts
     a little longer than before, and fewer cops peel away in time. Drop oil **while airborne** off a jump and it
-    can splat a road-vehicle boss windshield: the boss is blinded for a few seconds, swerves, and can run wide.
-    A short cooldown stops that from skipping the fight. Helicopter, kangaroo, and Road Hog fights skip the splat.
+    can splat a road-vehicle boss windshield. On Big Kev that crash knocks off his rear carriage. Other road-vehicle
+    bosses are blinded for a few seconds, swerve, and can run wide. A short cooldown stops that from skipping the fight.
+    Helicopter, kangaroo, and Road Hog fights skip the splat.
   - **D Turbo**: the speed burst (Shift does the same). The meter also sits under the damage bar, labelled `[D]`.
   - **F Gun**: side drive-by gun, shoots the nearest cop **alongside** (3 hits to take a Highway Patrol car out).
     The ammo pickup is a bold gun silhouette with a gold glow so it reads on the road. Firing shows the gun and a
@@ -126,7 +127,7 @@ Braking (Down) is a counter, not a full stop: cops that are pinning you overshoo
   Bendrover sign on the shoulder, well off the bitumen, dirt road, and crossover strip. Hit the ramp and you jump your
   own road: no damage, no slowdown, and the usual +5% speed kick. Traffic and cops on the other road pass underneath.
   Miss the ramp and you can drive straight through. There are no posts or trees on the approach or the landing.
-  Curve-start jumps sit on the bitumen at the beginning of a bend and cut across the bush, landing back on the road past the corner. Random mid-road ramps are gone.
+  Curve-start jumps sit on the bitumen at the beginning of a bend and cut across the bush, landing back on the road past the corner. Random mid-road ramps are gone. Boss fights use those same jumps; there are no extra boss-only ramps.
   A jump out of a drift stays over the road: sideways surge is clamped, and while airborne the van tracks the curve
   underneath instead of sliding off into the scrub.
 - **The scrub is still drivable.** Red dirt runs past the roads. It is slower, dusty and bumpy. There is no wall: the
@@ -194,8 +195,12 @@ Braking (Down) is a counter, not a full stop: cops that are pinning you overshoo
   next zone begins. The hook is `BossGate` (`src/systems/BossGate.js`):
   `active` starts the fight, `hold()` keeps the theme up, and `finish()` hands back to the zone music.
   Zone enemies match the landscape: bikies, raiders, grey nomads, and road ragers. Molotovs burst into
-  burning puddles on the bitumen. Big Kev snakes his trailers across the highway; dirt-road jumps let you
-  shoot over them. Sergeant Swoop banks smoothly and can only be hit from a jump, dropping bouncing pipe
+  burning puddles on the bitumen. Jumps stay the same on every stage and during boss fights: crossroads dirt
+  jumps where dirt meets bitumen, and bitumen curve-start shortcuts. Big Kev keeps his road-train carriages
+  hooked in a snake behind the truck. During his fight, oil drums appear on the dirt. Collect oil, take a
+  crossroads jump dirt-to-dirt over him, and drop oil on his windshield. Each splat makes him crash and lose
+  the rear carriage, which tumbles off the road. When only the truck and one carriage remain, he stops
+  snake-drifting and can be shot down. Sergeant Swoop banks smoothly and can only be hit from a jump, dropping bouncing pipe
   bombs that leave scorch marks. Ronnie the Roo hops high and slams a readable landing shadow. Road Hog,
   a tusked razorback, charges Queensland.
 - **Day and night**: one lap is one day. Sunrise in the Red Centre, midday through the Top End, sunset

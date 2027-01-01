@@ -44,7 +44,7 @@ export function verifySeed(seed, opts = {}) {
   if (ramps.length > 1800) issues.push('too_many_ramps');
   for (const r of ramps) {
     const kind = r.kind || (r.big ? 'river' : r.shortcut ? 'curve' : r.safe ? 'cross' : 'jump');
-    if (kind === 'river' || kind === 'boss') continue;
+    if (kind === 'river') continue;
     if (kind === 'cross') {
       if (!nearCrossing(r.d + 880, 400) && !nearCrossing(r.d, 1200)) {
         issues.push(`cross_ramp_off_crossing:${Math.round(r.d)}`);

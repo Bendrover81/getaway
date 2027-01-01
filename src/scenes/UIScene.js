@@ -1397,8 +1397,14 @@ UIScene.prototype.drawBossHud = function (s) {
   g.fillStyle(0x000000, 0.55).fillRect(W / 2 - 180, 70, 360, 14);
   g.fillStyle(0xff4b3e, 1).fillRect(W / 2 - 178, 72, 356 * frac, 10);
   const extra = b.spins != null ? `   SPIN ${b.spins}/${b.needSpins}` : '';
+  const kev = b.carriages != null
+    ? (b.shootable ? '   SHOOT HIM' : `   CARRIAGES ${b.carriages}`)
+    : '';
   const warn = b.telegraph ? '   WATCH IT' : '';
-  this.bossBarText.setText(`${b.name}${extra}${warn}`).setVisible(true);
+  this.bossBarText.setText(`${b.name}${extra}${kev}${warn}`).setVisible(true);
+  if (b.hitFlash) {
+    g.fillStyle(0xffffff, 0.55).fillRect(W / 2 - 180, 70, 360, 14);
+  }
   if (!this.bossClueText) {
     this.bossClueText = this.add.text(W / 2, 108, '', {
       fontFamily: FONT, fontSize: '13px', fontStyle: 'bold', color: '#ffe08a', stroke: '#000', strokeThickness: 3,
