@@ -274,7 +274,8 @@ export default class CopManager {
   // YOUR GEAR
   dropOil(game) {
     const p = game.player;
-    const d = p.d - COPS.dropBehind;
+    const kevAir = !!(p.airborne && game.fight?.active && game.fight.def?.id === 'kev');
+    const d = kevAir ? p.d : p.d - COPS.dropBehind;
     const sprite = this.scene.add.image(p.x, -d, 'oil-slick').setDepth(3).setAngle(roadAngle(d) * DEG + rand(-20, 20)).setScale(0.3);
     this.scene.tweens.add({ targets: sprite, scale: 1.12, duration: 260, ease: 'Back.easeOut' });
     this.drops.push({

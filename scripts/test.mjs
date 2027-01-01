@@ -309,6 +309,21 @@ check('static hygiene', hygiene);
 
 function finite(n) { return Number.isFinite(n); }
 
+function splatKev(sim) {
+  const cab = sim.fight.parts[0];
+  if (!cab) return false;
+  sim.fight.blindCool = 0;
+  sim.player.air.start(1.2, 80);
+  sim.cops.dropOil(sim);
+  const dr = sim.cops.drops[sim.cops.drops.length - 1];
+  if (!dr) return false;
+  dr.x = cab.x;
+  dr.d = cab.d;
+  dr.air = true;
+  sim.fight.hitDrops(sim);
+  return true;
+}
+
 function bossDriver(t) {
   return {
     throttle: true,
@@ -355,6 +370,11 @@ for (let z = 1; z <= 8; z++) {
           sim.fight.addSpin(sim);
           for (let k = 0; k < 50; k++) sim.step(bossDriver(k));
         }
+      } else if (sim.fight.def?.id === 'kev') {
+        splatKev(sim);
+        splatKev(sim);
+        let guard = 0;
+        while (sim.fight.active && guard++ < 80) sim.fight.hurt(sim, 4, 'gun');
       } else {
         let guard = 0;
         while (sim.fight.active && guard++ < 80) {
@@ -399,8 +419,58 @@ for (let z = 1; z <= 8; z++) {
   const trailers = sim.fight.parts.filter((p) => p.tex === 'boss-kev-trailer');
   const spread = trailers.length >= 2 ? Math.abs(trailers[0].dx - trailers[trailers.length - 1].dx) : 0;
   check('big kev snakes trailers', sim.fight.def?.id === 'kev' && trailers.length >= 3 && spread > 8, `spread=${spread} n=${trailers.length}`);
-  const dirtRamps = sim.entities.all.filter((e) => e.group === 'ramp' || e.constructor?.name === 'Ramp');
-  check('big kev dirt jump ramps', dirtRamps.length >= 1, `ramps=${dirtRamps.length}`);
+  let hooked = trailers.length >= 3;
+  let hookDetail = '';
+  for (let i = 1; i < sim.fight.parts.length; i++) {
+    const a = sim.fight.parts[i - 1];
+    const b = sim.fight.parts[i];
+    const gap = Math.hypot(a.x - b.x, a.d - b.d);
+    if (gap < 70 || gap > 150) {
+      hooked = false;
+      hookDetail = `gap=${gap.toFixed(1)} i=${i}`;
+    }
+  }
+  check('big kev carriages stay hooked', hooked, hookDetail);
+  const bossRamps = sim.entities.all.filter((e) => (e.group === 'ramp' || e.constructor?.name === 'Ramp') && e.kind === 'boss');
+  check('big kev has no boss-only ramps', bossRamps.length === 0, `bossRamps=${bossRamps.length}`);
+  const dirtOil = sim.entities.all.filter((e) => e.alive && e.group === 'pickup' && e.type === 'oil');
+  check('big kev dirt oil pickups', dirtOil.length >= 1, `oil=${dirtOil.length}`);
+  const hp0 = sim.fight.hp;
+  sim.fight.fire(sim);
+  check('big kev gun does not finish early', sim.fight.active && sim.fight.hp === hp0 && sim.fight.kevCarriageCount() === 3,
+    `hp=${sim.fight.hp}/${hp0} carriages=${sim.fight.kevCarriageCount()}`);
+  splatKev(sim);
+  check('windshield hit drops a carriage', sim.fight.kevCarriageCount() === 2 && sim.fight.wrecks.length >= 1,
+    `carriages=${sim.fight.kevCarriageCount()} wrecks=${sim.fight.wrecks.length}`);
+  splatKev(sim);
+  check('last carriage stays and kev is shootable', sim.fight.kevCarriageCount() === 1 && sim.fight.kevShootable(),
+    `carriages=${sim.fight.kevCarriageCount()} shootable=${sim.fight.kevShootable()}`);
+  const snakeAfter = sim.fight.kevCarriageCount() > 1;
+  check('snake drift stops on last carriage', snakeAfter === false);
+}
+
+{
+  const sim = new Simulation({
+    seed: 811, mode: 'practice', vehicleId: 'van', headless: true, dev: true, startZone: '1', startBoss: true,
+  });
+  const input = { throttle: true, brake: false, steer: 0, handbrake: false, turbo: false, oil: false, spikes: false, gun: false };
+  for (let t = 0; t < 60 * 5; t++) sim.step(input);
+  const cab = sim.fight.parts[0];
+  const cabD0 = cab.d;
+  sim.player.air.start(1.2, 80);
+  sim.player.d = cab.d + 20;
+  sim.player.x = cab.x;
+  sim.fight.driveKev(1 / 60, sim, 240, false);
+  check('kev holds while the van jumps over him', sim.fight.parts[0].d < sim.player.d + 80,
+    `cab=${sim.fight.parts[0].d} player=${sim.player.d} was=${cabD0}`);
+  sim.inventory.oil = Math.max(1, sim.inventory.oil);
+  sim.cops.dropOil(sim);
+  const drop = sim.cops.drops[sim.cops.drops.length - 1];
+  check('kev air oil drops under the van', drop && drop.air && Math.abs(drop.d - sim.player.d) < 2,
+    `dropD=${drop?.d} playerD=${sim.player.d}`);
+  sim.fight.hitDrops(sim);
+  check('live jump oil can splat kev', sim.fight.kevCarriageCount() === 2,
+    `carriages=${sim.fight.kevCarriageCount()} drop=${drop?.x},${drop?.d} cab=${sim.fight.parts[0].x},${sim.fight.parts[0].d}`);
 }
 
 {
@@ -570,6 +640,8 @@ try {
   const input = { throttle: true, brake: false, steer: 0, handbrake: false, turbo: false, oil: false, spikes: false, gun: false };
   for (let t = 0; t < 8; t++) sim.step(input);
   check('demo starts big kev only', sim.fight.active && sim.fight.def?.id === 'kev' && sim.fight.def?.name === 'BIG KEV');
+  splatKev(sim);
+  splatKev(sim);
   let guard = 0;
   while (sim.fight.active && guard++ < 80) sim.fight.hurt(sim, 4, 'gun');
   for (let t = 0; t < 4; t++) sim.step(input);
@@ -1089,7 +1161,7 @@ check('touch off overrides device', !touchControlsEnabled({ preference: 'off', f
   let detail = '';
   for (const r of ramps) {
     const kind = r.kind || '';
-    if (kind === 'river' || kind === 'boss') continue;
+    if (kind === 'river') continue;
     if (kind === 'cross') {
       if (!nearCrossing(r.d + 880, 420) && !nearCrossing(r.d, 1200)) {
         placed = false;

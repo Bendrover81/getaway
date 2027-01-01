@@ -204,6 +204,12 @@ function bossTextures(scene) {
   g.fillStyle(0xffe14a, 0.8); g.fillRect(12, 8, 44, 4);
   bake(g, 'boss-kev-trailer', 68, 126);
 
+  g = gfx(scene);
+  g.fillStyle(0x2c2c2c, 1); g.fillRoundedRect(11, 2, 10, 28, 3);
+  g.fillStyle(0x9aa0a6, 1); g.fillRect(14, 8, 4, 16);
+  g.fillStyle(0x1a1a1a, 1); g.fillCircle(16, 6, 3); g.fillCircle(16, 26, 3);
+  bake(g, 'boss-kev-hitch', 32, 32);
+
   // police helicopter: fuselage, glass, tail boom, skids. Rotor / shadow / light are separate.
   g = gfx(scene);
   g.lineStyle(7, 0xd8dee6, 0.38);

@@ -3,7 +3,7 @@ export const BOSSES = {
   red: {
     id: 'kev', zone: 'red', name: 'BIG KEV',
     phrase: 'This road is mine.',
-    clue: 'Dive onto the dirt jumps and shoot over his swinging trailers.',
+    clue: 'Grab oil on the dirt, jump the crossroads, and splat his windshield. Strip carriages, then shoot.',
     portrait: 'port-kev', music: 'kev', hp: 28, score: 4000,
   },
   topend: {
