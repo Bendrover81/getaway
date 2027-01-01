@@ -205,7 +205,7 @@ Braking (Down) is a counter, not a full stop: cops that are pinning you overshoo
   the odd crosswind on the Nullarbor, sea mist on the coastal highway, snow and icy patches in the
   Snowy Mountains, and afternoon storms in Queensland. Wet and icy roads slide more. Weather never
   slows the van and never hides traffic. The coastal highway runs beside a sandy beach, rolling surf,
-  and open ocean. The Snowy Mountains keep snowbanks and alpine rises beside the road.
+  and open ocean. The Snowy Mountains keep snowbanks and open snow ground beside the road.
 - **Seed & mode.** The title screen offers **PRACTICE** (a fresh random seed each run),
   **WEEKLY SEED** (one shared competitive seed for the UTC week, previewable a day early with
   `npm run verify-seed -- next`), and **PAID POT** (same weekly seed, gated). Press `M` on the

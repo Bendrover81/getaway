@@ -10,6 +10,12 @@ export default class BootScene extends Phaser.Scene {
     super('Boot');
   }
 
+  preload() {
+    const base = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL) || './';
+    this.load.image('bend-sign', `${base}art/bendrover-sign.png`);
+    this.load.image('jump-sign', `${base}art/bendrover-sign.png`);
+  }
+
   create() {
     createTextures(this);
     this.scene.start('Title');

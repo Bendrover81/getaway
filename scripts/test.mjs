@@ -1003,6 +1003,12 @@ check('touch off overrides device', !touchControlsEnabled({ preference: 'off', f
   check('phone sheets tap targets', phoneCss.includes('min-height: 52px') && phoneCss.includes('overflow-y: auto'));
   const howCss = readFileSync('how-it-works.html', 'utf8');
   check('how-it-works phone type', howCss.includes('min-height: 44px') && howCss.includes('font-size: 18px'));
+  const signPng = readFileSync('public/art/bendrover-sign.png');
+  check('bendrover sign png', signPng[0] === 0x89 && signPng[1] === 0x50 && signPng.length > 1000);
+  check('boot loads bendrover sign', readFileSync('src/scenes/BootScene.js', 'utf8').includes('art/bendrover-sign.png'));
+  const roadSrc = readFileSync('src/world/Road.js', 'utf8');
+  check('snowy stage has no mountain peaks', !roadSrc.includes('leftMtn') && !roadSrc.includes('rightMtn') && roadSrc.includes('drawSnowStage'));
+  check('coastal backdrop stays', roadSrc.includes('drawCoast'));
 }
 
 const titleSrc = readFileSync('src/scenes/TitleScene.js', 'utf8');

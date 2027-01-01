@@ -796,8 +796,9 @@ function jumpSign(scene) {
   bendSign(scene);
 }
 
-/** Red octagonal stop-style sign with a white bend-over pictogram. */
+/** Red octagonal Bendrover sign. Prefer the cut-out reference texture when it loaded. */
 function bendSign(scene) {
+  if (scene.textures?.exists?.('bend-sign')) return;
   const g = gfx(scene);
   const oct = (cx, cy, r) => {
     const pts = [];

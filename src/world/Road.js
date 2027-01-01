@@ -278,30 +278,19 @@ export default class Road {
     }
   }
 
-  /** Snowbanks on the verges and snow-dusted alpine rises beside the highway. */
+  /** Snowbanks and open snow ground beside the Snowy highway. No mountain range. */
   drawSnowStage(g, cB, yT, yB, dMid, i) {
     const dirt = dirtOffset(dMid);
     const leftBank = Math.min(-ROAD_HALF - 36, dirt - DIRT_HALF - 36);
     const rightBank = Math.max(ROAD_HALF + 36, dirt + DIRT_HALF + 36);
-    g.fillStyle(0xe8eef4, 0.82);
-    g.fillRect(cB + leftBank - 420, yT, 380, yB - yT + 1);
-    g.fillRect(cB + rightBank + 40, yT, 420, yB - yT + 1);
+    // Fill the verges and the far snowfield so the old mountain band stays covered.
+    g.fillStyle(0xe8eef4, 0.88);
+    g.fillRect(cB + leftBank - 520, yT, 500, yB - yT + 1);
+    g.fillRect(cB + rightBank + 20, yT, 540, yB - yT + 1);
     // Continuous snowbanks, not posts.
     g.fillStyle(0xf4f7fb, 0.95);
     g.fillRect(cB + leftBank - 28, yT, 56, yB - yT + 1);
     g.fillRect(cB + rightBank - 28, yT, 56, yB - yT + 1);
-    // Peaks only every so often, so the range reads as mountains rather than stairs.
-    if ((i % 14) === 0) {
-      const rise = 170 + hash(i * 1.7) * 70;
-      const leftMtn = leftBank - 230;
-      const rightMtn = rightBank + 230;
-      g.fillStyle(0x6f7882, 0.96);
-      g.fillTriangle(cB + leftMtn - 150, yB + 40, cB + leftMtn, yT - rise, cB + leftMtn + 150, yB + 40);
-      g.fillTriangle(cB + rightMtn - 150, yB + 40, cB + rightMtn, yT - rise * 0.9, cB + rightMtn + 150, yB + 40);
-      g.fillStyle(0xf7fbff, 0.94);
-      g.fillTriangle(cB + leftMtn - 46, yB - 10, cB + leftMtn, yT - rise * 0.72, cB + leftMtn + 44, yB - 10);
-      g.fillTriangle(cB + rightMtn - 44, yB - 10, cB + rightMtn, yT - rise * 0.64, cB + rightMtn + 46, yB - 10);
-    }
     if ((i % 7) === 0) {
       g.fillStyle(0xdfe7c8, 1);
       g.fillRect(cB + rightBank + 48, yB - 22, 5, 22);
