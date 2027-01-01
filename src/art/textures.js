@@ -584,12 +584,6 @@ function pickupTextures(scene) {
   g = gfx(scene);
   paintOilBarrel(g, S, 0x1d6fd0, 0x0c3f78);
   bake(g, 'pk-oil', S, S);
-  // spikes: strip with spikes
-  g = gfx(scene); base(g, 0xe0e0e0, 0x555560);
-  g.fillStyle(0x222228, 1); g.fillRect(c - 15, c + 4, 30, 6);
-  g.fillStyle(0xf0f0f0, 1);
-  for (let i = -2; i <= 2; i++) g.fillTriangle(c + i * 7 - 3, c + 5, c + i * 7, c - 11, c + i * 7 + 3, c + 5);
-  bake(g, 'pk-spikes', S, S);
   // ammo: a bold gun power-up. Glow, thick outline, readable at road scale.
   g = gfx(scene);
   paintGunPickup(g, S);
@@ -690,20 +684,6 @@ function paintColourblindPickups(scene) {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('O', 26, 28);
   });
-  // spikes: magenta diamond + S
-  make('pk-spikes-cb', (ctx) => {
-    ctx.fillStyle = '#CC79A7';
-    ctx.beginPath(); ctx.moveTo(28, 2); ctx.lineTo(54, 28); ctx.lineTo(28, 54); ctx.lineTo(2, 28); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#1a1016';
-    ctx.beginPath(); ctx.moveTo(28, 10); ctx.lineTo(46, 28); ctx.lineTo(28, 46); ctx.lineTo(10, 28); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#F7F7F2';
-    for (let i = -2; i <= 2; i++) {
-      ctx.beginPath();
-      ctx.moveTo(28 + i * 6 - 3, 32); ctx.lineTo(28 + i * 6, 16); ctx.lineTo(28 + i * 6 + 3, 32);
-      ctx.closePath(); ctx.fill();
-    }
-    letter(ctx, 'S');
-  });
   // ammo: vermilion disc, the same sidearm, plus an A so it isn't hue-only
   make('pk-ammo-cb', (ctx) => {
     disc(ctx, '#D55E00');
@@ -793,16 +773,16 @@ function dropTextures(scene) {
   g.fillStyle(0x3fb7a0, 0.35); g.fillEllipse(W / 2 + 18, H / 2 + 8, 40, 14);
   g.fillStyle(0xffffff, 0.55); g.fillEllipse(W / 2 - 22, H / 2 - 16, 18, 6);
   bake(g, 'oil-slick', W, H);
-  // spike strip 240x28 (lies across the road)
+  // windshield oil splat: dark blob with a rainbow rim, readable on a boss cab
   g = gfx(scene);
-  const SW = 240, SH = 28;
-  g.fillStyle(0x000000, 0.35); g.fillRect(2, 14, SW - 4, 12);
-  g.fillStyle(0x2b2b30, 1); g.fillRect(0, 12, SW, 10);
-  g.fillStyle(0xffd23a, 1);
-  for (let x = 0; x < SW; x += 24) g.fillRect(x, 12, 12, 3);
-  g.fillStyle(0xe8e8ee, 1);
-  for (let x = 4; x < SW - 4; x += 10) g.fillTriangle(x, 14, x + 4, 0, x + 8, 14);
-  bake(g, 'spike-strip', SW, SH);
+  g.fillStyle(0x120814, 0.92);
+  g.fillEllipse(48, 36, 70, 42);
+  g.fillCircle(22, 28, 14); g.fillCircle(74, 40, 12); g.fillCircle(50, 18, 10);
+  g.fillStyle(0x3a2460, 0.85); g.fillEllipse(46, 34, 42, 22);
+  g.fillStyle(0x6b4fb0, 0.55); g.fillEllipse(38, 28, 22, 10);
+  g.fillStyle(0x3fb7a0, 0.4); g.fillEllipse(58, 40, 16, 8);
+  g.fillStyle(0xffffff, 0.5); g.fillEllipse(34, 24, 10, 4);
+  bake(g, 'oil-splat', 96, 72);
 }
 
 function polishTextures(scene) {

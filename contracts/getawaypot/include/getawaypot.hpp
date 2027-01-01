@@ -10,7 +10,8 @@ using namespace eosio;
 
 // GETAWAY weekly community pot.
 // 95% of each entry goes to the current week, 5% rolls to the next week,
-// 0% creator take. settleweek is permissionless once the UTC week has closed.
+// 0% creator take, 0% burn (reserved). settleweek is permissionless once
+// the UTC week has closed. Empty weeks keep the pot for the next round.
 CONTRACT getawaypot : public contract {
 public:
   using contract::contract;
@@ -19,6 +20,7 @@ public:
   static constexpr uint8_t pot_percent = 95;
   static constexpr uint8_t rollover_percent = 5;
   static constexpr uint8_t dev_percent = 0;
+  static constexpr uint8_t burn_percent = 0;
   static constexpr uint8_t max_ranks = 10;
 
   [[eosio::on_notify("*::transfer")]]
@@ -26,6 +28,7 @@ public:
 
   ACTION init(name token_contract, asset entry_fee);
   ACTION setfee(asset entry_fee);
+  ACTION setpaused(bool paused);
   ACTION submitrun(name player, uint64_t week_id, uint32_t seed, uint64_t score,
                    std::string run_hash, uint32_t pause_count, uint32_t pause_ms,
                    uint32_t ticks, std::string version);
@@ -47,9 +50,10 @@ private:
     asset pot_balance;
     asset rollover_balance;
     asset seed_balance;
+    asset burn_balance;
     uint32_t opened_at;
     bool settled;
-    EOSLIB_SERIALIZE(state_row, (week_id)(pot_balance)(rollover_balance)(seed_balance)(opened_at)(settled))
+    EOSLIB_SERIALIZE(state_row, (week_id)(pot_balance)(rollover_balance)(seed_balance)(burn_balance)(opened_at)(settled))
   };
   using state_singleton = singleton<"state"_n, state_row>;
 
@@ -99,4 +103,6 @@ private:
   void add_credit(name player);
   void consume_credit(name player);
   void payout(name to, asset quantity, const std::string& memo);
+  bool memo_week_matches(const std::string& memo, uint64_t week_id) const;
+  static int64_t mul_div(int64_t amount, int64_t share, int64_t denom);
 };

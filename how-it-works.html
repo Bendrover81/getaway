@@ -63,9 +63,22 @@
         color: #c8bba8;
         font-size: 14px;
       }
-      @media (max-width: 640px) {
-        main { padding: 20px 16px 40px; }
-        h2 { font-size: 20px; }
+      nav a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        padding: 8px 4px;
+        font-size: 18px;
+        font-weight: 700;
+      }
+      @media (max-width: 900px), (max-height: 540px) {
+        html, body { font-size: 18px; line-height: 1.55; }
+        main { padding: 20px 16px 48px; }
+        h1 { font-size: 32px; }
+        h2 { font-size: 24px; }
+        .lead { font-size: 19px; }
+        .card { padding: 16px; }
+        li { margin: 8px 0; }
       }
     </style>
   </head>

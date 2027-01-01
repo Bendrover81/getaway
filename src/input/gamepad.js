@@ -19,7 +19,6 @@ const EMPTY = {
   handbrake: false,
   turbo: false,
   oil: false,
-  spikes: false,
   gun: false,
   pause: false,
   restart: false,
@@ -77,7 +76,7 @@ function markActive(state) {
   const stick = Math.abs(state.axes?.[0] || 0) > 0 || Math.abs(state.axes?.[1] || 0) > 0;
   const button = (state.buttons || []).some(Boolean);
   if (stick || button || state.left || state.right || state.gas || state.brake
-    || state.handbrake || state.turbo || state.oil || state.spikes || state.gun) {
+    || state.handbrake || state.turbo || state.oil || state.gun) {
     lastActiveAt = Date.now();
   }
 }
@@ -112,7 +111,6 @@ export function pollGamepad(source, deadzone = STICK_DEADZONE) {
       handbrake: held('drift', pad),
       turbo: held('turbo', pad),
       oil: held('oil', pad),
-      spikes: held('spikes', pad),
       gun: held('gun', pad),
       pause: held('pause', pad),
       restart: held('restart', pad),

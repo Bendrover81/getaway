@@ -153,7 +153,7 @@ check('asset format', tokenAsset(10000) === '1.0000 GETAWAY');
 check('asset parse', parseAssetUnits('1.0000 GETAWAY')?.units === 10000);
 
 const split = splitAmount(10000);
-check('split 95/5/0', split.potUnits === 9500 && split.rolloverUnits === 500 && split.devUnits === 0);
+check('split 95/5/0', split.potUnits === 9500 && split.rolloverUnits === 500 && split.devUnits === 0 && (split.burnUnits || 0) === 0);
 check('split conserved', splitIsConserved(split));
 const odd = splitAmount(10001);
 check('split odd conserved', splitIsConserved(odd) && odd.potUnits + odd.rolloverUnits === 10001);
@@ -524,7 +524,8 @@ check('default brake', defKeys.brake === 'DOWN');
 check('default gas', defKeys.gas === 'UP');
 check('default drift', defKeys.drift === 'SPACE');
 check('default oil', defKeys.oil === 'A');
-check('default spikes', defKeys.spikes === 'S');
+check('spikes binding removed', defKeys.spikes == null);
+check('default oil', defKeys.oil === 'A');
 check('default turbo', defKeys.turbo === 'D');
 check('default gun', defKeys.gun === 'F');
 check('default pause', defKeys.pause === 'P');
@@ -535,11 +536,11 @@ check('esc pause extra', keysFor('pause').includes('ESC'));
 
 const rebound = setBinding('oil', 'Q');
 check('rebind oil to Q', rebound.ok && loadBindings().oil === 'Q');
-const swapped = setBinding('oil', 'S');
-check('conflict swaps oil and spikes', swapped.ok && swapped.swapped === 'spikes' && loadBindings().oil === 'S' && loadBindings().spikes === 'Q');
-check('persisted key swap', JSON.parse(localStorage.getItem('getaway.controls')).oil === 'S');
+const swapped = setBinding('oil', 'D');
+check('conflict swaps oil and turbo', swapped.ok && swapped.swapped === 'turbo' && loadBindings().oil === 'D' && loadBindings().turbo === 'Q');
+check('persisted key swap', JSON.parse(localStorage.getItem('getaway.controls')).oil === 'D');
 resetBindings();
-check('reset keys to defaults', loadBindings().oil === 'A' && loadBindings().spikes === 'S' && loadBindings().turbo === 'D');
+check('reset keys to defaults', loadBindings().oil === 'A' && loadBindings().turbo === 'D' && loadBindings().spikes == null);
 
 const defPad = loadPadBindings();
 check('default pad drift A', defPad.drift === 0);
@@ -547,12 +548,13 @@ check('default pad oil X', defPad.oil === 2);
 check('default pad turbo RB', defPad.turbo === 5);
 check('default pad gun LB', defPad.gun === 4);
 check('default pad pause start', defPad.pause === 9);
+check('spikes pad binding removed', defPad.spikes == null);
 check('rt turbo extra', padsFor('turbo').includes(7));
-const padSwap = setPadBinding('oil', 3);
-check('pad conflict swaps oil and spikes', padSwap.ok && padSwap.swapped === 'spikes' && loadPadBindings().oil === 3 && loadPadBindings().spikes === 2);
-check('persisted pad swap', JSON.parse(localStorage.getItem('getaway.controls.pad')).oil === 3);
+const padSwap = setPadBinding('oil', 4);
+check('pad conflict swaps oil and gun', padSwap.ok && padSwap.swapped === 'gun' && loadPadBindings().oil === 4 && loadPadBindings().gun === 2);
+check('persisted pad swap', JSON.parse(localStorage.getItem('getaway.controls.pad')).oil === 4);
 resetBindings();
-check('reset pad defaults', loadPadBindings().oil === 2 && loadPadBindings().spikes === 3);
+check('reset pad defaults', loadPadBindings().oil === 2 && loadPadBindings().gun === 4);
 
 check('deadzone ignores small stick', applyDeadzone(0.1, STICK_DEADZONE) === 0);
 check('deadzone passes large stick', applyDeadzone(0.8, STICK_DEADZONE) > 0.5);
@@ -997,11 +999,16 @@ check('touch off overrides device', !touchControlsEnabled({ preference: 'off', f
   check('demo viewport meta', demoHtml.includes('name="viewport"') && demoHtml.includes('width=device-width'));
   const menuCss = readFileSync('src/ui/controlsMenu.css', 'utf8');
   check('controls menu phone tap targets', menuCss.includes('min-height: 48px') && menuCss.includes('overflow-y: auto'));
+  const phoneCss = readFileSync('src/ui/phoneScreens.css', 'utf8');
+  check('phone sheets tap targets', phoneCss.includes('min-height: 52px') && phoneCss.includes('overflow-y: auto'));
+  const howCss = readFileSync('how-it-works.html', 'utf8');
+  check('how-it-works phone type', howCss.includes('min-height: 44px') && howCss.includes('font-size: 18px'));
 }
 
 const titleSrc = readFileSync('src/scenes/TitleScene.js', 'utf8');
 const uiSrc = readFileSync('src/scenes/UIScene.js', 'utf8');
 check('title hides competitive ui in demo', titleSrc.includes('competitiveUiOn()') && titleSrc.includes('this.demo'));
+check('title modes sit on one row', titleSrc.includes("W / 2 - 210, modeY") && titleSrc.includes("W / 2 + 210, modeY") && titleSrc.includes("'WEEKLY SEED'"));
 check('hud hides competitive ui in demo', uiSrc.includes('competitiveUiOn()') && uiSrc.includes('DEMO COMPLETE'));
 check('title links how it works', titleSrc.includes('How GETAWAY works'));
 check('pot panel links how it works', readFileSync('src/ui/PotPanel.js', 'utf8').includes('How GETAWAY works'));

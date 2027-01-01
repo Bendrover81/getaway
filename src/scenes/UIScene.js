@@ -18,6 +18,7 @@ import { createPlate } from '../art/plate.js';
 import { clearDrivingTouch, touchState } from '../input/touchState.js';
 import ControlsMenu from '../ui/ControlsMenu.js';
 import PauseMenu from '../ui/PauseMenu.js';
+import GameOverPhone from '../ui/GameOverPhone.js';
 import { bindingLabel, controlsHint, hudBindingLabel, onBindingsChange } from '../input/bindings.js';
 import { touchOverlayVisible, layoutEditOn, refreshTouchOverlay } from '../ui/TouchOverlay.js';
 import { clamp, lerp, rand } from '../utils/math.js';
@@ -117,17 +118,16 @@ export default class UIScene extends Phaser.Scene {
     this.tweens.add({ targets: this.hint, alpha: 0, delay: 9000, duration: 1500 });
 
     // zone banner ("ENTERING THE TOP END")
-    // Bottom strip: OIL / SPIKES / TURBO / GUN. Counts for gear; turbo shows its meter. Boxes are touch buttons.
+    // Bottom strip: OIL / TURBO / GUN. Counts for gear; turbo shows its meter. Boxes are touch buttons.
     this.invG = this.add.graphics().setDepth(5);
     this.invItems = [];
     const invDefs = [
       { key: 'oil', label: 'OIL', hotkey: 'A', tex: 'pk-oil', kind: 'count', action: 'useOil' },
-      { key: 'spikes', label: 'SPIKES', hotkey: 'S', tex: 'pk-spikes', kind: 'count', action: 'useSpikes' },
       { key: 'turbo', label: 'TURBO', hotkey: 'D', tex: 'pk-turbo', kind: 'turbo', action: 'turbo' },
       { key: 'ammo', label: 'GUN', hotkey: 'F', tex: 'pk-ammo', kind: 'count', action: 'shoot' },
     ];
     invDefs.forEach((def, i) => {
-      const x = W / 2 - 150 + i * 100, y = H - 80;
+      const x = W / 2 - 100 + i * 100, y = H - 80;
       const icon = this.add.image(x, y - 8, def.tex).setDepth(6).setScale(0.8);
       // Turbo shows 0-100, so that number sits further inside the box than a single digit.
       const count = T(def.kind === 'turbo' ? x + 14 : x + 26, y - 20, def.kind === 'turbo' ? 16 : 22, '#ffffff', 0.5, 0.5).setDepth(7);
@@ -198,6 +198,7 @@ export default class UIScene extends Phaser.Scene {
     this.createPauseUi();
     this.controls = new ControlsMenu(this);
     this.pauseMenu = new PauseMenu(this);
+    this.gameOverPhone = new GameOverPhone(this);
     if (competitiveUiOn()) {
       this.walletBar = new WalletBar(this, { x: 16, y: 8, depth: 59 });
       for (const node of this.walletBar.nodes || []) node.setVisible(false);
@@ -229,6 +230,7 @@ export default class UIScene extends Phaser.Scene {
   resetUi() {
     if (!this.overlay) return;
     this.overlay.setVisible(false);
+    this.gameOverPhone?.hide();
     this.syncGameOverLinks(false);
     if (this.submitText) this.submitText.setVisible(false);
     if (this.potPanel?.isOpen) this.potPanel.close();
@@ -562,16 +564,52 @@ export default class UIScene extends Phaser.Scene {
     const list = s.trafficWarn;
     if (!list || !list.length || s.launchActive || s.gameOver) return;
     const now = this.time.now / 1000;
+    const boost = this.markerBoost();
     for (const w of list) {
       const c = clamp(w.closeness, 0, 1);
       const pulse = 0.5 + 0.5 * Math.sin(now * lerp(2.4, 7.2, c) * Math.PI * 2);
-      const scale = lerp(0.78, 1.2, c) * (1 + pulse * lerp(0.04, 0.16, c));
-      const alpha = clamp(lerp(0.55, 1, c) * (0.82 + 0.18 * pulse), 0, 1);
-      const x = clamp(w.x, 20, W - 20);
-      if (w.kind === 'train') this.trainMark(g, x, 2, scale, alpha);
-      else if (w.kind === 'pickup') this.pickupMark(g, x, 2, scale, alpha);
-      else this.carMark(g, x, 2, scale, alpha);
+      const scale = lerp(0.95, 1.45, c) * (1 + pulse * lerp(0.04, 0.16, c)) * boost;
+      const alpha = clamp(lerp(0.7, 1, c) * (0.86 + 0.14 * pulse), 0, 1);
+      const x = clamp(w.x, 28, W - 28);
+      const y = w.edge === 'bottom' ? H - 18 : 4;
+      if (w.kind === 'train') this.trainMark(g, x, y, scale, alpha);
+      else if (w.kind === 'pickup') this.pickupMark(g, x, y, scale, alpha);
+      else if (w.kind === 'cop') this.copMark(g, x, y, scale, alpha, w.edge === 'bottom');
+      else if (w.kind === 'boss') this.bossMark(g, x, y, scale, alpha);
+      else if (w.kind === 'hazard' || w.kind === 'enemy') this.hazardMark(g, x, y, scale, alpha);
+      else this.carMark(g, x, y, scale, alpha);
     }
+  }
+
+  markerBoost() {
+    const canvas = this.sys?.game?.canvas;
+    const disp = canvas?.clientWidth || W;
+    const fit = disp / W;
+    return clamp(1 / Math.max(0.28, fit), 1, 3.6);
+  }
+
+  copMark(g, x, y, s, a, fromRear) {
+    const fill = isColourblind() ? CB.vermilion : 0x4fa3ff;
+    if (fromRear) {
+      this.paintChevron(g, x, y + 10 * s, 11 * s, -9 * s, 3.6 * s, 0x000000, a * 0.95);
+      this.paintChevron(g, x, y + 10 * s, 11 * s, -9 * s, 2.4 * s, fill, a);
+    } else {
+      this.carMark(g, x, y, s * 1.05, a);
+    }
+  }
+
+  bossMark(g, x, y, s, a) {
+    const fill = isColourblind() ? CB.orange : 0xff2d6a;
+    this.paintChevron(g, x, y, 14 * s, 11 * s, 4.2 * s, 0x000000, a);
+    this.paintChevron(g, x, y, 14 * s, 11 * s, 2.8 * s, fill, a);
+    this.warnTriangle(g, x, y + 14 * s, s * 1.15, a);
+  }
+
+  hazardMark(g, x, y, s, a) {
+    const fill = isColourblind() ? CB.yellow : 0xffd23f;
+    this.warnTriangle(g, x, y + 2, s * 1.35, a);
+    g.fillStyle(fill, a);
+    g.fillCircle(x, y + 8 * s, 2.2 * s);
   }
 
   carMark(g, x, y, s, a) {
@@ -714,6 +752,7 @@ export default class UIScene extends Phaser.Scene {
     }
     this.tweens.add({ targets: this.goRestart, alpha: { from: 1, to: 0.35 }, duration: 600, yoyo: true, repeat: -1 });
     this.overlay.setVisible(true);
+    this.gameOverPhone?.show(s);
     this.overShownAt = this.time.now;
     if (s.askFeedback) this.openFeedback();
   }

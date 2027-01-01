@@ -56,11 +56,14 @@ export const PRACTICE_BADGE = 'Practice Mode — Paid pot launches once GETAWAY 
 /**
  * Split of each paid entry, in percent.
  * 95% goes to this week's community pot, 5% rolls to next week, 0% creator take.
+ * `burn` is reserved for a later slice of entry fees. Keep it 0 until the
+ * live numbers are chosen; weeklyPot + rollover + devFee + burn must stay 100.
  */
 export const POT_SPLIT = {
   weeklyPot: 95,
   rollover: 5,
   devFee: 0,
+  burn: 0,
 };
 
 /** Placeholder entry amount until the live token exists. Integer token units. */

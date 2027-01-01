@@ -48,6 +48,7 @@ export default class CopCar {
     this.flashT = 0;                     // white flash when shot
     this.lightT = 0;                     // siren phase (seconds). Frozen while paused.
     this.variant = o.variant || copVariant('highway');
+    this.sirenKind = o.sirenKind || this.variant.siren || 'wail';
     this.hp = this.variant.hp ?? COPS.hp;
     this.smart = !!o.smart;             // about 1 in 3: predicts, takes the inside, sets up a box
     this.brakeLag = 0;
@@ -222,13 +223,13 @@ export default class CopCar {
     for (const dr of mgr.drops) {
       const ahead = dr.d - this.d;
       if (ahead < 190 || ahead > 540) continue;
-      const half = dr.type === 'spikes' ? dr.w / 2 : dr.r;
+      const half = dr.r;
       if (Math.abs(dr.x - this.x) > half + 30) continue;
       threat = { x: dr.x, half };
       break;
     }
     if (!threat) { this.dropRoll = null; return null; }
-    if (this.dropRoll == null) this.dropRoll = simRandom() < 0.58;
+    if (this.dropRoll == null) this.dropRoll = simRandom() < 0.36;
     if (!this.dropRoll) return null;
     const side = this.x >= threat.x ? 1 : -1;
     return threat.x + side * (threat.half + 58);
@@ -341,7 +342,7 @@ export default class CopCar {
     this.vel.x += simRand(-120, 120);
     this.sprite.setTint(0x7a7a7a);
     for (let i = 0; i < 14; i++) game.spark(this.x + rand(-16, 16), this.y + rand(-30, 30));
-    if (kind === 'spikes' || kind === 'crash' || kind === 'jump' || kind === 'roo') game.camRig.kick(3);
+    if (kind === 'crash' || kind === 'jump' || kind === 'roo') game.camRig.kick(3);
   }
 
   sinkInCrocs(game, river) {

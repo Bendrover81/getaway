@@ -9,7 +9,6 @@ export const touchState = {
   handbrake: false,
   turbo: false,
   useOil: false,
-  useSpikes: false,
   shoot: false,
   pause: false,
   any: false,       // any driving finger down
@@ -25,7 +24,6 @@ export function clearDrivingTouch() {
   touchState.handbrake = false;
   touchState.turbo = false;
   touchState.useOil = false;
-  touchState.useSpikes = false;
   touchState.shoot = false;
   touchState.pause = false;
   touchState.any = false;
@@ -41,7 +39,6 @@ export function applyTouchMap(mapped) {
   touchState.handbrake = !!m.handbrake;
   touchState.turbo = !!m.turbo;
   touchState.useOil = !!m.oil;
-  touchState.useSpikes = !!m.spikes;
   touchState.shoot = !!m.gun;
   touchState.pause = !!m.pause;
   touchState.any = !!m.any;

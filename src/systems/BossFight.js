@@ -1,7 +1,8 @@
 // ---------------------------------------------------------------------------
 // BossFight.js  -  One fight per zone, hooked to BossGate.active / hold / finish.
 // The van never stops. Every boss telegraphs, then attacks, and can be beaten
-// with a readable hit: gun, drift-ram, oil, or spikes. Defeat pays a bonus.
+// with a readable hit: gun, drift-ram, or oil. Airborne oil can blind a
+// road-vehicle boss for a few seconds. Defeat pays a bonus.
 // ---------------------------------------------------------------------------
 import { BOSS, ROAD_HALF, PIPE, JUMP } from '../config.js';
 import { bossForZone } from './BossCatalog.js';
@@ -47,6 +48,9 @@ export default class BossFight {
     this.nextRampD = null;
     this.chop = { x: 0, d: 0, vx: 0, vd: 0, bank: 0 };
     this.roo = { height: 0, hop: 'idle', hopT: 0, landX: 0, landD: 0 };
+    this.blindT = 0;
+    this.blindCool = 0;
+    this.splat = null;
   }
 
   snapshot() {
@@ -60,6 +64,7 @@ export default class BossFight {
       intro: this.introT > 0,
       clue: this.def.clue || '',
       telegraph: this.telegraph > 0,
+      blinded: this.blindT > 0,
     };
   }
 
@@ -85,6 +90,9 @@ export default class BossFight {
     this.hitFlash = 0;
     this._spinLock = 0;
     this.nextRampD = null;
+    this.blindT = 0;
+    this.blindCool = 0;
+    this.clearSplat();
     this.chop = { x: game.player.x, d: game.player.d + 260, vx: 0, vd: 0, bank: 0 };
     this.roo = { height: 0, hop: 'idle', hopT: 0, landX: game.player.x, landD: game.player.d + 180 };
     this.clearSprites();
@@ -167,6 +175,8 @@ export default class BossFight {
     this.attackT = Math.max(0, this.attackT - dt);
     this.hurtCool = Math.max(0, this.hurtCool - dt);
     this.hitFlash = Math.max(0, this.hitFlash - dt);
+    this.blindT = Math.max(0, (this.blindT || 0) - dt);
+    this.blindCool = Math.max(0, (this.blindCool || 0) - dt);
     this._spinLock = Math.max(0, (this._spinLock || 0) - dt);
     this.think(dt, game);
     this.drive(dt, game);
@@ -270,6 +280,43 @@ export default class BossFight {
       part.dx = finite(part.dx);
       part.dd = finite(part.dd, 220);
     }
+    if (this.blindT > 0 && this.isVehicleBoss()) {
+      const swayBlind = Math.sin(this.t * 11.5) * 118 + Math.sin(this.t * 4.2) * 46;
+      for (const part of this.parts) {
+        part.dx = finite(part.dx + swayBlind);
+        part.dd = finite(part.dd - 28 * dt, 160);
+        if (Math.abs(part.dx) > ROAD_HALF + 36 && this.hurtCool <= 0) {
+          this.hurt(game, 1, 'oil');
+        }
+      }
+    }
+  }
+
+  isVehicleBoss() {
+    const id = this.def?.id;
+    return id === 'kev' || id === 'duke' || id === 'warlord' || id === 'barry' || id === 'reg';
+  }
+
+  clearSplat() {
+    if (this.splat) {
+      this.splat.destroy();
+      this.splat = null;
+    }
+  }
+
+  applyWindshieldOil(game) {
+    if (!this.isVehicleBoss()) return false;
+    if (this.blindCool > 0) return false;
+    this.blindT = BOSS.oilBlindSeconds;
+    this.blindCool = BOSS.oilBlindCooldown;
+    const part = this.parts[0];
+    if (part) {
+      this.clearSplat();
+      this.splat = this.scene.add.image(part.x, -part.d, 'oil-splat').setDepth(26).setScale(2.1).setAlpha(0.98);
+    }
+    bus.emit('popup', { text: 'WINDSHIELD OIL!', color: '#c08cff', size: 26 });
+    audio.oil();
+    return true;
   }
 
   driveRoo(dt, game, part) {
@@ -358,6 +405,11 @@ export default class BossFight {
     if (this.def?.id === 'ronnie') this.placeRoo(game);
     if (this.def?.id === 'roadhog' || this.def?.id === 'clive') this.placeHog(game);
     if (this.def?.id === 'kev') this.placeKev(game);
+    if (this.splat && this.parts[0]) {
+      const cab = this.parts[0];
+      this.splat.setPosition(cab.x, -cab.d - 8).setAngle(cab.spr.angle).setVisible(this.blindT > 0);
+      this.splat.setAlpha(0.55 + 0.4 * Math.min(1, this.blindT));
+    }
   }
 
   placeKev() {
@@ -529,9 +581,13 @@ export default class BossFight {
     const drops = game.cops?.drops || [];
     for (const part of this.parts) {
       for (const dr of drops) {
-        if (Math.abs(part.x - dr.x) < 50 && Math.abs(part.d - dr.d) < 50) {
+        if (Math.abs(part.x - dr.x) < 56 && Math.abs(part.d - dr.d) < 56) {
+          if (dr.air && dr.type === 'oil' && this.applyWindshieldOil(game)) {
+            dr.life = Math.min(dr.life, 0.4);
+            continue;
+          }
           if (this.def.spins) this.addSpin(game);
-          else this.hurt(game, dr.type === 'oil' ? BOSS.oilDamage : BOSS.spikeDamage, dr.type);
+          else this.hurt(game, BOSS.oilDamage, 'oil');
         }
       }
     }
@@ -690,6 +746,7 @@ export default class BossFight {
   }
 
   clearSprites() {
+    this.clearSplat();
     for (const p of this.parts) p.spr?.destroy();
     for (const s of this.shots) {
       s.spr?.destroy();

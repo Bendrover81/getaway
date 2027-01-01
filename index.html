@@ -39,6 +39,9 @@
         background: #0b0d10;
         font: 11px/18px Arial, Helvetica, sans-serif;
       }
+      @media (max-width: 900px), (max-height: 540px) {
+        footer { height: 28px; font: 14px/28px Arial, Helvetica, sans-serif; }
+      }
       /* Phaser creates a <canvas> inside #game; stop the browser's own touch gestures on it */
       canvas {
         touch-action: none;

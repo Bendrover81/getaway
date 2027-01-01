@@ -51,7 +51,6 @@ The game is **1280x720** (16:9) and scales to fit your window. The car is locked
 | **Drift (handbrake)** | **Space**              | **DRIFT** (left cluster)                    | A                            |
 | **Turbo**           | **D** (Shift also works) | hold **TURBO** (right cluster)              | RB or RT                     |
 | **Oil slick**       | **A**                    | tap **OIL**                                 | X                            |
-| **Spike strip**     | **S**                    | tap **SPIKES**                              | Y                            |
 | **Side gun**        | **F** (hold to keep firing) | hold **GUN**, or tap to **Toggle**       | LB                           |
 | Pause / Resume      | P or Esc                 | PAUSE button (top corner)                   | Start                        |
 | Mute                | M                        | speaker button, just left of PAUSE          | bind in Controls             |
@@ -59,7 +58,7 @@ The game is **1280x720** (16:9) and scales to fit your window. The car is locked
 | Restart             | Y                        | RESTART while paused, or tap game over      | Back                         |
 | Controls            | title or pause menu      | CONTROLS button                             | —                            |
 
-`1`, `2` and `4` still fire oil, spikes and the gun until you bind those keys to something else. Every action can be rebound in the **Controls** menu (title screen, or pause during a run) for both keys and controller buttons. Click a binding, then press any key or controller button (`Esc` cancels). If that key or button is already used, the two actions swap so neither is left unbound. **Reset defaults** restores this table and the mobile options. Bindings are saved in `localStorage` (`getaway.controls` and `getaway.controls.pad`). Touch controls auto-detect a phone and can be forced On / Off in the same menu. On AUTO, the on-screen touch buttons hide while a Bluetooth or USB gamepad is actively used, and come back if the pad goes idle. **Move touch buttons** lets you drag each control, with separate saved layouts for portrait and landscape (`getaway.touchLayout`).
+`1` and `4` still fire oil and the gun until you bind those keys to something else. Every action can be rebound in the **Controls** menu (title screen, or pause during a run) for both keys and controller buttons. Click a binding, then press any key or controller button (`Esc` cancels). If that key or button is already used, the two actions swap so neither is left unbound. **Reset defaults** restores this table and the mobile options. Bindings are saved in `localStorage` (`getaway.controls` and `getaway.controls.pad`). Touch controls auto-detect a phone and can be forced On / Off in the same menu. On AUTO, the on-screen touch buttons hide while a Bluetooth or USB gamepad is actively used, and come back if the pad goes idle. **Move touch buttons** lets you drag each control, with separate saved layouts for portrait and landscape (`getaway.touchLayout`).
 
 The same menu has a **Mobile Controls** group. **Mobile Gas** is `Auto-Gas` (default: the car accelerates unless **BRAKE** is held, and no GAS button is shown) or `GAS Button` (hold **GAS** to accelerate, release to coast). Auto-Gas waits until GO so the launch countdown still works. **Mobile Steer** is `Touch Pad` (default) or `Tilt`. Tilt uses the phone's motion sensors, asks for permission on iPhone when needed, and hides the STEER pad. **Tilt Sensitivity** is Low / Med / High, and **Recalibrate** sets the current hold as straight ahead. **Mobile Gun** is `Hold` (default) or `Toggle` (tap **GUN** to keep firing; the button reads **GUN ON** until you tap again, pause, restart, or crash). These choices are saved as `getaway.mobileGas`, `getaway.mobileSteer`, `getaway.tiltSensitivity`, and `getaway.mobileGun`. Keyboard and controller gas, steer, and gun stay the same. On the title screen, the mute key does not start the run. Mute is saved in `localStorage`. A short toast appears when a controller connects or disconnects.
 
@@ -84,18 +83,19 @@ Braking (Down) is a counter, not a full stop: cops that are pinning you overshoo
   Break free by speeding up, drift-ramming, braking so they overshoot, dropping gear or shooting them.
   Cops can also botch ramps, fall short into croc rivers, and hit obstacles and roos. Crossing ramps they
   land cleanly. A kangaroo you send flying comes a little closer to the camera, face first.
-- **Your gear.** Every run (and every restart) starts with **1 oil, 1 spike strip and 6 rounds**. Pickups top them up.
-  The bottom strip is **[A] OIL**, **[S] SPIKES**, **[D] TURBO**, **[F] GUN**. The turbo slot shows the meter
+- **Your gear.** Every run (and every restart) starts with **2 oil and 6 rounds**. Pickups top them up.
+  The bottom strip is **[A] OIL**, **[D] TURBO**, **[F] GUN**. The turbo slot shows the meter
   (0-100) and lights up when a burst is ready; hold the box on a touch screen to boost. There is no smoke screen.
   - **A Oil**: a slick behind you. The pickup and the roadside drums are plain blue metal barrels, with no brand
-    markings. Cops that hit the slick **spin out** and drop out of the chase. About one in three cops is smart
-    enough to swerve a slick it sees early; a drop on their bumper still catches them.
-  - **S Spikes**: a strip **two lanes wide** behind you. Cops that hit it **crash**.
+    markings. Cops that hit the slick **spin out** and drop out of the chase. The slick is a bit wider and lasts
+    a little longer than before, and fewer cops peel away in time. Drop oil **while airborne** off a jump and it
+    can splat a road-vehicle boss windshield: the boss is blinded for a few seconds, swerves, and can run wide.
+    A short cooldown stops that from skipping the fight. Helicopter, kangaroo, and Road Hog fights skip the splat.
   - **D Turbo**: the speed burst (Shift does the same). The meter also sits under the damage bar, labelled `[D]`.
   - **F Gun**: side drive-by gun, shoots the nearest cop **alongside** (3 hits to take a Highway Patrol car out).
     The ammo pickup is a bold gun silhouette with a gold glow so it reads on the road. Firing shows the gun and a
     muzzle burst. Ammo comes from those pickups (+6 each), short cooldown, hold to keep firing.
-  - Kill scores: **GUN KILL +800**, spikes +400, oil +350; cops that wreck themselves: crocs +600,
+  - Kill scores: **GUN KILL +800**, oil +420; cops that wreck themselves: crocs +600,
     botched jump +400, crash/roo +250. Every kill also wins back a bit of chase gap. "COPS DOWN" shows in the HUD.
 - **Drift** (Space while steering, above ~85 km/h): the rear eases out instead of snapping, including on right-hand
   bends. Hold Space and weave left-right to link drifts ("snakies") without losing speed. You leave a snake of
