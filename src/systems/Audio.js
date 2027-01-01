@@ -22,6 +22,17 @@ import { onPadFrame } from '../input/runtime.js';
 const MUTE_KEY = 'getaway.muted';
 const MASTER = 0.74;
 
+/** Start a loop node once. Safe if the node was already started. */
+export function startLoopNode(node) {
+  if (!node || typeof node.start !== 'function') return false;
+  try {
+    node.start();
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 // Original loops. Frequencies are Hertz. 0 is a rest. Not a recording of anything.
 const ZONE_MUSIC = {
   red: {
@@ -390,26 +401,34 @@ class SoundManager {
   // -------------------------------------------------------------------------
   // Continuous voices, retargeted every frame from GameScene
   sync(state) {
-    if (!this.unlocked || !this.ctx || this.failed || this.paused) return;
-    if (!state || state.gameOver || state.dead) {
-      this.silenceLoops();
-      return;
+    try {
+      if (!this.unlocked || !this.ctx || this.failed || this.paused) return;
+      if (!state || state.gameOver || state.dead) {
+        this.silenceLoops();
+        return;
+      }
+      this.ensureLoops();
+      const dt = state.dt || 0.016;
+      this.renderEngine(state, dt);
+      this.renderTyres(state, dt);
+      this.renderTurbo(state, dt);
+      this.renderSiren(state, dt);
+      this.renderMusic(dt, state.music);
+    } catch (e) {
+      // A sound error must never freeze driving or the pause / resume path.
     }
-    this.ensureLoops();
-    const dt = state.dt || 0.016;
-    this.renderEngine(state, dt);
-    this.renderTyres(state, dt);
-    this.renderTurbo(state, dt);
-    this.renderSiren(state, dt);
-    this.renderMusic(dt, state.music);
   }
 
   /** Title screen (and anywhere the game loop is not calling sync). */
   tick(dt) {
-    if (!this.unlocked || !this.ctx || this.failed || this.paused) return;
-    if (this.sceneUp('Game')) return;
-    this.ensureLoops();
-    this.renderMusic(dt || 0.016, null);
+    try {
+      if (!this.unlocked || !this.ctx || this.failed || this.paused) return;
+      if (this.sceneUp('Game')) return;
+      this.ensureLoops();
+      this.renderMusic(dt || 0.016, null);
+    } catch (e) {
+      // Title taps unlock audio. A loop error here used to kill PLAY.
+    }
   }
 
   ensureLoops() {
@@ -569,8 +588,8 @@ class SoundManager {
       osc2.connect(g2); g2.connect(f);
       if (pan) { f.connect(pan); pan.connect(this.loopsGain); }
       else f.connect(this.loopsGain);
-      osc.start(); osc2.start();
-      this.live.add(osc); this.live.add(osc2);
+      // Started once with the other loop sources below. A second start()
+      // throws InvalidStateError and used to freeze the whole game loop.
       this.sirenBank.push({ osc, osc2, g, g2, f, pan });
     }
 
@@ -625,7 +644,7 @@ class SoundManager {
     for (const s of this.sources) {
       this.live.add(s);
       s.onended = () => this.live.delete(s);
-      s.start();
+      startLoopNode(s);
     }
     this.builtLoops = true;
     this.ensureSampleLoops();

@@ -6,7 +6,7 @@ import {
   isColourblind, toggleColourblind, quality, toggleQuality,
 } from '../systems/settings.js';
 import { demoOn } from '../demo.js';
-import { pushMenu, popMenu } from '../input/bindings.js';
+import { pushMenu, popMenu, resetMenuStack } from '../input/bindings.js';
 import './titleChrome.css';
 
 let chromeRoot = null;
@@ -28,6 +28,7 @@ export default class TitleChrome {
       bar.id = 'title-chrome';
       bar.innerHTML = `
         <div class="tc-bar">
+          <button type="button" class="tc-start" data-act="start">START</button>
           <button type="button" data-act="settings">SETTINGS</button>
           <button type="button" data-act="controls">CONTROLS</button>
         </div>`;
@@ -77,9 +78,12 @@ export default class TitleChrome {
   }
 
   closeSettings() {
-    if (!this.settingsOpen) return;
+    if (!this.settingsOpen) {
+      if (this.settings) this.settings.classList.remove('on');
+      return;
+    }
     this.settingsOpen = false;
-    popMenu();
+    try { popMenu(); } catch (e) { resetMenuStack(); }
     if (this.settings) this.settings.classList.remove('on');
   }
 
@@ -100,8 +104,23 @@ export default class TitleChrome {
   }
 
   onChromeClick(e) {
+    try {
+      this.handleChromeClick(e);
+    } catch (err) {
+      this.closeSettings();
+      this.scene?.controls?.close();
+    }
+  }
+
+  handleChromeClick(e) {
     const t = e.target.closest?.('button');
     if (!t) return;
+    if (t.dataset.act === 'start') {
+      this.closeSettings();
+      this.scene?.controls?.close();
+      this.scene?.start();
+      return;
+    }
     if (t.dataset.act === 'controls') {
       this.closeSettings();
       this.scene?.controls?.open();
@@ -111,10 +130,23 @@ export default class TitleChrome {
   }
 
   onSettingsClick(e) {
+    try {
+      this.handleSettingsClick(e);
+    } catch (err) {
+      this.closeSettings();
+    }
+  }
+
+  handleSettingsClick(e) {
     const t = e.target.closest?.('button');
     if (!t) return;
     const act = t.dataset.act;
     if (act === 'back') { this.closeSettings(); return; }
+    if (act === 'start') {
+      this.closeSettings();
+      this.scene?.start();
+      return;
+    }
     if (act === 'colour') {
       this.scene?.toggleCb?.();
       this.renderSettings();
