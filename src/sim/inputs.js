@@ -8,7 +8,7 @@ export const ACTION = {
   handbrake: 16,
   turbo: 32,
   oil: 64,
-  spikes: 128,
+  spikes: 128, // retired weapon; kept so old replay masks still unpack
   gun: 256,
 };
 
@@ -21,7 +21,6 @@ export function packInput(input = {}) {
   if (input.handbrake) m |= ACTION.handbrake;
   if (input.turbo) m |= ACTION.turbo;
   if (input.oil) m |= ACTION.oil;
-  if (input.spikes) m |= ACTION.spikes;
   if (input.gun) m |= ACTION.gun;
   return m;
 }
@@ -39,7 +38,7 @@ export function unpackInput(mask = 0) {
     handbrake: !!(m & ACTION.handbrake),
     turbo: !!(m & ACTION.turbo),
     oil: !!(m & ACTION.oil),
-    spikes: !!(m & ACTION.spikes),
+    spikes: false,
     gun: !!(m & ACTION.gun),
   };
 }

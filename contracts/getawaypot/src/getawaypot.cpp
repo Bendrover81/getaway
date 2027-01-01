@@ -4,6 +4,13 @@ static constexpr uint32_t WEEK_SECONDS = 7 * 24 * 60 * 60;
 // 1970-01-05 was a Monday. UTC Monday 00:00 weeks match the game seed.
 static constexpr uint32_t MONDAY_EPOCH = 4 * 24 * 60 * 60;
 
+int64_t getawaypot::mul_div(int64_t amount, int64_t share, int64_t denom) {
+  check(denom > 0, "bad payout divisor");
+  check(amount >= 0 && share >= 0, "bad payout maths");
+  __int128 prod = static_cast<__int128>(amount) * static_cast<__int128>(share);
+  return static_cast<int64_t>(prod / denom);
+}
+
 uint32_t getawaypot::week_start_at(uint32_t unix_sec) const {
   if (unix_sec < MONDAY_EPOCH) return MONDAY_EPOCH;
   uint32_t delta = unix_sec - MONDAY_EPOCH;
@@ -11,16 +18,8 @@ uint32_t getawaypot::week_start_at(uint32_t unix_sec) const {
 }
 
 uint64_t getawaypot::week_id_at(uint32_t unix_sec) const {
-  // Store YYYYMMDD of the UTC Monday. Converted off-chain from the same Monday.
-  // The JS client sends the matching week_id; this helper is used to open rounds.
-  time_point_sec tp{week_start_at(unix_sec)};
-  // Fallback compact id: Monday unix / week. The JS week label is authoritative
-  // on submitrun, and openweek writes the Monday unix-derived YYYYMMDD below.
-  (void)tp;
   uint32_t start = week_start_at(unix_sec);
-  // Days since Unix epoch.
   uint32_t days = start / 86400;
-  // Civil date from days (Howard Hinnant).
   int32_t z = static_cast<int32_t>(days) + 719468;
   int32_t era = (z >= 0 ? z : z - 146096) / 146097;
   uint32_t doe = static_cast<uint32_t>(z - era * 146097);
@@ -32,6 +31,19 @@ uint64_t getawaypot::week_id_at(uint32_t unix_sec) const {
   uint32_t m = mp + (mp < 10 ? 3 : -9);
   y += (m <= 2);
   return static_cast<uint64_t>(y) * 10000 + m * 100 + d;
+}
+
+bool getawaypot::memo_week_matches(const std::string& memo, uint64_t week_id) const {
+  if (memo.size() < 7 || memo.rfind("entry:", 0) != 0) return false;
+  std::string digits;
+  for (size_t i = 6; i < memo.size(); i++) {
+    char c = memo[i];
+    if (c >= '0' && c <= '9') digits.push_back(c);
+  }
+  if (digits.size() != 8) return false;
+  uint64_t got = 0;
+  for (char c : digits) got = got * 10 + static_cast<uint64_t>(c - '0');
+  return got == week_id;
 }
 
 getawaypot::config_row getawaypot::require_config() {
@@ -55,6 +67,7 @@ void getawaypot::ensure_week(uint32_t now) {
       asset{0, token_symbol},
       asset{0, token_symbol},
       asset{0, token_symbol},
+      asset{0, token_symbol},
       week_start_at(now),
       false
     }, get_self());
@@ -63,12 +76,14 @@ void getawaypot::ensure_week(uint32_t now) {
   state_row row = st.get();
   if (row.week_id == current) return;
   check(row.settled, "previous week must be settled before a new week opens");
-  asset rolled = row.rollover_balance + row.seed_balance;
+  // Fold rollover, seed, and any pot left from an empty / unverified week.
+  int64_t rolled_amount = row.rollover_balance.amount + row.seed_balance.amount + row.pot_balance.amount;
   st.set(state_row{
     current,
-    rolled,
+    asset{rolled_amount, token_symbol},
     asset{0, token_symbol},
     asset{0, token_symbol},
+    row.burn_balance,
     week_start_at(now),
     false
   }, get_self());
@@ -108,10 +123,12 @@ void getawaypot::payout(name to, asset quantity, const std::string& memo) {
 
 ACTION getawaypot::init(name token_contract, asset entry_fee) {
   require_auth(get_self());
+  config_singleton cfg(get_self(), get_self().value);
+  check(!cfg.exists(), "pot already initialised");
   check(is_account(token_contract), "token contract missing");
   check(entry_fee.symbol == token_symbol, "entry fee must be GETAWAY");
   check(entry_fee.amount > 0, "entry fee must be positive");
-  config_singleton cfg(get_self(), get_self().value);
+  check(pot_percent + rollover_percent + dev_percent + burn_percent == 100, "split must add up to 100");
   cfg.set(config_row{token_contract, entry_fee, false}, get_self());
   ensure_week(current_time_point().sec_since_epoch());
 }
@@ -122,6 +139,14 @@ ACTION getawaypot::setfee(asset entry_fee) {
   config_singleton cfg(get_self(), get_self().value);
   config_row row = require_config();
   row.entry_fee = entry_fee;
+  cfg.set(row, get_self());
+}
+
+ACTION getawaypot::setpaused(bool paused) {
+  require_auth(get_self());
+  config_singleton cfg(get_self(), get_self().value);
+  config_row row = require_config();
+  row.paused = paused;
   cfg.set(row, get_self());
 }
 
@@ -140,7 +165,6 @@ void getawaypot::on_transfer(name from, name to, asset quantity, std::string mem
   check(!row.settled, "week already settled");
 
   if (memo == "seed" || memo.rfind("seed:", 0) == 0) {
-    // Multi-year weekly pot seed. Held aside and folded in when a week opens.
     row.seed_balance += quantity;
     st.set(row, get_self());
     return;
@@ -148,14 +172,22 @@ void getawaypot::on_transfer(name from, name to, asset quantity, std::string mem
 
   check(quantity.amount >= cfg.entry_fee.amount, "entry fee too small");
   check(memo.rfind("entry:", 0) == 0, "memo must be entry:<week> or seed");
+  check(memo_week_matches(memo, row.week_id), "entry week does not match the open round");
 
-  int64_t rollover_cut = (quantity.amount * rollover_percent) / 100;
-  int64_t dev_cut = (quantity.amount * dev_percent) / 100;
-  int64_t pot_cut = quantity.amount - rollover_cut - dev_cut;
+  int64_t rollover_cut = mul_div(quantity.amount, rollover_percent, 100);
+  int64_t dev_cut = mul_div(quantity.amount, dev_percent, 100);
+  int64_t burn_cut = mul_div(quantity.amount, burn_percent, 100);
+  int64_t pot_cut = quantity.amount - rollover_cut - dev_cut - burn_cut;
+  check(pot_cut >= 0, "split underflow");
   row.pot_balance.amount += pot_cut;
   row.rollover_balance.amount += rollover_cut;
+  row.burn_balance.amount += burn_cut;
   st.set(row, get_self());
   add_credit(from);
+
+  if (dev_cut > 0) {
+    payout(cfg.token_contract, asset{dev_cut, token_symbol}, "GETAWAY creator take");
+  }
 }
 
 ACTION getawaypot::submitrun(name player, uint64_t week_id, uint32_t seed, uint64_t score,
@@ -215,8 +247,6 @@ ACTION getawaypot::submitrun(name player, uint64_t week_id, uint32_t seed, uint6
 }
 
 ACTION getawaypot::markverified(uint64_t week_id, name player, std::string run_hash) {
-  // Off-chain replay verifier (Build 4) confirms the hash, then the pot account
-  // marks the row. Anyone can audit the stored hash against the public replay.
   require_auth(get_self());
   scores_table scores(get_self(), week_id);
   auto it = scores.find(player.value);
@@ -238,36 +268,81 @@ ACTION getawaypot::settleweek(uint64_t week_id) {
   scores_table scores(get_self(), week_id);
   auto idx = scores.get_index<"byscore"_n>();
 
-  std::vector<name> winners;
-  std::vector<uint64_t> winner_scores;
-  for (auto it = idx.rbegin(); it != idx.rend() && winners.size() < max_ranks; ++it) {
+  struct ranked_row {
+    name player;
+    uint64_t score;
+  };
+  std::vector<ranked_row> verified;
+  for (auto it = idx.rbegin(); it != idx.rend(); ++it) {
     if (!it->verified) continue;
-    winners.push_back(it->player);
-    winner_scores.push_back(it->score);
+    verified.push_back(ranked_row{it->player, it->score});
+  }
+  // Index walk is score-desc, but equal scores are not name-stable. Sort ties by name.
+  for (size_t i = 0; i < verified.size(); i++) {
+    for (size_t j = i + 1; j < verified.size(); j++) {
+      bool swap = verified[j].score > verified[i].score
+        || (verified[j].score == verified[i].score && verified[j].player.value < verified[i].player.value);
+      if (swap) {
+        ranked_row tmp = verified[i];
+        verified[i] = verified[j];
+        verified[j] = tmp;
+      }
+    }
+  }
+
+  std::vector<ranked_row> winners;
+  if (!verified.empty()) {
+    uint64_t cutoff = verified[verified.size() < max_ranks ? verified.size() - 1 : max_ranks - 1].score;
+    for (size_t i = 0; i < verified.size(); i++) {
+      if (i < max_ranks || verified[i].score == cutoff) winners.push_back(verified[i]);
+      else break;
+    }
   }
 
   const uint8_t shares[max_ranks] = {40, 20, 12, 8, 5, 4, 3, 3, 3, 2};
   int64_t pot = row.pot_balance.amount;
-  int64_t paid = 0;
+  std::vector<int64_t> cuts(winners.size(), 0);
 
   if (!winners.empty() && pot > 0) {
+    size_t slot_count = winners.size() < max_ranks ? winners.size() : max_ranks;
     uint32_t used_share = 0;
-    for (size_t i = 0; i < winners.size(); i++) used_share += shares[i];
-    std::vector<int64_t> cuts(winners.size(), 0);
-    for (size_t i = 0; i < winners.size(); i++) {
-      cuts[i] = (pot * shares[i]) / used_share;
-      paid += cuts[i];
+    for (size_t i = 0; i < slot_count; i++) used_share += shares[i];
+    std::vector<int64_t> slot_cuts(winners.size(), 0);
+    int64_t assigned = 0;
+    for (size_t i = 0; i < slot_count; i++) {
+      slot_cuts[i] = mul_div(pot, shares[i], used_share);
+      assigned += slot_cuts[i];
     }
-    cuts[0] += (pot - paid); // dust to rank 1 so the pot is fully assigned
-    paid = pot;
-    for (size_t i = 0; i < winners.size(); i++) {
-      payout(winners[i], asset{cuts[i], token_symbol}, "GETAWAY weekly pot distribution");
+    size_t i = 0;
+    while (i < winners.size()) {
+      size_t j = i + 1;
+      while (j < winners.size() && winners[j].score == winners[i].score) j++;
+      int64_t group = 0;
+      for (size_t k = i; k < j; k++) group += slot_cuts[k];
+      int64_t each = group / static_cast<int64_t>(j - i);
+      int64_t given = 0;
+      for (size_t k = i; k < j; k++) {
+        cuts[k] = each;
+        given += each;
+      }
+      cuts[i] += group - given;
+      i = j;
     }
-    row.pot_balance.amount = 0;
+    int64_t paid = 0;
+    for (size_t k = 0; k < cuts.size(); k++) paid += cuts[k];
+    cuts[0] += (pot - paid);
   }
 
+  // Lock the week before any token transfer leaves the contract.
   row.settled = true;
+  if (!winners.empty() && pot > 0) row.pot_balance.amount = 0;
   st.set(row, get_self());
+
+  if (!winners.empty() && pot > 0) {
+    for (size_t i = 0; i < winners.size(); i++) {
+      payout(winners[i].player, asset{cuts[i], token_symbol}, "GETAWAY weekly pot distribution");
+    }
+  }
 }
 
 ACTION getawaypot::openweek() {

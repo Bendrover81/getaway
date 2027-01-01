@@ -15,8 +15,7 @@ export const TOUCH_PARTS = [
   { id: 'gas', label: 'GAS', w: 0.12, h: 0.12 },
   { id: 'turbo', label: 'TURBO', w: 0.12, h: 0.12 },
   { id: 'gun', label: 'GUN', w: 0.12, h: 0.12 },
-  { id: 'oil', label: 'OIL', w: 0.11, h: 0.11 },
-  { id: 'spikes', label: 'SPIKES', w: 0.11, h: 0.11 },
+  { id: 'oil', label: 'OIL', w: 0.12, h: 0.12 },
   { id: 'pause', label: 'PAUSE', w: 0.11, h: 0.07 },
 ];
 
@@ -26,8 +25,7 @@ const DEFAULTS = {
     brake: { x: 0.14, y: 0.60 },
     gas: { x: 0.93, y: 0.62 },
     drift: { x: 0.33, y: 0.72 },
-    oil: { x: 0.67, y: 0.72 },
-    spikes: { x: 0.70, y: 0.56 },
+    oil: { x: 0.70, y: 0.62 },
     turbo: { x: 0.93, y: 0.46 },
     gun: { x: 0.93, y: 0.34 },
     pause: { x: 0.94, y: 0.07 },
@@ -37,8 +35,7 @@ const DEFAULTS = {
     brake: { x: 0.20, y: 0.68 },
     gas: { x: 0.82, y: 0.56 },
     drift: { x: 0.40, y: 0.88 },
-    oil: { x: 0.58, y: 0.88 },
-    spikes: { x: 0.58, y: 0.74 },
+    oil: { x: 0.58, y: 0.80 },
     turbo: { x: 0.82, y: 0.88 },
     gun: { x: 0.82, y: 0.72 },
     pause: { x: 0.88, y: 0.07 },
@@ -93,8 +90,10 @@ function writeStore(data) {
 function sanitizeLayout(raw, orientation, viewport) {
   const base = defaultLayout(orientation);
   const out = {};
+  // Old saved layouts still have a spikes button. Drop it and keep the rest.
+  const srcLayout = raw && typeof raw === 'object' ? raw : {};
   for (const part of TOUCH_PARTS) {
-    const src = raw && raw[part.id] ? raw[part.id] : base[part.id];
+    const src = srcLayout[part.id] ? srcLayout[part.id] : base[part.id];
     out[part.id] = viewport
       ? clampButton(src, part, viewport)
       : { x: clamp01(src.x), y: clamp01(src.y) };

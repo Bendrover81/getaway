@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// CopManager.js  -  Spawns and runs the cop cars, your drops (oil, spikes)
+// CopManager.js  -  Spawns and runs the cop cars, your oil drops
 // and the side drive-by gun.
 //
 //   * How many cops chase you depends on the chase gap (COPS.countAt).
@@ -8,7 +8,7 @@
 //   * Gap under COPS.boxGap: cops pull alongside on both sides. Boxed in from
 //     both sides for COPS.bustTime seconds = BUSTED (`boxT` is the meter).
 //   * Drops land behind you and only affect cops:
-//        oil    -> cops spin out          spikes -> cops crash
+//        oil    -> cops spin out
 //   * Gun: shoots the nearest cop alongside (limited ammo, short cooldown).
 //     Gun kills score more than drop kills.
 // ---------------------------------------------------------------------------
@@ -23,11 +23,11 @@ import { clamp, rand, chance } from '../utils/math.js';
 const DEG = 180 / Math.PI;
 
 const KILL_TEXT = {
-  gun: 'GUN KILL', spikes: 'SPIKED', oil: 'SPUN OUT', drift: 'DRIFT RAM', check: 'BRAKE CHECK',
+  gun: 'GUN KILL', oil: 'SPUN OUT', drift: 'DRIFT RAM', check: 'BRAKE CHECK',
   crash: 'COP CRASHED', jump: 'BOTCHED JUMP', crocs: 'TAKEN BY CROCS', roo: 'ROO STRIKE',
 };
 const KILL_COLOR = {
-  gun: '#ffdd55', spikes: '#e0e0e0', oil: '#c08cff', drift: '#ffb02e', check: '#ffd27a',
+  gun: '#ffdd55', oil: '#c08cff', drift: '#ffb02e', check: '#ffd27a',
   crash: '#ff9a5a', jump: '#ff9a5a', crocs: '#8fe07a', roo: '#ffb86b',
 };
 
@@ -105,6 +105,7 @@ export default class CopManager {
       x, d: p.d - dBehind, slot,
       speed: Math.min(COPS.maxSpeed * (copVariant(id).speed || 1), Math.max(p.vel.f, 400)),
       variant: copVariant(id),
+      sirenKind: this.spawnIndex % 4 === 0 ? 'patrol' : (copVariant(id).siren || 'wail'),
       smart: this.spawnIndex % 3 === 0,
     });
     this.cops.push(cop);
@@ -275,18 +276,12 @@ export default class CopManager {
     const p = game.player;
     const d = p.d - COPS.dropBehind;
     const sprite = this.scene.add.image(p.x, -d, 'oil-slick').setDepth(3).setAngle(roadAngle(d) * DEG + rand(-20, 20)).setScale(0.3);
-    this.scene.tweens.add({ targets: sprite, scale: 1, duration: 260, ease: 'Back.easeOut' });
-    this.drops.push({ type: 'oil', x: p.x, d, r: COPS.oilRadius, life: COPS.oilLife, sprite });
+    this.scene.tweens.add({ targets: sprite, scale: 1.12, duration: 260, ease: 'Back.easeOut' });
+    this.drops.push({
+      type: 'oil', x: p.x, d, r: COPS.oilRadius, life: COPS.oilLife, sprite,
+      air: !!p.airborne,
+    });
     for (let i = 0; i < 8; i++) game.particles.emit({ x: p.x + rand(-20, 20), y: -d + rand(-10, 10), vx: rand(-80, 80), vy: rand(-40, 80), life: 0.5, s0: 0.4, s1: 0.9, a0: 0.9, a1: 0, tint: 0x1a1426 });
-  }
-
-  dropSpikes(game) {
-    const p = game.player;
-    const d = p.d - COPS.dropBehind;
-    const sc = COPS.spikeWidth / 240;
-    const sprite = this.scene.add.image(p.x, -d, 'spike-strip').setDepth(3).setAngle(roadAngle(d) * DEG).setScale(0.15, 1);
-    this.scene.tweens.add({ targets: sprite, scaleX: sc, duration: 220, ease: 'Cubic.easeOut' });
-    this.drops.push({ type: 'spikes', x: p.x, d, w: COPS.spikeWidth, life: COPS.spikeLife, sprite });
   }
 
   updateDrops(dt, game) {
@@ -301,13 +296,6 @@ export default class CopManager {
         const dd = c.d - dr.d, dx = c.x - dr.x;
         if (dr.type === 'oil') {
           if (c.active && (dx * dx) / (dr.r * dr.r) + (dd * dd) / ((dr.r * 0.8) ** 2) < 1) this.kill(c, 'oil', game);
-        } else if (dr.type === 'spikes') {
-          const along = dx * Math.cos(roadAngle(dr.d)) + 0;
-          if (Math.abs(dd) < 22 && Math.abs(along) < dr.w / 2 + 14) {
-            if (c.state === 'spin') { c.wreck(game, 'spikes'); }
-            else this.kill(c, 'spikes', game);
-            for (let i = 0; i < 10; i++) game.spark(c.x + rand(-18, 18), c.y + rand(10, 36));
-          }
         }
       }
     }

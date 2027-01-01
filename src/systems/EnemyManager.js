@@ -166,8 +166,6 @@ export default class EnemyManager {
         const dx = e.x - dr.x, dd = e.d - dr.d;
         if (dr.type === 'oil' && (dx * dx) / (dr.r * dr.r) + (dd * dd) / ((dr.r * 0.8) ** 2) < 1) {
           e.spinOut(game, 'oil');
-        } else if (dr.type === 'spikes' && Math.abs(dx) < (dr.w || 80) / 2 && Math.abs(dd) < 28) {
-          e.hitByWeapon(game, 'spikes');
         }
       }
     }

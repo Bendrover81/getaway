@@ -16,7 +16,13 @@ The pot account is meant to run as a set-and-forget community legacy: entries sp
 - Duplicate run hashes are rejected. A paid credit is consumed on submit.
 - `markverified` records that the public replay check passed.
 - `settleweek` is permissionless after the UTC week closes. Anyone, or a cron, can trigger it. The contract sends the weekly pot to verified ranked accounts by the fixed shares in the game config, with leftover units going to rank 1 so nothing is left behind.
-- If a week has no verified scores, the pot stays with the rollover path for the next week.
+- If a week has no verified scores, the leftover pot rolls into the next week with the 5% reserve.
+- Tied scores share the ranks they occupy. Duplicate run hashes are rejected. `settleweek` cannot pay twice.
+- A later burn slice of entry fees is reserved in config and stays 0 until the live numbers are chosen.
+
+Offline checks (no network): `npm test`.
+
+Testnet rehearsal, with no keys in the repo: [`TESTNET.md`](TESTNET.md).
 
 ## 1. Create a dedicated pot account
 

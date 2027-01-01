@@ -279,7 +279,6 @@ export default class GameScene extends Phaser.Scene {
       right: add('right'),
       handbrake: add('drift'),
       useOil: add('oil'),
-      useSpikes: add('spikes'),
       shoot: add('gun'),
       turbo: add('turbo'),
     };
@@ -367,7 +366,26 @@ export default class GameScene extends Phaser.Scene {
       const along = 1 - clamp(p.d - c.d, 0, 1300) / 1300;
       if (along > bestAlong) { bestAlong = along; best = c; }
     }
-    return best?.variant?.siren || 'wail';
+    return best?.sirenKind || best?.variant?.siren || 'wail';
+  }
+
+  /** Nearby cops, each with its own siren kind, distance fade, and stereo pan. */
+  sirenVoices() {
+    if (this.launchActive || this.gameOver || !this.cops) return [];
+    const p = this.player;
+    const voices = [];
+    for (const c of this.cops.cops) {
+      if (!c.active) continue;
+      const along = 1 - clamp(p.d - c.d, 0, 1300) / 1300;
+      if (along <= 0.02) continue;
+      voices.push({
+        kind: c.sirenKind || c.variant?.siren || 'wail',
+        level: along,
+        pan: clamp((c.x - p.x) / 280, -1, 1),
+      });
+    }
+    voices.sort((a, b) => b.level - a.level);
+    return voices.slice(0, 3);
   }
 
   syncAudio(dt, launchThrottle) {
@@ -388,6 +406,7 @@ export default class GameScene extends Phaser.Scene {
       gameOver: !!this.gameOver,
       siren: this.sirenLevel(),
       sirenKind: this.sirenKind(),
+      sirens: this.sirenVoices(),
       music: {
         zone: zoneAt(p.d).id,
         cue: this.boss?.phase || 'drive',
@@ -408,7 +427,7 @@ export default class GameScene extends Phaser.Scene {
 
   /** Combine keyboard + touch + controller into one simple input object for the car. */
   readInput() {
-    if (this.sim?.gameOver) return { throttle: false, brake: false, steer: 0, handbrake: false, turbo: false, oil: false, spikes: false, gun: false };
+    if (this.sim?.gameOver) return { throttle: false, brake: false, steer: 0, handbrake: false, turbo: false, oil: false, gun: false };
     const down = (keys) => keys.some((k) => k.isDown);
     const tilt = tiltSteerState();
     return composeInput({
@@ -420,7 +439,6 @@ export default class GameScene extends Phaser.Scene {
         drift: down(this.keys.handbrake),
         turbo: down(this.keys.turbo),
         oil: down(this.keys.useOil),
-        spikes: down(this.keys.useSpikes),
         gun: down(this.keys.shoot),
       },
       touch: touchState,
@@ -536,15 +554,15 @@ export default class GameScene extends Phaser.Scene {
 
   /**
    * Inventory keys (and the touch inventory buttons):
-   *   A oil (cops behind spin out)   S spikes (cops crash)
+   *   A oil (cops behind spin out; airborne drops can blind a boss)
    *   F side gun (shoots a cop alongside; hold to keep firing)
    * Turbo is D / Shift, handled with the driving input, not here.
    */
   updateGear() {
-    const map = [['useOil', 'oil', 'OIL'], ['useSpikes', 'spikes', 'SPIKES'], ['shoot', 'ammo', 'AMMO']];
+    const map = [['useOil', 'oil', 'OIL'], ['shoot', 'ammo', 'AMMO']];
     for (const [k, item, label] of map) {
       const pad = currentPad();
-      const padDown = k === 'useOil' ? pad.oil : k === 'useSpikes' ? pad.spikes : pad.gun;
+      const padDown = k === 'useOil' ? pad.oil : pad.gun;
       const down = this.keys[k].some((key) => key.isDown) || !!touchState[k] || !!padDown;
       const pressed = down && !this.gearWasDown?.[k];
       (this.gearWasDown ??= {})[k] = down;
@@ -573,8 +591,7 @@ export default class GameScene extends Phaser.Scene {
       return;
     }
     this.inventory[item]--;
-    if (item === 'oil') { this.cops.dropOil(this); audio.oil(); bus.emit('popup', { text: 'OIL SLICK!', color: '#c08cff', size: 20 }); }
-    if (item === 'spikes') { this.cops.dropSpikes(this); audio.spikes(); bus.emit('popup', { text: 'SPIKE STRIP!', color: '#e8e8e8', size: 20 }); }
+    if (item === 'oil') { this.cops.dropOil(this); audio.oil(); bus.emit('popup', { text: this.player?.airborne ? 'AIR OIL!' : 'OIL SLICK!', color: '#c08cff', size: 20 }); }
   }
 
   // =========================================================================
@@ -1303,8 +1320,19 @@ export default class GameScene extends Phaser.Scene {
     const height = cam.height;
     // Phaser's scroll is the unzoomed top-left. The visible world is zoomed about the centre.
     const worldTop = cam.scrollY + height / 2 - height / (2 * zoom);
+    const worldBot = cam.scrollY + height / 2 + height / (2 * zoom);
     const midX = cam.scrollX + width / 2;
     const pending = [];
+    const pushAhead = (kind, x, d, hitH = 40) => {
+      const gap = worldTop - (-d + hitH / 2);
+      if (gap <= 0 || gap > TRAFFIC_WARN.range) return;
+      pending.push({
+        kind,
+        edge: 'top',
+        x: (x - midX) * zoom + width / 2,
+        closeness: 1 - gap / TRAFFIC_WARN.range,
+      });
+    };
     for (const e of this.entities.all) {
       if (!e.alive || e.knocked) continue;
       const kind = this.laneWarnKind(e);
@@ -1321,31 +1349,47 @@ export default class GameScene extends Phaser.Scene {
           }
         }
       }
-      // Near edge (closer to the player, larger world y) is still above the screen?
-      const gap = worldTop - (-nearD + nearH / 2);
-      if (gap <= 0 || gap > TRAFFIC_WARN.range) continue;
-      const off = e.offset != null ? e.offset : (e.x - cx2(e.d));
-      if (kind === 'solid' && Math.abs(off) > ROAD_HALF + TRAFFIC_WARN.nearRoad) continue;
-      // Lane where this will cross the top edge, in screen pixels.
+      const off = e.offset != null ? e.offset : (e.off != null ? e.off : (e.x - cx2(e.d)));
+      if ((kind === 'solid' || kind === 'hazard') && Math.abs(off) > ROAD_HALF + TRAFFIC_WARN.nearRoad) continue;
       const laneX = cx2(-worldTop) + off;
-      pending.push({
-        kind,
-        x: (laneX - midX) * zoom + width / 2,
-        closeness: 1 - gap / TRAFFIC_WARN.range,
-      });
+      pushAhead(kind, laneX, nearD, nearH);
+    }
+    if (this.fight?.active) {
+      for (const part of this.fight.parts || []) {
+        pushAhead('boss', part.x, part.d, part.h || 80);
+      }
+    }
+    const p = this.player;
+    for (const c of this.cops?.cops || []) {
+      if (!c.active) continue;
+      const behind = (-c.d) - worldBot;
+      if (behind > 0 && behind < 900) {
+        pending.push({
+          kind: 'cop',
+          edge: 'bottom',
+          x: (c.x - midX) * zoom + width / 2,
+          closeness: 1 - behind / 900,
+        });
+      } else if (c.d > p.d - 40) {
+        pushAhead('cop', c.x, c.d, 70);
+      }
     }
     pending.sort((a, b) => b.closeness - a.closeness);
     const kept = [];
     for (const w of pending) {
-      if (kept.some((k) => k.kind === w.kind && Math.abs(k.x - w.x) < 16)) continue;
+      if (kept.some((k) => k.kind === w.kind && k.edge === w.edge && Math.abs(k.x - w.x) < 18)) continue;
       kept.push(w);
     }
     return kept;
   }
 
-  /** 'car' | 'train' | 'solid' | 'pickup' | null */
+  /** 'car' | 'train' | 'solid' | 'pickup' | 'hazard' | 'enemy' | 'boss' | 'cop' | null */
   laneWarnKind(e) {
     if (e.group === 'pickup' && e.type) return 'pickup';
+    if (e.tex === 'kangaroo' || e.kind === 'buffalo' || e.kind === 'dingo' || e.kind === 'emu'
+      || e.kind === 'camel' || e.kind === 'magpie' || e.kind === 'wombat' || e.kind === 'dropbear'
+      || e.kind === 'hog' || e.kind === 'bull') return 'hazard';
+    if (e.kind && e.hp != null && e.speedF != null) return 'enemy';
     if (!e.def || e.solid === false) return null;
     if (e.def.kind === 'zone' || e.defKey === 'rttrailer' || e.defKey === 'roosign') return null;
     if (e.def.kind === 'traffic') return 'car';

@@ -38,7 +38,7 @@ export function hitBox(box, x, y, pad = 0) {
 export function hitPart(layout, viewport, x, y, pad = 8, hidden = null) {
   const boxes = layoutBoxes(layout, viewport);
   // Smaller buttons win over the steer pad when they overlap.
-  const order = ['pause', 'gun', 'gas', 'turbo', 'oil', 'spikes', 'drift', 'brake', 'steer'];
+  const order = ['pause', 'gun', 'gas', 'turbo', 'oil', 'drift', 'brake', 'steer'];
   for (const id of order) {
     if (hidden && hidden[id]) continue;
     if (hitBox(boxes[id], x, y, pad)) return id;
@@ -61,7 +61,6 @@ export function mapTouchPointers(pointers, layout, viewport, opts = {}) {
     handbrake: false,
     turbo: false,
     oil: false,
-    spikes: false,
     gun: false,
     pause: false,
     any: false,
@@ -85,7 +84,6 @@ export function mapTouchPointers(pointers, layout, viewport, opts = {}) {
     else if (part === 'drift') state.handbrake = true;
     else if (part === 'turbo') state.turbo = true;
     else if (part === 'oil') state.oil = true;
-    else if (part === 'spikes') state.spikes = true;
     else if (part === 'gun') state.gun = true;
     else if (part === 'pause') state.pause = true;
   }

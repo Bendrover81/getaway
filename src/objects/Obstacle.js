@@ -43,6 +43,10 @@ export default class Obstacle extends Entity {
     this.badge = null;
     this.laneT = 0;
     this.laneTarget = null;
+    if (defKey === 'bendsign' || defKey === 'jumpsign') {
+      const tw = this.sprite.width || 288;
+      this.sprite.setScale(96 / tw);
+    }
     if (def.kind === 'traffic' && o.badge) {
       this.badge = scene.add.image(o.x, -o.d, `badge-${o.badge}`).setDepth((def.depth ?? 10) + 1).setVisible(false);
     }

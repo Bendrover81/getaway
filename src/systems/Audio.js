@@ -549,6 +549,31 @@ class SoundManager {
     siren2.connect(siren2G); siren2G.connect(sirenF);
     sirenF.connect(this.loopsGain);
 
+    this.sirenBank = [];
+    for (let i = 0; i < 3; i++) {
+      const osc = ctx.createOscillator();
+      osc.type = i === 2 ? 'sawtooth' : 'triangle';
+      osc.frequency.value = 640;
+      const osc2 = ctx.createOscillator();
+      osc2.type = 'sine';
+      osc2.frequency.value = 980;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      const g2 = ctx.createGain();
+      g2.gain.value = 0;
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = 2100;
+      const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+      osc.connect(g); g.connect(f);
+      osc2.connect(g2); g2.connect(f);
+      if (pan) { f.connect(pan); pan.connect(this.loopsGain); }
+      else f.connect(this.loopsGain);
+      osc.start(); osc2.start();
+      this.live.add(osc); this.live.add(osc2);
+      this.sirenBank.push({ osc, osc2, g, g2, f, pan });
+    }
+
     const gravel = ctx.createBiquadFilter();
     gravel.type = 'bandpass';
     gravel.frequency.value = 980;
@@ -593,6 +618,10 @@ class SoundManager {
       asphalt, asphaltG, dirt, dirtG, turboF, turboG, turboSaw, turboSawG, siren, siren2, sirenG, siren2G, sirenF,
       gravel, gravelG, squeal, squealF, squealG, drone, droneF, droneG,
     ];
+    for (const slot of this.sirenBank || []) {
+      this.sources.push(slot.osc, slot.osc2);
+      this.loopNodes.push(slot.osc, slot.osc2, slot.g, slot.g2, slot.f, slot.pan);
+    }
     for (const s of this.sources) {
       this.live.add(s);
       s.onended = () => this.live.delete(s);
@@ -901,51 +930,57 @@ class SoundManager {
     }
   }
 
+  sirenTone(kind, t) {
+    if (kind === 'yelp') {
+      const s = Math.sin(t * Math.PI * 2 * 3.35);
+      const shaped = Math.sign(s) * Math.pow(Math.abs(s), 0.16);
+      const freq = 690 + (shaped * 0.5 + 0.5) * 580;
+      return { freq, freq2: freq * 1.5, g2: 0.01, tau: 0.016 };
+    }
+    if (kind === 'hilo') {
+      const high = Math.sin(t * Math.PI * 2 * 1.55) >= 0;
+      return { freq: high ? 790 : 515, freq2: high ? 1185 : 515, g2: high ? 0.016 : 0.003, tau: 0.01 };
+    }
+    if (kind === 'patrol') {
+      const s = Math.sin(t * Math.PI * 2 * 0.42);
+      const shaped = Math.sign(s) * Math.pow(Math.abs(s), 0.45);
+      const freq = 280 + (shaped * 0.5 + 0.5) * 160;
+      return { freq, freq2: freq * 1.5, g2: 0.018, tau: 0.07 };
+    }
+    const s = Math.sin(t * Math.PI * 2 * 0.7);
+    const shaped = Math.sign(s) * Math.pow(Math.abs(s), 0.32);
+    const freq = 550 + (shaped * 0.5 + 0.5) * 310;
+    return { freq, freq2: freq * 2, g2: 0.012, tau: 0.05 };
+  }
+
   renderSiren(state, dt) {
     const v = this.vox;
-    const target = state.launch ? 0 : clamp(state.siren || 0, 0, 1);
+    const voices = Array.isArray(state.sirens) && state.sirens.length
+      ? state.sirens
+      : [{ kind: state.sirenKind || 'wail', level: state.siren || 0, pan: 0 }];
+    const target = state.launch ? 0 : clamp(voices[0]?.level || state.siren || 0, 0, 1);
     const rise = target > this.sirenAmp;
     this.sirenAmp = damp(this.sirenAmp, target, rise ? 2.3 : 1.55, dt);
     this.sirenClock += dt;
-    const home = state.sirenKind || 'wail';
-    const alt = { wail: 'yelp', yelp: 'hilo', hilo: 'wail' }[home] || 'yelp';
-    // Home pattern, then a short visit to another so a chase never drones.
-    const mode = (this.sirenClock % 7.2) > 5.3 ? alt : home;
     const t = this.ctx.currentTime;
-    let freq = 680;
-    let freq2 = 1360;
-    let g2 = 0.01;
-    let tau = 0.04;
-    if (mode === 'wail') {
-      const s = Math.sin(t * Math.PI * 2 * 0.7);
-      const shaped = Math.sign(s) * Math.pow(Math.abs(s), 0.32);
-      freq = 550 + (shaped * 0.5 + 0.5) * 310;
-      freq2 = freq * 2;
-      g2 = 0.012;
-      tau = 0.05;
-    } else if (mode === 'yelp') {
-      const s = Math.sin(t * Math.PI * 2 * 3.35);
-      const shaped = Math.sign(s) * Math.pow(Math.abs(s), 0.16);
-      freq = 690 + (shaped * 0.5 + 0.5) * 580;
-      freq2 = freq * 1.5;
-      g2 = 0.008;
-      tau = 0.016;
-    } else {
-      const high = Math.sin(t * Math.PI * 2 * 1.55) >= 0;
-      freq = high ? 790 : 515;
-      freq2 = high ? 1185 : 515;
-      g2 = high ? 0.016 : 0.003;
-      tau = 0.01;
-    }
-    this.glide(v.siren.frequency, freq, tau);
-    this.glide(v.siren2.frequency, freq2, tau);
-    this.glide(v.sirenG.gain, this.sirenAmp * 0.05, rise ? 0.12 : 0.18);
-    this.glide(v.siren2G.gain, this.sirenAmp * g2, 0.1);
-    const siren = this.sampleNodes?.siren;
-    if (siren) {
-      this.glide(siren.g.gain, this.sirenAmp * 0.32, rise ? 0.12 : 0.18);
-      this.glide(v.sirenG.gain, 0.0001, 0.08);
-      this.glide(v.siren2G.gain, 0.0001, 0.08);
+    // Synth voices stay distinct per cop. The single recorded loop is muted so
+    // every car does not collapse onto the same sample. Engine voices are untouched.
+    this.glide(v.sirenG.gain, 0.0001, 0.08);
+    this.glide(v.siren2G.gain, 0.0001, 0.08);
+    const sample = this.sampleNodes?.siren;
+    if (sample) this.glide(sample.g.gain, 0.0001, 0.08);
+
+    const bank = this.sirenBank || [];
+    for (let i = 0; i < bank.length; i++) {
+      const slot = bank[i];
+      const voice = state.launch ? null : voices[i];
+      const level = voice ? clamp(voice.level, 0, 1) : 0;
+      const tone = this.sirenTone(voice?.kind || 'wail', t + i * 0.17);
+      this.glide(slot.osc.frequency, tone.freq, tone.tau);
+      this.glide(slot.osc2.frequency, tone.freq2, tone.tau);
+      this.glide(slot.g.gain, level * 0.055, rise ? 0.12 : 0.18);
+      this.glide(slot.g2.gain, level * tone.g2, 0.1);
+      if (slot.pan) this.glide(slot.pan.pan, clamp(voice?.pan || 0, -1, 1), 0.08);
     }
   }
 

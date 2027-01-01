@@ -12,3 +12,9 @@ Permissionless weekly pot distribution to verified ranked accounts.
 
 <h1 class="contract">openweek</h1>
 Open the next UTC week and fold in the rollover reserve.
+
+<h1 class="contract">setpaused</h1>
+Pause or resume paid entries. Only the pot account can call this.
+
+<h1 class="contract">setfee</h1>
+Change the entry amount. Only the pot account can call this.

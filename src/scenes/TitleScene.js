@@ -16,6 +16,7 @@ import {
 } from '../systems/settings.js';
 import ControlsMenu from '../ui/ControlsMenu.js';
 import TitleChrome from '../ui/TitleChrome.js';
+import TitlePhone from '../ui/TitlePhone.js';
 import { controlsHint, matchesAction } from '../input/bindings.js';
 import { currentPad } from '../input/runtime.js';
 import { refreshTouchOverlay, layoutEditOn } from '../ui/TouchOverlay.js';
@@ -69,7 +70,11 @@ export default class TitleScene extends Phaser.Scene {
     this.buildMode(fixed);
     this.controls = new ControlsMenu(this);
     this.titleChrome = new TitleChrome(this);
-    this.events.once('shutdown', () => this.titleChrome?.hide());
+    this.titlePhone = new TitlePhone(this);
+    this.events.once('shutdown', () => {
+      this.titleChrome?.hide();
+      this.titlePhone?.destroy();
+    });
     if (competitiveUiOn()) {
       this.walletBar = new WalletBar(this, { x: 16, y: 14, depth: 46 });
       this.potPanel = new PotPanel(this);
@@ -87,9 +92,9 @@ export default class TitleScene extends Phaser.Scene {
     }
     this.buildLaunchLinks(fixed);
 
-    this.controlsHint = fixed(this.add.text(W / 2, H - 128, controlsHint(), {
-      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '15px', fontStyle: 'bold', color: '#ffe08a',
-      stroke: '#000000', strokeThickness: 4,
+    this.controlsHint = fixed(this.add.text(W / 2, H - 118, controlsHint(), {
+      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '14px', fontStyle: 'bold', color: '#ffe08a',
+      stroke: '#000000', strokeThickness: 4, align: 'center', wordWrap: { width: 1180 },
     })).setOrigin(0.5).setDepth(41);
 
     this.prompt = fixed(this.add.text(W / 2, H - 96, 'SPACE  ·  ENTER  ·  UP  ·  PLAY', {
@@ -183,13 +188,13 @@ export default class TitleScene extends Phaser.Scene {
   }
 
   buildColourblind(fixed) {
-    this.hitCb = { x: W / 2 - 220, y: 448, w: 210, h: 36 };
-    this.hitControls = { x: W / 2 + 10, y: 448, w: 210, h: 36 };
-    this.cbText = fixed(this.add.text(W / 2 - 115, 466, '', {
+    this.hitCb = { x: W / 2 - 330, y: 448, w: 200, h: 36 };
+    this.hitControls = { x: W / 2 - 100, y: 448, w: 200, h: 36 };
+    this.cbText = fixed(this.add.text(W / 2 - 230, 466, '', {
       fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '16px', fontStyle: 'bold', color: '#ffffff',
       stroke: '#000', strokeThickness: 4,
     })).setOrigin(0.5).setDepth(44);
-    this.controlsBtn = fixed(this.add.text(W / 2 + 115, 466, 'CONTROLS', {
+    this.controlsBtn = fixed(this.add.text(W / 2, 466, 'CONTROLS', {
       fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '16px', fontStyle: 'bold', color: '#ffd23f',
       stroke: '#000', strokeThickness: 4,
     })).setOrigin(0.5).setDepth(44);
@@ -222,8 +227,8 @@ export default class TitleScene extends Phaser.Scene {
   }
 
   buildQuality(fixed) {
-    this.hitQuality = { x: W / 2 - 120, y: 492, w: 240, h: 32 };
-    this.qualityText = fixed(this.add.text(W / 2, 508, '', {
+    this.hitQuality = { x: W / 2 + 130, y: 448, w: 200, h: 36 };
+    this.qualityText = fixed(this.add.text(W / 2 + 230, 466, '', {
       fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '16px', fontStyle: 'bold', color: '#ffe08a',
       stroke: '#000', strokeThickness: 4,
     })).setOrigin(0.5).setDepth(44);
@@ -235,29 +240,32 @@ export default class TitleScene extends Phaser.Scene {
   }
 
   buildMode(fixed) {
-    this.hitPractice = { x: W / 2 - 220, y: 524, w: 210, h: 28 };
-    this.hitWeekly = { x: W / 2 + 10, y: 524, w: 210, h: 28 };
-    this.hitPaid = { x: W / 2 - 205, y: 550, w: 180, h: 24 };
-    this.practiceText = fixed(this.add.text(W / 2 - 115, 538, this.demo ? 'FREE DEMO' : 'PRACTICE', {
-      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '16px', fontStyle: 'bold', color: '#ffffff',
+    // One row so PRACTICE / WEEKLY SEED / PAID POT never stack into each other
+    // on a 1400x900 desktop window or the fitted 1280x720 canvas.
+    const modeY = 528;
+    this.hitPractice = { x: W / 2 - 300, y: modeY - 18, w: 180, h: 36 };
+    this.hitWeekly = { x: W / 2 - 90, y: modeY - 18, w: 180, h: 36 };
+    this.hitPaid = { x: W / 2 + 120, y: modeY - 18, w: 180, h: 36 };
+    this.practiceText = fixed(this.add.text(W / 2 - 210, modeY, this.demo ? 'FREE DEMO' : 'PRACTICE', {
+      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '18px', fontStyle: 'bold', color: '#ffffff',
       stroke: '#000000', strokeThickness: 4,
     })).setOrigin(0.5).setDepth(44);
-    this.weeklyText = fixed(this.add.text(W / 2 + 115, 538, 'WEEKLY SEED', {
-      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '16px', fontStyle: 'bold', color: '#ffffff',
+    this.weeklyText = fixed(this.add.text(W / 2, modeY, 'WEEKLY SEED', {
+      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '18px', fontStyle: 'bold', color: '#ffffff',
       stroke: '#000000', strokeThickness: 4,
     })).setOrigin(0.5).setDepth(44).setVisible(!this.demo);
-    this.paidText = fixed(this.add.text(W / 2 - 115, 560, 'PAID POT', {
-      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '15px', fontStyle: 'bold', color: '#ffffff',
+    this.paidText = fixed(this.add.text(W / 2 + 210, modeY, 'PAID POT', {
+      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '18px', fontStyle: 'bold', color: '#ffffff',
       stroke: '#000000', strokeThickness: 4,
     })).setOrigin(0.5).setDepth(44).setVisible(!this.demo);
     if (this.demo) {
       this.practiceText.setX(W / 2);
-      this.hitPractice = { x: W / 2 - 105, y: 524, w: 210, h: 28 };
+      this.hitPractice = { x: W / 2 - 105, y: modeY - 18, w: 210, h: 36 };
       this.hitWeekly = null;
       this.hitPaid = null;
     }
-    this.modeHint = fixed(this.add.text(W / 2, 576, '', {
-      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '12px', fontStyle: 'bold', color: '#ffe08a',
+    this.modeHint = fixed(this.add.text(W / 2, 556, '', {
+      fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '13px', fontStyle: 'bold', color: '#ffe08a',
       stroke: '#000000', strokeThickness: 3,
     })).setOrigin(0.5).setDepth(44);
     this.refreshMode();
@@ -478,6 +486,7 @@ export default class TitleScene extends Phaser.Scene {
     } else {
       this.titleChrome?.show();
     }
+    this.titlePhone?.sync();
     refreshTouchOverlay({ active: layoutEditOn() });
     this.pollPadTitle();
     this.d += 520 * dt;

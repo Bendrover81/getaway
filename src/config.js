@@ -563,7 +563,8 @@ export const BOSS = {
   driftDamage: 2,
   gunDamage: 1,
   oilDamage: 2,
-  spikeDamage: 2,
+  oilBlindSeconds: 3.4,
+  oilBlindCooldown: 8.5,
   scrapeDamage: 5,
   scrapeSpeedLoss: 0.04,
   hurtCooldown: 0.34,
@@ -736,11 +737,11 @@ export const PICKUP = {
   spacingStart: 900,         // px between pickups early on
   spacingEnd: 650,           // ...and later
   radius: 30,                // collection radius
-  drawScale: 1.35,           // visual size multiplier
+  drawScale: 1.55,           // visual size multiplier; glow sits around the icon
   maxCollectHeight: 60,      // airborne: can still grab if lower than this (visual px)
 
   // relative weights per type (no smoke screen — that weapon is gone)
-  weights: { snack: 0.08, turbo: 0.27, oil: 0.23, spikes: 0.21, ammo: 0.21 },
+  weights: { snack: 0.08, turbo: 0.27, oil: 0.36, ammo: 0.29 },
 
   // where to place them (relative weights)
   spots: { driftLine: 0.35, afterRamp: 0.2, offroadRisk: 0.2, roadblockGap: 0.15, lane: 0.1 },
@@ -754,10 +755,9 @@ export const PICKUP = {
 };
 
 // Gear ready at the start of every run and every restart. Pickups still add more
-// (oil/spikes cap at PICKUP.inventoryMax, ammo at COPS.ammoMax).
+// (oil caps at PICKUP.inventoryMax, ammo at COPS.ammoMax).
 export const STARTER = {
-  oil: 1,
-  spikes: 1,
+  oil: 2,
   ammo: 6,
 };
 
@@ -809,9 +809,8 @@ export const COPS = {
   jumpFailChance: 0.35,      // normal ramps: botched landing -> crash
   riverJumpFailChance: 0.5,  // river bank ramps: fall short into the croc water
   wreckTime: 2.6,            // s a wreck stays on screen
-  // your gear (oil slick and spike strip; turbo is the D key, not a drop)
-  oilRadius: 62, oilLife: 14, oilSpinTime: 1.5,
-  spikeWidth: 132, spikeLife: 14, // two lanes (2 * ROAD.laneWidth)
+  // your gear (oil slick; turbo is the D key, not a drop)
+  oilRadius: 80, oilLife: 16, oilSpinTime: 1.7,
   brakeCheckDamage: 1,
   dropBehind: 70,            // px behind the van where drops land
   gunCooldown: 0.28,         // s
@@ -819,5 +818,5 @@ export const COPS = {
   gunHitChance: 0.85,
   ammoPerPickup: 6, ammoMax: 30,
   killGapBonus: 10,          // chase gap back when you take one out
-  score: { gun: 800, spikes: 400, oil: 350, crash: 250, jump: 400, crocs: 600, roo: 250, drift: 520, check: 280 },
+  score: { gun: 800, oil: 420, crash: 250, jump: 400, crocs: 600, roo: 250, drift: 520, check: 280 },
 };

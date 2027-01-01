@@ -60,7 +60,7 @@ export default class Simulation {
     this.launchStage = -1;
     this.runTime = 0;
     this.quarterMileDone = false;
-    this.inventory = { oil: STARTER.oil, spikes: STARTER.spikes, ammo: STARTER.ammo };
+    this.inventory = { oil: STARTER.oil, ammo: STARTER.ammo };
     this.spawner = new Spawner(this.scene, this.entities);
     this.pursuit = new PursuitPressure();
     this.cops = new CopManager(this.scene);
@@ -117,7 +117,6 @@ export default class Simulation {
       handbrake: !!input.handbrake,
       turbo: !!input.turbo,
       oil: !!input.oil,
-      spikes: !!input.spikes,
       gun: !!input.gun,
     };
 
@@ -175,7 +174,7 @@ export default class Simulation {
   }
 
   updateGear(input) {
-    const map = [['oil', 'oil', 'OIL'], ['spikes', 'spikes', 'SPIKES'], ['gun', 'ammo', 'AMMO']];
+    const map = [['oil', 'oil', 'OIL'], ['gun', 'ammo', 'AMMO']];
     for (const [k, item, label] of map) {
       const down = !!input[k];
       const pressed = down && !this.gearWasDown[k];
@@ -205,7 +204,6 @@ export default class Simulation {
     }
     this.inventory[item]--;
     if (item === 'oil') { this.cops.dropOil(this); audio.oil(); bus.emit('popup', { text: 'OIL SLICK!', color: '#c08cff', size: 20 }); }
-    if (item === 'spikes') { this.cops.dropSpikes(this); audio.spikes(); bus.emit('popup', { text: 'SPIKE STRIP!', color: '#e8e8e8', size: 20 }); }
   }
 
   updateLaunch(dt, input) {

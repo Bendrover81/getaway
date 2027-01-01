@@ -45,7 +45,6 @@ export function composeInput({ keys = {}, touch = {}, pad = {}, mobile } = {}) {
     handbrake: !!(keys.handbrake || keys.drift || touch.handbrake || pad.handbrake),
     turbo: !!(keys.turbo || touch.turbo || pad.turbo),
     oil: !!(keys.oil || touch.oil || touch.useOil || pad.oil),
-    spikes: !!(keys.spikes || touch.spikes || touch.useSpikes || pad.spikes),
     gun: !!(keys.gun || touch.gun || touch.shoot || pad.gun),
   };
 }

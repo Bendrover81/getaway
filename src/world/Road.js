@@ -147,6 +147,10 @@ export default class Road {
         g.fillRect(sx, yB - 4 - r * 8, 3 + r * 5, 2 + r * 3);
       }
 
+      // Coast sits under the dirt road and bitumen so those stay readable.
+      const zoneId = zoneAt(dMid).id;
+      if (zoneId === 'coastal') this.drawCoast(g, cB, cT, yT, yB, dMid, left, width, i, view);
+
       // Packed dirt road. Under the river and the bitumen, so a crossing stays
       // drivable and croc water still covers the dirt road where they meet.
       const packed = mixColor(((i >> 3) & 1) ? 0x8d5a32 : 0x7a4e2a, pal.dirtB, 0.35);
@@ -241,67 +245,59 @@ export default class Road {
         g.fillEllipse(cB - rip * 36, yB - 3, 26, 2.5);
       }
 
-      const zoneId = zoneAt(dMid).id;
-      if (zoneId === 'coastal') this.drawCoast(g, cB, cT, yT, yB, dMid, left, width, i);
       if (zoneId === 'snowy') this.drawSnowStage(g, cB, yT, yB, dMid, i);
     }
   }
 
-  /** Golden beach, rolling surf, deep ocean, and headlands on the sea side. */
-  drawCoast(g, cB, cT, yT, yB, dMid, left, width, i) {
-    const dirt = dirtOffset(dMid);
-    // Keep the sea beside the highway, on the side the dirt road is not using.
-    const side = dirt >= 0 ? -1 : 1;
-    const seaInner = Math.max(ROAD_HALF + 28, side < 0 ? -(dirt - DIRT_HALF - 28) : dirt + DIRT_HALF + 28);
-    const beach = 150;
-    const beachX = side > 0 ? cT + seaInner : cT - seaInner - beach;
-    g.fillStyle(0xe6d2a0, 1);
-    g.fillRect(beachX, yT, beach, yB - yT + 1);
-    const foam = 0.55 + 0.45 * Math.sin(dMid * 0.08 + i * 0.4);
-    const foamX = side > 0 ? cB + seaInner + beach - 8 : cB - seaInner - beach + 8;
-    g.fillStyle(0xf7fbff, 0.55 + 0.3 * foam);
-    g.fillEllipse(foamX, (yT + yB) / 2, 36 + foam * 18, 7);
-    g.fillStyle(0x1a5f8a, 1);
-    if (side > 0) {
-      g.fillRect(cT + seaInner + beach, yT, Math.max(40, left + width - (cT + seaInner + beach)), yB - yT + 1);
-    } else {
-      g.fillRect(left, yT, Math.max(40, (cT - seaInner - beach) - left), yB - yT + 1);
-    }
-    g.fillStyle(0x2478a8, 0.55);
-    g.fillEllipse(side > 0 ? cB + seaInner + beach + 80 : cB - seaInner - beach - 80, (yT + yB) / 2, 90, 8);
-    if ((i % 12) === 0) {
-      const hx = side > 0 ? cB + seaInner + 30 : cB - seaInner - 30;
-      g.fillStyle(0x5a4a3a, 1);
-      g.fillTriangle(hx, yB, hx + side * 90, yT - 36, hx + side * 180, yB);
-      g.fillStyle(0x8a7a62, 1);
-      g.fillTriangle(hx + side * 40, yB, hx + side * 90, yT - 12, hx + side * 138, yB);
-    }
+  /**
+   * Coastal Highway: sand along the right verge, ocean at the screen edge.
+   * Drawn under the roads so the strip never covers traffic or the bitumen.
+   */
+  drawCoast(g, cB, cT, yT, yB, dMid, left, width, i, view) {
+    const right = Math.max(left + width, (view?.cx || 0) + (view?.halfW || 640) + 40);
+    const sandInner = ROAD_HALF + 48;
+    const sandOuter = sandInner + 128;
+    const quad = (a, b, color, alpha = 1) => {
+      g.fillStyle(color, alpha);
+      g.fillTriangle(cT + a, yT, cT + b, yT, cB + b, yB);
+      g.fillTriangle(cT + a, yT, cB + b, yB, cB + a, yB);
+    };
+    const seaToEdge = (inner, color, alpha = 1) => {
+      const xT = cT + inner;
+      const xB = cB + inner;
+      if (right <= Math.min(xT, xB) + 4) return;
+      g.fillStyle(color, alpha);
+      g.fillTriangle(xT, yT, right, yT, right, yB);
+      g.fillTriangle(xT, yT, right, yB, xB, yB);
+    };
+
+    quad(sandInner, sandOuter, 0xe8d4a2, 1);
+    quad(sandInner, sandInner + 28, 0xf2e2b6, 0.45);
+    quad(sandOuter - 22, sandOuter, 0xd2ba84, 0.7);
+
+    seaToEdge(sandOuter, 0x1b719c, 1);
+    seaToEdge(sandOuter + 78, 0x14587e, 1);
+    quad(sandOuter + 10, sandOuter + 62, 0x3d92b8, 0.38);
+
+    const foam = 0.5 + 0.5 * Math.sin(dMid * 0.07);
+    quad(sandOuter - 4, sandOuter + 5 + foam * 4, 0xf7fbff, 0.55 + 0.25 * foam);
+    quad(sandOuter + 8 + foam * 6, sandOuter + 16 + foam * 8, 0xe8f6fc, 0.22 + 0.12 * foam);
+    void i;
   }
 
-  /** Snowbanks on the verges and snow-dusted alpine rises beside the highway. */
+  /** Snowbanks and open snow ground beside the Snowy highway. No mountain range. */
   drawSnowStage(g, cB, yT, yB, dMid, i) {
     const dirt = dirtOffset(dMid);
     const leftBank = Math.min(-ROAD_HALF - 36, dirt - DIRT_HALF - 36);
     const rightBank = Math.max(ROAD_HALF + 36, dirt + DIRT_HALF + 36);
-    g.fillStyle(0xe8eef4, 0.82);
-    g.fillRect(cB + leftBank - 420, yT, 380, yB - yT + 1);
-    g.fillRect(cB + rightBank + 40, yT, 420, yB - yT + 1);
+    // Fill the verges and the far snowfield so the old mountain band stays covered.
+    g.fillStyle(0xe8eef4, 0.88);
+    g.fillRect(cB + leftBank - 520, yT, 500, yB - yT + 1);
+    g.fillRect(cB + rightBank + 20, yT, 540, yB - yT + 1);
     // Continuous snowbanks, not posts.
     g.fillStyle(0xf4f7fb, 0.95);
     g.fillRect(cB + leftBank - 28, yT, 56, yB - yT + 1);
     g.fillRect(cB + rightBank - 28, yT, 56, yB - yT + 1);
-    // Peaks only every so often, so the range reads as mountains rather than stairs.
-    if ((i % 14) === 0) {
-      const rise = 170 + hash(i * 1.7) * 70;
-      const leftMtn = leftBank - 230;
-      const rightMtn = rightBank + 230;
-      g.fillStyle(0x6f7882, 0.96);
-      g.fillTriangle(cB + leftMtn - 150, yB + 40, cB + leftMtn, yT - rise, cB + leftMtn + 150, yB + 40);
-      g.fillTriangle(cB + rightMtn - 150, yB + 40, cB + rightMtn, yT - rise * 0.9, cB + rightMtn + 150, yB + 40);
-      g.fillStyle(0xf7fbff, 0.94);
-      g.fillTriangle(cB + leftMtn - 46, yB - 10, cB + leftMtn, yT - rise * 0.72, cB + leftMtn + 44, yB - 10);
-      g.fillTriangle(cB + rightMtn - 44, yB - 10, cB + rightMtn, yT - rise * 0.64, cB + rightMtn + 46, yB - 10);
-    }
     if ((i % 7) === 0) {
       g.fillStyle(0xdfe7c8, 1);
       g.fillRect(cB + rightBank + 48, yB - 22, 5, 22);

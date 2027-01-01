@@ -17,7 +17,6 @@ export const ACTIONS = [
   { id: 'right', label: 'Steer right', def: 'RIGHT', pad: 15 },
   { id: 'drift', label: 'Drift', def: 'SPACE', pad: 0 },
   { id: 'oil', label: 'Oil', def: 'A', pad: 2 },
-  { id: 'spikes', label: 'Spikes', def: 'S', pad: 3 },
   { id: 'turbo', label: 'Turbo', def: 'D', pad: 5 },
   { id: 'gun', label: 'Gun (hold)', def: 'F', pad: 4 },
   { id: 'pause', label: 'Pause', def: 'P', pad: 9 },
@@ -31,7 +30,6 @@ const EXTRAS = {
   turbo: ['SHIFT'],
   pause: ['ESC'],
   oil: ['ONE'],
-  spikes: ['TWO'],
   gun: ['FOUR'],
 };
 
@@ -287,5 +285,5 @@ export function menuIsOpen() { return menus > 0 || capturing; }
 
 export function controlsHint() {
   const k = (id) => keyLabel(primaryKey(id));
-  return `${k('left')} ${k('gas')} ${k('right')} ${k('brake')} drive    ${k('drift')} drift    ${k('oil')} oil    ${k('spikes')} spikes    ${k('turbo')} turbo    ${k('gun')} gun (hold)    ${k('pause')} pause    ${k('mute')} mute    ${k('radio')} radio    ${k('restart')} restart`;
+  return `${k('left')} ${k('gas')} ${k('right')} ${k('brake')} drive    ${k('drift')} drift    ${k('oil')} oil    ${k('turbo')} turbo    ${k('gun')} gun (hold)    ${k('pause')} pause    ${k('mute')} mute    ${k('radio')} radio    ${k('restart')} restart`;
 }

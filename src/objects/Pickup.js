@@ -4,7 +4,7 @@
 //
 //   snack   zone-themed heal (meat pie is a rare big heal)
 //   turbo   fills the turbo meter
-//   oil / spikes / ammo           inventory items (deploy / shoot)
+//   oil / ammo                    inventory items (deploy / shoot)
 //
 // Collecting NEVER slows you down: pickups are not solid, they just vanish
 // with a little pop. Uses GROUPS.PICKUP.
@@ -29,7 +29,6 @@ export const PICKUP_TYPES = {
   health: { tex: 'pk-pie',    label: 'SNACK',   color: '#e8b060' },
   turbo:  { tex: 'pk-turbo',  label: 'TURBO',   color: '#7fdcff' },
   oil:    { tex: 'pk-oil',    label: 'OIL',     color: '#c9b6ff' },
-  spikes: { tex: 'pk-spikes', label: 'SPIKES',  color: '#e0e0e0' },
   ammo:   { tex: 'pk-ammo',   label: 'AMMO',    color: '#ffd84a' },
 };
 
@@ -45,6 +44,11 @@ export default class Pickup extends Entity {
     this.solid = false;
     this.t = hash(o.x * 0.13 + o.d * 0.07) * 6;
     this.shadow = scene.add.image(o.x, -o.d, 'puff').setTint(0x000000).setAlpha(0.25).setDepth(1).setScale(0.7, 0.35);
+    const glowTint = this.type === 'oil' ? 0xc9b6ff
+      : this.type === 'ammo' ? 0xffd84a
+        : this.type === 'turbo' ? 0x7fdcff
+          : 0xffe08a;
+    this.glow = scene.add.image(o.x, -o.d, 'puff').setTint(glowTint).setAlpha(0.55).setDepth(6).setScale(1.55, 1.15);
   }
 
   update(dt) {
@@ -61,6 +65,10 @@ export default class Pickup extends Entity {
       this.sprite.setPosition(this.x, this.y - 10 - bob).setAngle(0).setScale((0.35 + 0.65 * spin) * PICKUP.drawScale, PICKUP.drawScale);
     }
     this.shadow.setPosition(this.x, this.y + 8);
+    if (this.glow) {
+      const pulse = 1.35 + 0.28 * Math.sin(this.t * 5.2);
+      this.glow.setPosition(this.x, this.y - 10 - bob).setScale(pulse, pulse * 0.78).setAlpha(0.42 + 0.22 * Math.sin(this.t * 5.2));
+    }
   }
 
   onPlayerHit(player, game) {
@@ -70,11 +78,13 @@ export default class Pickup extends Entity {
     game.onPickup(this);
     this.sprite.destroy();
     this.shadow.destroy();
+    if (this.glow) this.glow.destroy();
   }
 
   destroy() {
     this.alive = false;
     this.sprite.destroy();
     if (this.shadow) this.shadow.destroy();
+    if (this.glow) this.glow.destroy();
   }
 }

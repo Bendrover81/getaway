@@ -132,8 +132,7 @@ function syncFromPointers() {
         : part.id === 'drift' ? mapped.handbrake
           : part.id === 'gun' ? (loadMobileGun() === 'toggle' ? gunToggleOn() : mapped.gun)
             : part.id === 'oil' ? mapped.oil
-              : part.id === 'spikes' ? mapped.spikes
-                : part.id === 'gas' ? mapped.gas
+              : part.id === 'gas' ? mapped.gas
                   : !!mapped[part.id];
       el.classList.toggle('held', held);
       if (part.id === 'gun') {
