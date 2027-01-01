@@ -8,7 +8,8 @@
     "preview": "vite preview",
     "test": "node scripts/test.mjs",
     "verify-seed": "node scripts/verify-seed.mjs",
-    "replay": "node scripts/replay.mjs"
+    "replay": "node scripts/replay.mjs",
+    "verify-replay": "node scripts/verify-replay.mjs"
   },
   "keywords": [],
   "author": "",

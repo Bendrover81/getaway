@@ -102,7 +102,7 @@
       </div>
 
       <h2>Fair Play and Anti-Cheat</h2>
-      <p>Every run steps through a fixed-timestep deterministic simulation. Weekly seeds can be verified. Finished runs keep an input log so the same seed and the same inputs can be replayed. Competitive pauses are time-limited and logged. Runs are checked automatically, with no manual gatekeeping.</p>
+      <p>Every run steps through a fixed-timestep deterministic simulation. Weekly seeds can be verified. Finished runs keep a compact replay: game version, weekly seed, input log, score, distance, zone, and a hash that ties them together. A headless checker re-runs that replay and rejects anything that does not match exactly, including edited scores, bot-like inputs, over-cap speed, and duplicate files. Competitive pauses are time-limited and logged. Runs are checked automatically, with no manual gatekeeping. Multiple wallets still need the later ticket rules.</p>
 
       <h2>18+ Rule</h2>
       <p>Paid community pot runs require confirming you are 18 or older before your first paid entry. Free practice and the free demo do not need that confirmation.</p>

@@ -1,0 +1,48 @@
+# Sample workflow: verify a folder of submitted GETAWAY replays.
+# No game server is required. Copy replay JSON files into replays/ (or pass
+# another folder) and run this workflow by hand, or point a later submission
+# drop at the same command.
+name: Verify replays
+
+on:
+  workflow_dispatch:
+    inputs:
+      folder:
+        description: Folder of replay JSON files
+        required: false
+        default: replays
+  push:
+    paths:
+      - 'replays/**'
+      - 'scripts/verify-replay.mjs'
+      - 'src/sim/**'
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify submitted replays
+        run: |
+          FOLDER="${{ github.event.inputs.folder || 'replays' }}"
+          if [ ! -d "$FOLDER" ]; then
+            echo "No replay folder at $FOLDER"
+            exit 0
+          fi
+          COUNT=$(find "$FOLDER" -name '*.json' | wc -l)
+          if [ "$COUNT" -eq 0 ]; then
+            echo "No replay JSON files in $FOLDER"
+            exit 0
+          fi
+          npm run verify-replay -- "$FOLDER"

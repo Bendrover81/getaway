@@ -13,6 +13,7 @@ import Entity, { GROUPS } from './Entity.js';
 import { PICKUP } from '../config.js';
 import { isColourblind } from '../systems/settings.js';
 import { snackByKey } from '../world/snacks.js';
+import { hash } from '../utils/math.js';
 
 export function pickupTex(type, snackKey) {
   if (type === 'snack') {
@@ -42,7 +43,7 @@ export default class Pickup extends Entity {
     this.type = snack ? 'snack' : o.type;
     this.snack = snack;
     this.solid = false;
-    this.t = Math.random() * 6;
+    this.t = hash(o.x * 0.13 + o.d * 0.07) * 6;
     this.shadow = scene.add.image(o.x, -o.d, 'puff').setTint(0x000000).setAlpha(0.25).setDepth(1).setScale(0.7, 0.35);
   }
 

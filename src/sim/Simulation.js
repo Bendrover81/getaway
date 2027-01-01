@@ -575,6 +575,7 @@ export default class Simulation {
       runTime: this.runTime,
       ticks: this.tick,
       hp: p.hp,
+      maxSpeedKmh: Math.round((this.maxSpeed || 0) * HUD.speedToKmh),
     };
   }
 
